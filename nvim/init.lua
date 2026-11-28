@@ -147,14 +147,18 @@ end
 
 -- Delete/change/paste-over never touch the clipboard: d/D/c/C/x/X (normal and
 -- visual) go to the black-hole register, and visual p replaces the selection
--- without yanking it. Only y yanks to the system clipboard. (s/S are left
+-- without yanking it. Only y (and visual d/x, a real cut) yank to the system clipboard. (s/S are left
 -- alone: mini.surround owns the s-prefixed mappings in this config.)
 if clipboard_ok then
     vim.keymap.set('n', 'p', '"+p', { noremap = true, silent = true })
 end
 vim.keymap.set('v', 'p', 'P', { noremap = true, silent = true })
-for _, k in ipairs({ 'd', 'D', 'c', 'C', 'x', 'X' }) do
+for _, k in ipairs({ 'D', 'c', 'C', 'X' }) do
     vim.keymap.set({ 'n', 'v' }, k, '"_' .. k, { noremap = true, silent = true })
+end
+-- d/x: black-hole in normal mode, but visual d/x cut to the clipboard.
+for _, k in ipairs({ 'd', 'x' }) do
+    vim.keymap.set('n', k, '"_' .. k, { noremap = true, silent = true })
 end
 
 -- Half-page scroll keeps the cursor centred.
