@@ -71,6 +71,11 @@ if [[ $- == *i* && -n ${GHOSTTY_RESOURCES_DIR-} && -z ${_ghostty_executing+x} \
     source "$GHOSTTY_RESOURCES_DIR/shell-integration/bash/ghostty.bash"
 fi
 
+# Daily Ghostty background photo (Eastern time). Idempotent, ~50 ms; moves
+# ghostty/images/current.jpg and reloads Ghostty only when the day changed.
+[[ $- == *i* && -x $HOME/.config/ghostty/rotate-bg.sh ]] \
+    && "$HOME/.config/ghostty/rotate-bg.sh" >/dev/null 2>&1
+
 # Must go last or usr bin will come before home brew and then path which fild old bash.
 # This is the output of `brew shellenv`, pasted in: running brew for it cost
 # ~570 ms per shell on the work machine (shellprof). Its output never changes;
