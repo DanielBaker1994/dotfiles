@@ -76,6 +76,7 @@ f() {
 alias bashr='source ~/.bash_profile'
 alias bbopen='nvim ~/.bash_profile'
 alias bopen='nvim ~/.bashrc'
+alias ebopen='nvim ~/external/.bashrc'
 alias topen='nvim ~/.tmux.conf'
 alias tsource='tmux source ~/.tmux.conf'
 alias vi='nvim'
@@ -216,7 +217,10 @@ source_init() {
     bin="${BASH_CMDS[$name]}"
     if [[ ! -s $cache || $bin -nt $cache || ${bin%/*} -nt $cache ]]; then
         mkdir -p "${cache%/*}"
-        "$@" >"$cache.$$" && mv -f "$cache.$$" "$cache" || { rm -f "$cache.$$"; return 0; }
+        "$@" >"$cache.$$" && mv -f "$cache.$$" "$cache" || {
+            rm -f "$cache.$$"
+            return 0
+        }
     fi
     source "$cache"
 }
@@ -241,8 +245,8 @@ fi
 # machine never falls back to AeroSpace's default config. Cheap: only runs
 # symlinks.sh when the link is wrong or ~/.aerospace.toml shadows it.
 if [[ $- == *i* && "$(uname)" == Darwin && -f "$HOME/.dotfiles/symlinks.sh" ]]; then
-    if [ "$(readlink "$HOME/.config/aerospace/aerospace.toml" 2>/dev/null)" != "$HOME/.dotfiles/aerospace/aerospace.toml" ] \
-        || [ -e "$HOME/.aerospace.toml" ]; then
+    if [ "$(readlink "$HOME/.config/aerospace/aerospace.toml" 2>/dev/null)" != "$HOME/.dotfiles/aerospace/aerospace.toml" ] ||
+        [ -e "$HOME/.aerospace.toml" ]; then
         bash "$HOME/.dotfiles/symlinks.sh" --fix
     fi
 fi
