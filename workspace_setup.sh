@@ -138,43 +138,26 @@ setup_app() {
     fi
 }
 
-# setup_release <name> <owner/repo> <zip-asset> <app-name> [post-install-cmd]
-# Prompted download of the prebuilt app from the latest GitHub release
-# (curl over public HTTPS: no toolchain, no gh login, no quarantine flag).
+# setup_release <name> <owner/repo> <zip-asset> <app-name> [post-install-note]
+# Direct installs are blocked on managed machines, so this only PRINTS where to get the
+# prebuilt app and how to make macOS trust it (the builds are not notarized).
 setup_release() {
-    local name="$1" repo="$2" asset="$3" app="$4" post="${5:-}" reply tmp
+    local name="$1" repo="$2" asset="$3" app="$4" note="${5:-}"
     echo
-    if [ -d "/Applications/$app.app" ]; then
-        echo "==> $name already installed in /Applications (re-run to update)."
-    fi
-    printf '%s\n' "Permissions: grant Accessibility / Microphone as prompted in System Settings >" \
-        "Privacy & Security; if $name is missing, click + and add it from /Applications."
-    if [ -t 0 ]; then
-        read -r -p "Download and install $name from GitHub releases? [y/N] " reply || reply=""
-    else
-        reply=n
-    fi
-    case "$reply" in
-        [yY]*)
-            tmp="$(mktemp -d)"
-            if curl -fL "https://github.com/$repo/releases/latest/download/$asset" -o "$tmp/$asset" &&
-                ditto -x -k "$tmp/$asset" "$tmp" &&
-                rm -rf "/Applications/$app.app" &&
-                cp -R "$tmp/$app.app" /Applications/ &&
-                xattr -cr "/Applications/$app.app"; then
-                [ -z "$post" ] || eval "$post"
-                echo "Installed /Applications/$app.app"
-            else
-                echo "WARNING: $name install failed — see https://github.com/$repo/releases" >&2
-            fi
-            rm -rf "$tmp"
-            ;;
-        *) echo "Skipped $name. Releases: https://github.com/$repo/releases" ;;
-    esac
+    echo "==> $name: prebuilt app (no build needed)"
+    printf '%s\n' \
+        "  1. Download $asset: https://github.com/$repo/releases/latest" \
+        "  2. Unzip it and drag $app.app into /Applications" \
+        "  3. Tell macOS to trust it (unsigned/not notarized):" \
+        "       xattr -cr /Applications/$app.app" \
+        "     or: right-click the app > Open, or System Settings > Privacy & Security > Open Anyway" \
+        "  4. Grant Accessibility / Microphone in System Settings > Privacy & Security; if it is" \
+        "     missing, click + and add it from /Applications, then quit and relaunch."
+    [ -z "$note" ] || printf '%s\n' "  5. $note"
 }
 
-setup_release murmur-youtube DanielBaker1994/murmur-youtube dbVoiceAnywhere.zip dbVoiceAnywhere
-echo "  After install: enable dbVoiceAnywhere under Accessibility, quit and relaunch. Hold Right Option and talk."
+setup_release murmur-youtube DanielBaker1994/murmur-youtube dbVoiceAnywhere.zip dbVoiceAnywhere \
+    "Hold Right Option and talk."
 
 # bansho's README: ONE install command, ./INSTALL.sh (checks the Mac, brew deps,
 # configs, compiles, grants permissions, loads the jira poll agent). Its
@@ -189,7 +172,7 @@ setup_app bansho \
   the pane that opens) and Accessibility for the Hyper hotkeys."
 
 setup_release twigly DanielBaker1994/twigly Twigly.zip Twigly \
-    'mkdir -p "$HOME/.local/bin" && ln -sf /Applications/Twigly.app/Contents/Resources/twigly-wt.sh "$HOME/.local/bin/twigly"'
+    'CLI: mkdir -p ~/.local/bin && ln -sf /Applications/Twigly.app/Contents/Resources/twigly-wt.sh ~/.local/bin/twigly'
 
 # ---------------------------------------------------------------------------
 # System tweaks (idempotent)
