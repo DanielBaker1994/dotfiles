@@ -95,47 +95,78 @@ if command -v herdr >/dev/null; then
 fi
 
 # ---------------------------------------------------------------------------
-# murmur-youtube (dbVoiceAnywhere push-to-talk dictation, native macOS)
-# Cloned over public HTTPS (no auth/SSH key needed on a fresh work machine).
-# `git clone` writes the remote exactly as:
-#   [remote "origin"] url = https://github.com/DanielBaker1994/murmur-youtube
-#                     fetch = +refs/heads/*:refs/remotes/origin/*
-# Only clones/updates the source; building is manual (see the hints below).
+# Personal apps: murmur-youtube, bansho, twigly
+# Each is cloned over public HTTPS (no SSH key needed on a fresh machine) or
+# fast-forwarded if already present, then you are PROMPTED whether to build +
+# install it (default: no). Nothing is installed without a "y".
+# Non-interactive runs (no tty) clone/update only and print the command.
 # ---------------------------------------------------------------------------
-MURMUR_REPO="https://github.com/DanielBaker1994/murmur-youtube"
-MURMUR_DIR="${MURMUR_DIR:-$HOME/.config/murmur-youtube}"
+# setup_app <name> <repo-url> <dir> <install-cmd> <notes>
+setup_app() {
+    local name="$1" repo="$2" dir="$3" cmd="$4" notes="$5" reply
 
-echo
-echo "==> Ensuring murmur-youtube is cloned at $MURMUR_DIR..."
-if [ -d "$MURMUR_DIR/.git" ]; then
-    # Already installed: fast-forward only, never clobber local work.
-    git -C "$MURMUR_DIR" pull --ff-only ||
-        echo "WARNING: could not update $MURMUR_DIR (local changes or offline) — left as is." >&2
-elif [ -e "$MURMUR_DIR" ]; then
-    echo "WARNING: $MURMUR_DIR exists but is not a git repo — skipping clone." >&2
-else
-    mkdir -p "$(dirname "$MURMUR_DIR")"
-    git clone "$MURMUR_REPO" "$MURMUR_DIR" ||
-        echo "WARNING: clone failed (network/proxy?). Retry: git clone $MURMUR_REPO $MURMUR_DIR" >&2
-fi
+    echo
+    echo "==> Ensuring $name is cloned at $dir..."
+    if [ -d "$dir/.git" ]; then
+        git -C "$dir" pull --ff-only ||
+            echo "WARNING: could not update $dir (local changes or offline) — left as is." >&2
+    elif [ -e "$dir" ]; then
+        echo "WARNING: $dir exists but is not a git repo — skipping $name." >&2
+        return 0
+    else
+        mkdir -p "$(dirname "$dir")"
+        git clone "$repo" "$dir" ||
+            echo "WARNING: clone failed (network/proxy?). Retry: git clone $repo $dir" >&2
+    fi
+    [ -d "$dir/.git" ] || return 0
 
-if [ -d "$MURMUR_DIR/.git" ]; then
-    cat <<EOF
+    [ -z "$notes" ] || printf '\n%s\n' "$notes"
+    printf '%s\n' "Permissions: macOS may not list $name automatically. In System Settings >" \
+        "Privacy & Security (Accessibility / Microphone / Screen Recording as prompted)," \
+        "if it is missing, click + and add it from /Applications, then quit and relaunch it."
+    if [ -t 0 ]; then
+        read -r -p "Install $name now ($cmd)? [y/N] " reply || reply=""
+        case "$reply" in
+            [yY]*)
+                (cd "$dir" && eval "$cmd") ||
+                    echo "WARNING: $name install failed — retry: cd $dir && $cmd" >&2
+                ;;
+            *) echo "Skipped $name. Later: cd $dir && $cmd" ;;
+        esac
+    else
+        echo "Non-interactive: skipped $name install. Run: cd $dir && $cmd"
+    fi
+}
 
-murmur-youtube first-time setup (manual, one time):
-  1. cd $MURMUR_DIR && make install
-       needs Xcode command line tools (xcode-select --install) and swift;
-       builds, signs, copies to /Applications and launches.
-       Keep this checkout OUT of iCloud-synced ~/Desktop / ~/Documents.
-  2. System Settings > Privacy & Security > Accessibility: enable dbVoiceAnywhere,
-     then quit and relaunch the app. (Microphone is prompted on first dictation.)
-  3. Hold Right Option and talk. If another dictation app owns that key,
-     change the hotkey in the app's settings (Right Option / fn / Right Command).
-  If a permission gets wedged:
-     tccutil reset Accessibility ai.pivotstudio.dbvoiceanywhere
-     tccutil reset Microphone   ai.pivotstudio.dbvoiceanywhere
-EOF
-fi
+setup_app murmur-youtube \
+    "https://github.com/DanielBaker1994/murmur-youtube" \
+    "${MURMUR_DIR:-$HOME/.config/murmur-youtube}" \
+    "make install" \
+"murmur-youtube (dbVoiceAnywhere push-to-talk dictation):
+  needs Xcode command line tools (xcode-select --install) and swift; builds,
+  signs, copies to /Applications and launches. Keep the checkout OUT of
+  iCloud-synced ~/Desktop / ~/Documents.
+  After install: System Settings > Privacy & Security > Accessibility: enable
+  dbVoiceAnywhere, quit and relaunch. Hold Right Option and talk.
+  Wedged permission: tccutil reset Accessibility|Microphone ai.pivotstudio.dbvoiceanywhere"
+
+# bansho's README: ONE install command, ./INSTALL.sh (checks the Mac, brew deps,
+# configs, compiles, grants permissions, loads the jira poll agent). Its
+# settings live in this same checkout, so it belongs at ~/.config/bansho.
+setup_app bansho \
+    "https://github.com/DanielBaker1994/dotfileApp.git" \
+    "${BANSHO_DIR:-$HOME/.config/bansho}" \
+    "./INSTALL.sh && make install" \
+    "bansho (command palette / settings hub): INSTALL.sh sets up brew deps, config links,
+  borders and the first build; make install then builds the self-contained,
+  signed app into /Applications/bansho.app. Needs Screen Recording (enable it in
+  the pane that opens) and Accessibility for the Hyper hotkeys."
+
+setup_app twigly \
+    "https://github.com/DanielBaker1994/twigly.git" \
+    "${TWIGLY_DIR:-$HOME/twigly}" \
+    "make install" \
+    "twigly (worktree manager): needs cargo (brew install rust). make install builds, signs, installs /Applications/Twigly.app and links ~/.local/bin/twigly."
 
 # ---------------------------------------------------------------------------
 # System tweaks (idempotent)
