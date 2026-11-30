@@ -96,9 +96,8 @@ fi
 
 # ---------------------------------------------------------------------------
 # Personal apps: bansho, twigly, murmur (dbVoiceAnywhere). Never built here:
-# apps/apps-update.sh installs each from its one GitHub release (tag `latest`, made
-# with `make release` in the app repo) — sudo once, stop, swap /Applications, login
-# items, permission panes. Re-run `apps-update` any time to update.
+# apps/apps-update.sh installs each from the latest GitHub release (made with
+# `make release` in the app repo). Re-run `apps-update` any time to update.
 # ---------------------------------------------------------------------------
 if [ -t 0 ]; then
     read -r -p "Install/update bansho, twigly and murmur from GitHub releases now? [y/N] " reply || reply=""
