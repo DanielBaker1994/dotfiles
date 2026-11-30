@@ -8,6 +8,10 @@
 #   apps-update --from DIR       use <asset>.zip files you already downloaded into DIR
 #                                (for machines where curl to GitHub is blocked)
 #
+# Nothing to clone and no config to prepare: each app creates its own settings on first
+# launch (bansho: ~/.config/bansho, and ~/.config/bansho-local when you first save a
+# setting; twigly: ~/external/twigly.toml when you add a repo; murmur: macOS defaults).
+#
 # Asks for your password once (sudo -v, kept alive): replacing apps in /Applications and
 # stopping stray processes. Per app: download → verify signature → stop it (and its
 # login items) → swap /Applications/<App>.app → clear quarantine → app-specific setup
@@ -112,7 +116,7 @@ install_one() {
     src="$tmp/x/$app.app"
     [ -d "$src" ] || die "$asset has no $app.app"
     codesign --verify --deep --strict "$src" || die "$asset: signature does not verify — not installing"
-    ok "downloaded $(gh_ref "$repo" 2>/dev/null || echo "$asset")"
+    ok "downloaded $app $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$src/Contents/Info.plist" 2>/dev/null) (release: $(gh_ref "$repo" 2>/dev/null || echo '?'))"
 
     stop_app "$name" "$app"
     sudo rm -rf "$dst"
@@ -166,7 +170,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --from) FROM="${2:?--from needs a directory}"; FROM="${FROM/#\~/$HOME}"; shift ;;
         bansho|twigly|murmur) WANT+=("$1") ;;
-        -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1 (bansho | twigly | murmur | --from DIR)" ;;
     esac
     shift
