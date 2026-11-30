@@ -2,7 +2,7 @@
   "meta": {
     "name": "herdr-pick",
     "version": 1,
-    "readme": "Everything the prefix+w picker says, runs and draws. No strings or CLI calls live in the Rust code; they are all here. Palette defaults to the kitchen-sink [theme] section in commands.toml (via style.palette_source), falling back to the values in style.palette."
+    "readme": "Everything the prefix+w picker says, runs and draws. No strings or CLI calls live in the Rust code; they are all here. Palette defaults to the bansho [theme] section in commands.toml (via style.palette_source), falling back to the values in style.palette."
   },
 
   "bins": {
@@ -45,6 +45,7 @@
     "sesh_toml": "$HOME/.dotfiles/sesh/sesh.toml",
     "mru_file": "$HOME/.local/state/herdr/plugins/local.last/mru",
     "agent_file": "$HOME/.local/state/herdr/plugins/local.last/agent",
+    "agent_mru_file": "$HOME/.local/state/herdr/plugins/local.last/agent-mru",
     "log_dir": "$HOME/.cache/herdr-pick",
     "herdr_socket": "$HOME/.config/herdr/herdr.sock",
     "default_config": "$HOME/.dotfiles/sesh/herdr-pick.json"
@@ -73,7 +74,8 @@
     "connect_wait_ms": 200,
     "min_score": 1,
     "max_dirs": 40,
-    "search_pad": 1000
+    "search_pad": 1000,
+    "bare_digit_tab": 1
   },
 
   "connect": {
@@ -98,6 +100,7 @@
       { "key": "^s", "label": "spaces", "active_modes": ["ws"], "modes": ["ws", "all", "dirs"] },
       { "key": "^a", "label": "all", "active_modes": ["all"], "modes": ["ws", "all", "dirs"] },
       { "key": "^x", "label": "dirs", "active_modes": ["dirs"], "modes": ["ws", "all", "dirs"] },
+      { "key": "1-9", "label": "tab", "modes": ["ws", "all"] },
       { "key": "^m", "label": "expand", "alt": "collapse", "modes": ["ws", "all"] },
       { "key": "^g", "label": "move", "modes": ["ws", "all"] },
       { "key": "^z", "label": "undo move", "modes": ["ws", "all"] },
@@ -170,6 +173,7 @@
     "dry_move_tab": "dry run: move tab {id} ({n} panes)",
     "move_failed": "{err} couldn't move {what}: {msg}",
     "nothing_undo": "nothing to undo",
+    "no_such_tab": "{name} has no tab {n}",
     "cant_undo": "✗ can't undo: split is gone",
     "sorted": "sorted by {sort}",
     "move_help": "^g moves a split or tab: expand (^m), select a ⠿ or tab row",
@@ -214,7 +218,16 @@
       "backspace": "backspace",
       "?": "help",
       "ctrl+z": "undo",
-      "ctrl+g": "start-move"
+      "ctrl+g": "start-move",
+      "alt+1": "tab:1",
+      "alt+2": "tab:2",
+      "alt+3": "tab:3",
+      "alt+4": "tab:4",
+      "alt+5": "tab:5",
+      "alt+6": "tab:6",
+      "alt+7": "tab:7",
+      "alt+8": "tab:8",
+      "alt+9": "tab:9"
     },
     "move_keymap": {
       "escape": "cancel",
@@ -251,7 +264,7 @@
       "outline": "#41597C"
     },
     "palette_source": {
-      "file": "$HOME/.config/kitchen-sink/commands.toml",
+      "file": "$HOME/.config/bansho/commands.toml",
       "section": "theme",
       "map": {
         "background": "base",
@@ -320,5 +333,5 @@
     "pulse_steps": 4
   },
 
-  "help": "{b}What's in the list{r}\n\n  {y}●{r} {B}name{r}        {b}open{r}    a herdr workspace that is running now\n     ├ {m}2{r} {o}claude{r}           its tabs, with the agent running in each\n     │   ├ {d}⠿{r} ○ {o}claude{r}     and each tab's splits (enter focuses the tab)\n  {d}\ue615{r} {y}name{r}  {d}saved{r}           a session from sesh/sesh.toml: opens a\n                          workspace at its path + runs its startup command\n  {c}\uf114{r} path  {d}recent{r}          a directory you use a lot (zoxide):\n                          opens a new workspace there\n\n{b}Directories{r}\n  ^a lists every existing zoxide directory (frecent ones, score >= {min_score} or a\n  git repo, first; top {max_dirs}). ^x lists them with scores. ^d on a\n  directory forgets it in zoxide for good (also for z / cd).\n\n{b}Moving splits{r}\n  drag a {d}⠿{r} split row, or a whole tab row, with the mouse onto a workspace (→ new tab\n  there) or a tab / another split (→ split into that tab). It moves\n  as soon as you let go (a tab's splits move together and land side by\n  side; moving a tab does not undo). Keys instead: select the row,\n  ^g, ↑/↓ to a workspace or tab, enter.\n\n{b}Agent status{r}\n  {y}●{r} working   {g}○{r} idle   {g}✓{r} done   {red}▲{r} needs input\n\n{b}Keys{r}\n  enter     switch to it (workspace / tab / agent), or create it\n  ^s        spaces     only the open herdr workspaces (the start view)\n  ^a        all        open workspaces + saved sessions + frecent dirs\n  ^m        expand     show every workspace's tabs + splits (drag to move);\n                       again to collapse back to one line per workspace\n                       (^e does the same where the terminal can't tell ^m from enter)\n  ^z        undo       put the last moved split back\n  ^g        move       move the selected split with the keys (↑/↓, enter)\n  ^x        dirs       every zoxide directory, with its score\n  ^r        sort       open workspaces: recent → name → status\n  ^d        close      close workspace / tab, forget a directory\n  tab ^n    down       shift-tab ^p   up\n  esc       quit       ? this help (move the cursor to go back)\n"
+  "help": "{b}What's in the list{r}\n\n  {y}●{r} {B}name{r}        {b}open{r}    a herdr workspace that is running now\n     ├ {m}2{r} {o}claude{r}           its tabs, with the agent running in each\n     │   ├ {d}⠿{r} ○ {o}claude{r}     and each tab's splits (enter focuses the tab)\n  {d}\ue615{r} {y}name{r}  {d}saved{r}           a session from sesh/sesh.toml: opens a\n                          workspace at its path + runs its startup command\n  {c}\uf114{r} path  {d}recent{r}          a directory you use a lot (zoxide):\n                          opens a new workspace there\n\n{b}Directories{r}\n  ^a lists every existing zoxide directory (frecent ones, score >= {min_score} or a\n  git repo, first; top {max_dirs}). ^x lists them with scores. ^d on a\n  directory forgets it in zoxide for good (also for z / cd).\n\n{b}Moving splits{r}\n  drag a {d}⠿{r} split row, or a whole tab row, with the mouse onto a workspace (→ new tab\n  there) or a tab / another split (→ split into that tab). It moves\n  as soon as you let go (a tab's splits move together and land side by\n  side; moving a tab does not undo). Keys instead: select the row,\n  ^g, ↑/↓ to a workspace or tab, enter.\n\n{b}Agent status{r}\n  {y}●{r} working   {g}○{r} idle   {g}✓{r} done   {red}▲{r} needs input\n\n{b}Keys{r}\n  enter     switch to it (workspace / tab / agent), or create it\n  1-9       open that tab of the selected space (the numbers in the preview);\n            with a query typed, digits search — alt+1-9 always picks a tab\n  ^s        spaces     only the open herdr workspaces (the start view)\n  ^a        all        open workspaces + saved sessions + frecent dirs\n  ^m        expand     show every workspace's tabs + splits (drag to move);\n                       again to collapse back to one line per workspace\n                       (^e does the same where the terminal can't tell ^m from enter)\n  ^z        undo       put the last moved split back\n  ^g        move       move the selected split with the keys (↑/↓, enter)\n  ^x        dirs       every zoxide directory, with its score\n  ^r        sort       open workspaces: recent → name → status\n  ^d        close      close workspace / tab, forget a directory\n  tab ^n    down       shift-tab ^p   up\n  esc       quit       ? this help (move the cursor to go back)\n"
 }

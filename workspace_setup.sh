@@ -95,6 +95,49 @@ if command -v herdr >/dev/null; then
 fi
 
 # ---------------------------------------------------------------------------
+# murmur-youtube (dbVoiceAnywhere push-to-talk dictation, native macOS)
+# Cloned over public HTTPS (no auth/SSH key needed on a fresh work machine).
+# `git clone` writes the remote exactly as:
+#   [remote "origin"] url = https://github.com/DanielBaker1994/murmur-youtube
+#                     fetch = +refs/heads/*:refs/remotes/origin/*
+# Only clones/updates the source; building is manual (see the hints below).
+# ---------------------------------------------------------------------------
+MURMUR_REPO="https://github.com/DanielBaker1994/murmur-youtube"
+MURMUR_DIR="${MURMUR_DIR:-$HOME/.config/murmur-youtube}"
+
+echo
+echo "==> Ensuring murmur-youtube is cloned at $MURMUR_DIR..."
+if [ -d "$MURMUR_DIR/.git" ]; then
+    # Already installed: fast-forward only, never clobber local work.
+    git -C "$MURMUR_DIR" pull --ff-only ||
+        echo "WARNING: could not update $MURMUR_DIR (local changes or offline) — left as is." >&2
+elif [ -e "$MURMUR_DIR" ]; then
+    echo "WARNING: $MURMUR_DIR exists but is not a git repo — skipping clone." >&2
+else
+    mkdir -p "$(dirname "$MURMUR_DIR")"
+    git clone "$MURMUR_REPO" "$MURMUR_DIR" ||
+        echo "WARNING: clone failed (network/proxy?). Retry: git clone $MURMUR_REPO $MURMUR_DIR" >&2
+fi
+
+if [ -d "$MURMUR_DIR/.git" ]; then
+    cat <<EOF
+
+murmur-youtube first-time setup (manual, one time):
+  1. cd $MURMUR_DIR && make install
+       needs Xcode command line tools (xcode-select --install) and swift;
+       builds, signs, copies to /Applications and launches.
+       Keep this checkout OUT of iCloud-synced ~/Desktop / ~/Documents.
+  2. System Settings > Privacy & Security > Accessibility: enable dbVoiceAnywhere,
+     then quit and relaunch the app. (Microphone is prompted on first dictation.)
+  3. Hold Right Option and talk. If another dictation app owns that key,
+     change the hotkey in the app's settings (Right Option / fn / Right Command).
+  If a permission gets wedged:
+     tccutil reset Accessibility ai.pivotstudio.dbvoiceanywhere
+     tccutil reset Microphone   ai.pivotstudio.dbvoiceanywhere
+EOF
+fi
+
+# ---------------------------------------------------------------------------
 # System tweaks (idempotent)
 # ---------------------------------------------------------------------------
 echo

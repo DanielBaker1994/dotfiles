@@ -28,8 +28,9 @@ deps cached), online retry. Output is copied to `sesh/bin/herdr-pick`
 
 - Modes: spaces (`^s`), all (`^a`), agents (`^t`), dirs (`^x`).
 - Fuzzy query with highlight; expand/collapse tabs + splits (`^m`/`^e`);
-  sort recent/name/status (`^r`). "recent" pins the most previously accessed
-  session at the very top (tmux last-session style), current ("here") second.
+  sort recent/name/status (`^r`). "recent" is most recently focused first
+  (current "here" on top, then the space you came from), read from the last
+  plugin's mru file; prefix+a orders agents the same way from agent-mru.
 - Preview pane (live `herdr pane read` / `sesh preview`), border labels.
 - **Multi-tab preview grid**: a space with several tabs previews one pane per
   tab in a `ceil(sqrt(k))` grid (capped by `ui.preview_grid.max`, default 4,
@@ -47,11 +48,11 @@ deps cached), online retry. Output is copied to `sesh/bin/herdr-pick`
 
 ## Style
 
-The default view follows the kitchen-sink design language (`DESIGN.md`):
+The default view follows the bansho design language (`DESIGN.md`):
 the cursor row is a highlight pill with the accent edge (`▌`), status hues
 mark agent state, meta is dim, the border label and selection use the accent.
-The palette tracks the live kitchen-sink theme: `style.palette_source` reads
-the `[theme]` section of `~/.config/kitchen-sink/commands.toml` and derives
+The palette tracks the live bansho theme: `style.palette_source` reads
+the `[theme]` section of `~/.config/bansho/commands.toml` and derives
 the tonal steps (crust/mantle/surface/outline) from it, falling back to the
 values in `style.palette`.
 

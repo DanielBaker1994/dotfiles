@@ -1,5 +1,5 @@
 -- snippet_picker.lua — fuzzy "Insert" picker over the filetype's VSCode-format
--- snippets (nvim/snippets/<ft>.json), ported from kitchen-sink's notes pane.
+-- snippets (nvim/snippets/<ft>.json), ported from bansho's notes pane.
 -- blink.cmp still does the as-you-type popup; this is the browse-everything
 -- view: <leader>mdi (normal) / :Insert.
 --

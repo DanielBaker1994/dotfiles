@@ -89,7 +89,7 @@ N = ['main']
 
 [mode.main.binding]
 
-    # Hyper+S / Hyper+X / Hyper+/ belong to kitchen-sink (it registers them
+    # Hyper+S / Hyper+X / Hyper+/ belong to bansho (it registers them
     # itself; [app] quick-hotkey-* in its commands.toml), not to AeroSpace.
 
     alt-slash = 'layout tiles horizontal vertical'

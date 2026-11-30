@@ -9,6 +9,7 @@
 #   tab-<ws>      "CURRENT PREVIOUS" tab ids inside that workspace
 #   agent         "CURRENT PREVIOUS" agent pane ids (pane.focused)
 #   mru           "WORKSPACE EPOCH" lines, most recently focused first (picker sort + "last" column)
+#   agent-mru     "PANE EPOCH" lines, most recently focused agent first (prefix+a order)
 #
 # Herdr injects HERDR_WORKSPACE_ID / HERDR_TAB_ID for focus events and action
 # commands, so recording is just two file writes (no CLI round-trip). Only the
@@ -97,7 +98,13 @@ record_agent() {
     [[ $ctx =~ \"focused_pane_agent\":\"[^\"]+\" ]] || return 0
     pane="${HERDR_PANE_ID:-}"
     if [ -z "$pane" ] && [[ $ctx =~ \"focused_pane_id\":\"([^\"]+)\" ]]; then pane="${BASH_REMATCH[1]}"; fi
-    [ -n "$pane" ] && push agent "$pane"
+    [ -n "$pane" ] || return 0
+    push agent "$pane"
+    # every agent focus, newest first: prefix+a's order
+    local now="${EPOCHSECONDS:-$(date +%s)}" top=""
+    read -r top _ 2>/dev/null <"$state/agent-mru" || true
+    [ "$top" = "$pane" ] && return 0
+    to_top "$state/agent-mru" "$pane $now" "$pane" 100
 }
 
 # true when PANE still hosts an agent (a closed or exited one must not win

@@ -11,3 +11,13 @@ startup_command = "nvim ~/.dotfiles"
 [[session]]
 name = "GrammarCheck"
 path = "/tmp/"
+
+[[session]]
+name = "murmur"
+path = "~/.config/murmur-youtube"
+startup_command = "nvim ~/.config/murmur-youtube"
+
+[[session]]
+name = "bansho"
+path = "~/.config/bansho"
+startup_command = "nvim ~/.config/bansho"

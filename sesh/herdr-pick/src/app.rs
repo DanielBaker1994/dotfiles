@@ -1,6 +1,6 @@
 // The picker: terminal handling, keys + SGR mouse, async list/preview workers,
 // drag & drop, and the renderer. Port of herdr-picker.mjs, with the default
-// view drawn in the kitchen-sink design language (accent marks selection,
+// view drawn in the bansho design language (accent marks selection,
 // status hues mark state, dim meta, the cursor row carries the accent edge).
 
 use crate::ansi;
@@ -623,6 +623,19 @@ impl App {
             self.do_action(&action);
             return;
         }
+        // bare 1-9 with an empty query opens that tab of the selected space
+        // (the numbers in the preview grid); with a query they type, and
+        // alt+1-9 (keymap "tab:N") always picks a tab
+        if let Some(c) = ch {
+            if !ctrl && !alt && self.query.is_empty() && self.cfg.num("bare_digit_tab", 1) != 0 {
+                if let Some(n) = c.to_digit(10).filter(|n| *n > 0) {
+                    if self.mode != "dirs" {
+                        self.choose_tab(n as usize);
+                        return;
+                    }
+                }
+            }
+        }
         if let Some(c) = ch {
             if !ctrl && !alt {
                 self.query.push(c);
@@ -685,6 +698,11 @@ impl App {
             "help" if self.mode != "agents" => self.show_help(),
             "undo" => self.undo_move(),
             "start-move" => self.start_move(),
+            a if a.starts_with("tab:") => {
+                if let Ok(n) = a[4..].parse::<usize>() {
+                    self.choose_tab(n);
+                }
+            }
             a if a.starts_with("mode:") => {
                 let m = a[5..].to_string();
                 // prefix+a (agents) is its own picker: no mode switching in or out of it
@@ -1528,6 +1546,48 @@ impl App {
         self.quit_code = Some(0);
     }
 
+    /// focus tab number `n` (1-based, as the preview grid and expanded rows
+    /// number them) of the selected row's workspace
+    fn choose_tab(&mut self, n: usize) {
+        let it = match self.current() {
+            Some(i) => i.clone(),
+            None => return,
+        };
+        let ws_id = match it.kind {
+            ItemKind::Ws => Some(it.target.clone()),
+            ItemKind::Tab => self.model.tab(&it.target).map(|t| t.ws_id.clone()),
+            ItemKind::Pane | ItemKind::Agent => {
+                self.model.pane(&it.target).map(|p| p.ws_id.clone())
+            }
+            _ => None,
+        };
+        let ws_id = match ws_id {
+            Some(w) => w,
+            None => return,
+        };
+        let tab_id = self
+            .model
+            .ws_tabs(&ws_id)
+            .iter()
+            .find(|t| t.position == n)
+            .map(|t| t.id.clone());
+        let tab_id = match tab_id {
+            Some(t) => t,
+            None => {
+                let name = self.model.ws(&ws_id).map(|w| w.label.clone()).unwrap_or_default();
+                let msg = proc::subst_str(
+                    &self.cfg.text("no_such_tab"),
+                    &[("n", &n.to_string()), ("name", &name)],
+                );
+                self.set_status(&msg);
+                return;
+            }
+        };
+        self.term.restore();
+        let _ = data::herdr_json(&self.cfg, "tab_focus", &[("id", &tab_id)]);
+        self.quit_code = Some(0);
+    }
+
     // ── mouse ───────────────────────────────────────────────────────────
 
     fn on_mouse(&mut self, m: MouseEvent) {
@@ -1693,6 +1753,12 @@ impl App {
         if !cur.is_empty() {
             hint_lines.push(cur);
         }
+        // prefix+a has no strip; a status (e.g. "no tab 9") borrows one line while it lasts
+        if hint_lines.is_empty() {
+            if let Some(s) = self.status.as_ref().filter(|s| Instant::now() < s.until) {
+                hint_lines.push(s.text.clone());
+            }
+        }
 
         // the hint strip spans the whole popup, above both the list and the preview
         let hint_h = hint_lines.len();
@@ -1746,7 +1812,6 @@ impl App {
         );
         // a status / moving message takes the first hint line (the head keeps its height)
         let mut hint_rows = hint_lines;
-        // (prefix+a has no strip: nothing to replace)
         if !hint_rows.is_empty() {
             if self.moving {
                 hint_rows[0] = moving_label;

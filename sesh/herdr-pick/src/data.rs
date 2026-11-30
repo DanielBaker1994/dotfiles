@@ -297,16 +297,20 @@ pub fn load_mru(cfg: &Config) -> Vec<(String, i64)> {
 
 fn list_ws(cfg: &Config, st: &Style, model: &Model, sort: &str) -> Vec<Item> {
     let mru = load_mru(cfg);
-    // "recent" is the sidebar's order: the last plugin moves the focused
-    // workspace to the top of herdr's list on every focus, so herdr's own
-    // order *is* most-recent-first. The picker follows it exactly.
+    // "recent" = most recently focused first: the last plugin writes every
+    // focus to the mru file. herdr's sidebar order only changes on structural
+    // edits (new pane, rename, ...), so it is just the tiebreak for spaces the
+    // mru file has never seen.
+    let side = |w: &crate::model::Workspace| -> usize {
+        model.workspaces.iter().position(|x| x.id == w.id).unwrap_or(usize::MAX)
+    };
     let recent = |w: &crate::model::Workspace| -> f64 {
-        model
-            .workspaces
-            .iter()
-            .position(|x| x.id == w.id)
-            .map(|i| i as f64)
-            .unwrap_or(1000.0)
+        let (rank, n) = match (w.focused, mru.iter().position(|(id, _)| id == &w.id)) {
+            (true, _) => (0, 0),
+            (false, Some(i)) => (1 + i, 0),
+            (false, None) => (usize::MAX / 2, side(w)),
+        };
+        rank as f64 * 1e6 + n as f64
     };
     let srank = |s: &str| -> i32 {
         match s {
@@ -488,9 +492,21 @@ fn agent_label(st: &Style, p: &Pane) -> String {
 }
 
 fn list_agents(cfg: &Config, st: &Style, model: &Model) -> Vec<Item> {
-    // most recently changed first, stale agents sink to the bottom
+    // most recently focused first (the last plugin's agent-mru file); agents
+    // you never focused follow, most recently changed first
+    let amru: Vec<String> = std::fs::read_to_string(cfg.path("agent_mru_file"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_whitespace().next().map(str::to_string))
+        .collect();
+    let rank = |p: &Pane| amru.iter().position(|id| id == &p.id).unwrap_or(usize::MAX);
     let mut panes: Vec<&Pane> = model.panes.iter().filter(|p| p.agent.is_some()).collect();
-    panes.sort_by(|a, b| b.seq.cmp(&a.seq).then_with(|| a.id.cmp(&b.id)));
+    panes.sort_by(|a, b| {
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| b.seq.cmp(&a.seq))
+            .then_with(|| a.id.cmp(&b.id))
+    });
     // same rule as prefix+w: where you are is row 0, marked "here"; the rest
     // stays most-recent-first and the cursor starts on the one before
     let here: Option<String> = model

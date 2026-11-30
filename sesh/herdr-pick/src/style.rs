@@ -1,7 +1,7 @@
 // Style: resolves style.tokens against style.palette. The palette can track
-// the live kitchen-sink theme (style.palette_source reads the [theme] section
-// of ~/.config/kitchen-sink/commands.toml and derives the tonal ramps), so the
-// picker wears the same card colours as kitchen-sink's default view.
+// the live bansho theme (style.palette_source reads the [theme] section
+// of ~/.config/bansho/commands.toml and derives the tonal ramps), so the
+// picker wears the same card colours as bansho's default view.
 
 use crate::ansi::{self, Rgb};
 use crate::config::Config;

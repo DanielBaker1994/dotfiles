@@ -26,15 +26,15 @@ refresh_aerospace() {
 }
 
 # Close herdr workspaces ("spaces") by label.
-#   close_spaces kitchen-sink quickterm      # explicit names
+#   close_spaces bansho quickterm      # explicit names
 #   close_spaces                             # uses $CLOSE_SPACES
 # CLOSE_SPACES = space-separated space names to close. NOTE: export it in
 # ~/external/.bashrc (sourced above) so work and home can differ without
 # conflicting; this is only the fallback.
-#   export CLOSE_SPACES="kitchen-sink quickterm keepalive"
+#   export CLOSE_SPACES="bansho quickterm keepalive"
 # Names that match no workspace are reported and skipped. The focused
 # workspace is skipped too (closing it would kill the shell running this).
-export CLOSE_SPACES="${CLOSE_SPACES:-kitchen-sink quickterm}"
+export CLOSE_SPACES="${CLOSE_SPACES:-bansho quickterm}"
 close_spaces() {
     local -a names=("$@")
     # shellcheck disable=SC2206  # intentional word splitting of the env var
@@ -233,8 +233,8 @@ fi
 export PATH="$HOME/.opencode/bin:$PATH"
 export PATH="$HOME/.local/bin:$PATH" # herdr, claude, etc.
 
-if [ -f "$HOME/.config/kitchen-sink/bin/utils.sh" ]; then
-    source "$HOME/.config/kitchen-sink/bin/utils.sh"
+if [ -f "$HOME/.config/bansho/bin/utils.sh" ]; then
+    source "$HOME/.config/bansho/bin/utils.sh"
 fi
 
 # Self-heal the aerospace config link on every interactive shell (macOS), so a
