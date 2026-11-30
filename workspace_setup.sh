@@ -95,84 +95,20 @@ if command -v herdr >/dev/null; then
 fi
 
 # ---------------------------------------------------------------------------
-# Personal apps: murmur-youtube and twigly download prebuilt releases; bansho is built.
-# Each is cloned over public HTTPS (no SSH key needed on a fresh machine) or
-# fast-forwarded if already present, then you are PROMPTED whether to build +
-# install it (default: no). Nothing is installed without a "y".
-# Non-interactive runs (no tty) clone/update only and print the command.
+# Personal apps: bansho, twigly, murmur (dbVoiceAnywhere). Never built here:
+# apps/apps-update.sh installs each from its one GitHub release (tag `latest`, made
+# with `make release` in the app repo) — sudo once, stop, swap /Applications, login
+# items, permission panes. Re-run `apps-update` any time to update.
 # ---------------------------------------------------------------------------
-# setup_app <name> <repo-url> <dir> <install-cmd> <notes>
-setup_app() {
-    local name="$1" repo="$2" dir="$3" cmd="$4" notes="$5" reply
-
-    echo
-    echo "==> Ensuring $name is cloned at $dir..."
-    if [ -d "$dir/.git" ]; then
-        git -C "$dir" pull --ff-only ||
-            echo "WARNING: could not update $dir (local changes or offline) — left as is." >&2
-    elif [ -e "$dir" ]; then
-        echo "WARNING: $dir exists but is not a git repo — skipping $name." >&2
-        return 0
-    else
-        mkdir -p "$(dirname "$dir")"
-        git clone "$repo" "$dir" ||
-            echo "WARNING: clone failed (network/proxy?). Retry: git clone $repo $dir" >&2
-    fi
-    [ -d "$dir/.git" ] || return 0
-
-    [ -z "$notes" ] || printf '\n%s\n' "$notes"
-    printf '%s\n' "Permissions: macOS may not list $name automatically. In System Settings >" \
-        "Privacy & Security (Accessibility / Microphone / Screen Recording as prompted)," \
-        "if it is missing, click + and add it from /Applications, then quit and relaunch it."
-    if [ -t 0 ]; then
-        read -r -p "Install $name now ($cmd)? [y/N] " reply || reply=""
-        case "$reply" in
-            [yY]*)
-                (cd "$dir" && eval "$cmd") ||
-                    echo "WARNING: $name install failed — retry: cd $dir && $cmd" >&2
-                ;;
-            *) echo "Skipped $name. Later: cd $dir && $cmd" ;;
-        esac
-    else
-        echo "Non-interactive: skipped $name install. Run: cd $dir && $cmd"
-    fi
-}
-
-# setup_release <name> <owner/repo> <zip-asset> <app-name> [post-install-note]
-# Direct installs are blocked on managed machines, so this only PRINTS where to get the
-# prebuilt app and how to make macOS trust it (the builds are not notarized).
-setup_release() {
-    local name="$1" repo="$2" asset="$3" app="$4" note="${5:-}"
-    echo
-    echo "==> $name: prebuilt app (no build needed)"
-    printf '%s\n' \
-        "  1. Download $asset: https://github.com/$repo/releases/latest" \
-        "  2. Unzip it and drag $app.app into /Applications" \
-        "  3. Tell macOS to trust it (unsigned/not notarized):" \
-        "       xattr -cr /Applications/$app.app" \
-        "     or: right-click the app > Open, or System Settings > Privacy & Security > Open Anyway" \
-        "  4. Grant Accessibility / Microphone in System Settings > Privacy & Security; if it is" \
-        "     missing, click + and add it from /Applications, then quit and relaunch."
-    [ -z "$note" ] || printf '%s\n' "  5. $note"
-}
-
-setup_release murmur-youtube DanielBaker1994/murmur-youtube dbVoiceAnywhere.zip dbVoiceAnywhere \
-    "Hold Right Option and talk."
-
-# bansho's README: ONE install command, ./INSTALL.sh (checks the Mac, brew deps,
-# configs, compiles, grants permissions, loads the jira poll agent). Its
-# settings live in this same checkout, so it belongs at ~/.config/bansho.
-setup_app bansho \
-    "https://github.com/DanielBaker1994/dotfileApp.git" \
-    "${BANSHO_DIR:-$HOME/.config/bansho}" \
-    "make install" \
-    "bansho (command palette / settings hub): INSTALL.sh sets up brew deps, config links,
-  borders and the first build; make install then builds the self-contained,
-  signed app into /Applications/bansho.app. Needs Screen Recording (enable it in
-  the pane that opens) and Accessibility for the Hyper hotkeys."
-
-setup_release twigly DanielBaker1994/twigly Twigly.zip Twigly \
-    'CLI: mkdir -p ~/.local/bin && ln -sf /Applications/Twigly.app/Contents/Resources/twigly-wt.sh ~/.local/bin/twigly'
+if [ -t 0 ]; then
+    read -r -p "Install/update bansho, twigly and murmur from GitHub releases now? [y/N] " reply || reply=""
+    case "$reply" in
+        [yY]*) "$SCRIPT_DIR/apps/apps-update.sh" || echo "WARNING: apps-update failed — re-run: apps-update" >&2 ;;
+        *) echo "Skipped. Later: apps-update" ;;
+    esac
+else
+    echo "Non-interactive: skipped the apps. Run: apps-update"
+fi
 
 # ---------------------------------------------------------------------------
 # System tweaks (idempotent)

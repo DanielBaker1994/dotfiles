@@ -35,7 +35,8 @@ _sl_manifest() {
         "$HOME/.config/git/config|$SL_DIR/git/config" \
         "$HOME/.config/aerospace/aerospace.toml|$SL_DIR/aerospace/aerospace.toml" \
         "$HOME/.config/borders/bordersrc|$SL_DIR/borders/bordersrc" \
-        "$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty|$SL_DIR/ghostty/config.ghostty"
+        "$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty|$SL_DIR/ghostty/config.ghostty" \
+        "$HOME/.local/bin/apps-update|$SL_DIR/apps/apps-update.sh"
 }
 
 _sl_stale() {
