@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # apps-update — install or update bansho, twigly and murmur (dbVoiceAnywhere) from their
-# GitHub releases. Nothing is built: each repo publishes ONE release (tag `latest`) with
-# `make release`, signed with the same stable cert, so privacy grants survive updates.
+# GitHub releases. Nothing is built: each repo publishes ONE release with `make release`,
+# signed with the same stable cert, so privacy grants survive updates.
 #
-#   apps-update                  all three
-#   apps-update twigly murmur    just these (bansho | twigly | murmur)
-#   apps-update --from DIR       use <asset>.zip files you already downloaded into DIR
-#                                (for machines where curl to GitHub is blocked)
+#   apps-update                                   all three, downloaded from GitHub
+#   apps-update twigly murmur                     just these (bansho | twigly | murmur)
+#   apps-update --zip ~/Downloads/Twigly.zip      install from a zip you downloaded in the
+#                                                 browser (when the download here fails)
 #
 # Nothing to clone and no config to prepare: each app creates its own settings on first
 # launch (bansho: ~/.config/bansho, and ~/.config/bansho-local when you first save a
@@ -98,25 +98,41 @@ post_install() {
 }
 
 PENDING_PANES=()   # "app|pane" pairs to grant at the end
+FAILED=()          # apps whose download failed (explained at the end)
+
+download_failed() {
+    local name="$1" repo="$2" asset="$3" code="$4" why
+    case "$code" in
+        000|"") why="could not reach GitHub from this terminal (network or proxy blocks it)" ;;
+        404)    why="GitHub has no $asset right now (HTTP 404 — a release may be mid-publish; try again in a minute)" ;;
+        *)      why="GitHub answered HTTP $code" ;;
+    esac
+    c 31 "  ✘ could not download $asset: $why"
+    FAILED+=("$name|$repo|$asset")
+}
 
 install_one() {
     local name="$1" repo="$2" asset="$3" app="$4" bid="$5" panes="$6"
-    local tmp src dst="/Applications/$app.app" req prev p
+    local tmp src dst="/Applications/$app.app" req prev p zip_var
     step "$name"
     tmp="$(mktemp -d)"
-    if [ -n "$FROM" ]; then
-        [ -f "$FROM/$asset" ] || die "$FROM/$asset not found (download it from https://github.com/$repo/releases/latest)"
-        cp "$FROM/$asset" "$tmp/$asset"
+    zip_var="ZIP_$name"
+    if [ -n "${!zip_var:-}" ]; then
+        cp "${!zip_var}" "$tmp/$asset"
     else
-        curl -fsSL --retry 2 "https://github.com/$repo/releases/latest/download/$asset" -o "$tmp/$asset" \
-            || die "download failed: https://github.com/$repo/releases/latest/download/$asset
-  (blocked network? download it in a browser and re-run: apps-update --from ~/Downloads $name)"
+        local code url="https://github.com/$repo/releases/latest/download/$asset"
+        code="$(curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 -o "$tmp/$asset" -w '%{http_code}' "$url" 2>/dev/null)" || true
+        if [ "$code" != 200 ]; then
+            rm -rf "$tmp"
+            download_failed "$name" "$repo" "$asset" "$code"
+            return 0
+        fi
     fi
     ditto -x -k "$tmp/$asset" "$tmp/x"
     src="$tmp/x/$app.app"
     [ -d "$src" ] || die "$asset has no $app.app"
     codesign --verify --deep --strict "$src" || die "$asset: signature does not verify — not installing"
-    ok "downloaded $app $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$src/Contents/Info.plist" 2>/dev/null) (release: $(gh_ref "$repo" 2>/dev/null || echo '?'))"
+    ok "$([ -n "${!zip_var:-}" ] && echo "from ${!zip_var}:" || echo downloaded) $app $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$src/Contents/Info.plist" 2>/dev/null) (release: $(gh_ref "$repo" 2>/dev/null || echo '?'))"
 
     stop_app "$name" "$app"
     sudo rm -rf "$dst"
@@ -165,13 +181,24 @@ grant_panes() {
 }
 
 # ---- main ------------------------------------------------------------------------------
-FROM=""; WANT=()
+WANT=()
 while [ $# -gt 0 ]; do
     case "$1" in
-        --from) FROM="${2:?--from needs a directory}"; FROM="${FROM/#\~/$HOME}"; shift ;;
+        --zip)
+            z="${2:-}"; z="${z/#\~/$HOME}"
+            [ -f "$z" ] || die "--zip needs the downloaded file, e.g. --zip ~/Downloads/Twigly.zip ('$z' does not exist)"
+            # which app: by file name (browsers may add " (1)")
+            zname=""
+            while IFS='|' read -r n _ a _; do
+                [ -n "$n" ] || continue
+                case "$(basename "$z")" in "${a%.zip}"*.zip) zname="$n" ;; esac
+            done <<<"$APPS"
+            [ -n "$zname" ] || die "$(basename "$z") is not one of bansho.zip, Twigly.zip, dbVoiceAnywhere.zip"
+            printf -v "ZIP_$zname" '%s' "$z"
+            WANT+=("$zname"); shift ;;
         bansho|twigly|murmur) WANT+=("$1") ;;
-        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) die "unknown argument: $1 (bansho | twigly | murmur | --from DIR)" ;;
+        -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "unknown argument: $1 (try: apps-update --help)" ;;
     esac
     shift
 done
@@ -192,4 +219,15 @@ for w in "${WANT[@]}"; do
     install_one "$name" "$repo" "$asset" "$app" "$bid" "$panes"
 done
 grant_panes
+if [ "${#FAILED[@]}" -gt 0 ]; then
+    step "not installed — do this in your browser instead"
+    for f in "${FAILED[@]}"; do
+        IFS='|' read -r name repo asset <<<"$f"
+        echo "  $name:"
+        echo "    1. Open  https://github.com/$repo/releases/latest"
+        echo "    2. Click $asset (it saves to your Downloads folder)"
+        echo "    3. Run   apps-update --zip ~/Downloads/$asset"
+    done
+    exit 1
+fi
 printf '\n'; c 32 "done: ${WANT[*]}"
