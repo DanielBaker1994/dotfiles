@@ -95,7 +95,7 @@ if command -v herdr >/dev/null; then
 fi
 
 # ---------------------------------------------------------------------------
-# Personal apps: murmur-youtube, bansho, twigly
+# Personal apps: murmur-youtube and twigly download prebuilt releases; bansho is built.
 # Each is cloned over public HTTPS (no SSH key needed on a fresh machine) or
 # fast-forwarded if already present, then you are PROMPTED whether to build +
 # install it (default: no). Nothing is installed without a "y".
@@ -138,17 +138,43 @@ setup_app() {
     fi
 }
 
-setup_app murmur-youtube \
-    "https://github.com/DanielBaker1994/murmur-youtube" \
-    "${MURMUR_DIR:-$HOME/.config/murmur-youtube}" \
-    "make install" \
-"murmur-youtube (dbVoiceAnywhere push-to-talk dictation):
-  needs Xcode command line tools (xcode-select --install) and swift; builds,
-  signs, copies to /Applications and launches. Keep the checkout OUT of
-  iCloud-synced ~/Desktop / ~/Documents.
-  After install: System Settings > Privacy & Security > Accessibility: enable
-  dbVoiceAnywhere, quit and relaunch. Hold Right Option and talk.
-  Wedged permission: tccutil reset Accessibility|Microphone ai.pivotstudio.dbvoiceanywhere"
+# setup_release <name> <owner/repo> <zip-asset> <app-name> [post-install-cmd]
+# Prompted download of the prebuilt app from the latest GitHub release
+# (curl over public HTTPS: no toolchain, no gh login, no quarantine flag).
+setup_release() {
+    local name="$1" repo="$2" asset="$3" app="$4" post="${5:-}" reply tmp
+    echo
+    if [ -d "/Applications/$app.app" ]; then
+        echo "==> $name already installed in /Applications (re-run to update)."
+    fi
+    printf '%s\n' "Permissions: grant Accessibility / Microphone as prompted in System Settings >" \
+        "Privacy & Security; if $name is missing, click + and add it from /Applications."
+    if [ -t 0 ]; then
+        read -r -p "Download and install $name from GitHub releases? [y/N] " reply || reply=""
+    else
+        reply=n
+    fi
+    case "$reply" in
+        [yY]*)
+            tmp="$(mktemp -d)"
+            if curl -fL "https://github.com/$repo/releases/latest/download/$asset" -o "$tmp/$asset" &&
+                ditto -x -k "$tmp/$asset" "$tmp" &&
+                rm -rf "/Applications/$app.app" &&
+                cp -R "$tmp/$app.app" /Applications/ &&
+                xattr -cr "/Applications/$app.app"; then
+                [ -z "$post" ] || eval "$post"
+                echo "Installed /Applications/$app.app"
+            else
+                echo "WARNING: $name install failed — see https://github.com/$repo/releases" >&2
+            fi
+            rm -rf "$tmp"
+            ;;
+        *) echo "Skipped $name. Releases: https://github.com/$repo/releases" ;;
+    esac
+}
+
+setup_release murmur-youtube DanielBaker1994/murmur-youtube dbVoiceAnywhere.zip dbVoiceAnywhere
+echo "  After install: enable dbVoiceAnywhere under Accessibility, quit and relaunch. Hold Right Option and talk."
 
 # bansho's README: ONE install command, ./INSTALL.sh (checks the Mac, brew deps,
 # configs, compiles, grants permissions, loads the jira poll agent). Its
@@ -162,11 +188,8 @@ setup_app bansho \
   signed app into /Applications/bansho.app. Needs Screen Recording (enable it in
   the pane that opens) and Accessibility for the Hyper hotkeys."
 
-setup_app twigly \
-    "https://github.com/DanielBaker1994/twigly.git" \
-    "${TWIGLY_DIR:-$HOME/twigly}" \
-    "make install" \
-    "twigly (worktree manager): needs cargo (brew install rust). make install builds, signs, installs /Applications/Twigly.app and links ~/.local/bin/twigly."
+setup_release twigly DanielBaker1994/twigly Twigly.zip Twigly \
+    'mkdir -p "$HOME/.local/bin" && ln -sf /Applications/Twigly.app/Contents/Resources/twigly-wt.sh "$HOME/.local/bin/twigly"'
 
 # ---------------------------------------------------------------------------
 # System tweaks (idempotent)
