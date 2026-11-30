@@ -91,15 +91,3 @@ background-image = ~/.dotfiles/ghostty/images/current.jpg
 background-image-opacity = 0.05
 background-image-position = center
 background-image-fit = cover
-
-# cmd+1-9 sends alt+1-9 (ESC+digit): herdr-pick's "open tab N" keys. Bare digits
-# in the picker are search text. Replaces ghostty's default goto_tab:N.
-keybind = cmd+1=text:\x1b1
-keybind = cmd+2=text:\x1b2
-keybind = cmd+3=text:\x1b3
-keybind = cmd+4=text:\x1b4
-keybind = cmd+5=text:\x1b5
-keybind = cmd+6=text:\x1b6
-keybind = cmd+7=text:\x1b7
-keybind = cmd+8=text:\x1b8
-keybind = cmd+9=text:\x1b9

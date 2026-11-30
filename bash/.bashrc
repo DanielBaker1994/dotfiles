@@ -70,7 +70,7 @@ f() {
     sel=$(fzf --bind 'ctrl-y:execute(printf %s $PWD/{} | command pbcopy)+abort') || return
     nvim "$PWD/$sel"
 }
-# Home-server helpers (proxmoxmediaconnect, mealplannerconnect, filesmount, ...)
+# Home-server helpers (notificationsconnect, kitchenconnect, filesmount, ...)
 # live in the private ~/home_server repo, sourced from ~/external/.bashrc above.
 
 alias bashr='source ~/.bash_profile'

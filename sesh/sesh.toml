@@ -21,3 +21,8 @@ startup_command = "nvim ~/.config/murmur-youtube"
 name = "bansho"
 path = "~/.config/bansho"
 startup_command = "nvim ~/.config/bansho"
+
+[[session]]
+name = "twigly"
+path = "~/twigly"
+startup_command = "nvim ~/twigly"
