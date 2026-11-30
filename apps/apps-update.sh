@@ -1,233 +1,128 @@
 #!/usr/bin/env bash
-# apps-update — install or update bansho, twigly and murmur (dbVoiceAnywhere) from their
-# GitHub releases. Nothing is built: each repo publishes ONE release with `make release`,
-# signed with the same stable cert, so privacy grants survive updates.
+# apps-update — install or update bansho, twigly and murmur (dbVoiceAnywhere) from the one
+# GitHub release each repo publishes with `make release`. Nothing is cloned or built here.
 #
-#   apps-update                                   all three, downloaded from GitHub
-#   apps-update twigly murmur                     just these (bansho | twigly | murmur)
-#   apps-update --zip ~/Downloads/Twigly.zip      install from a zip you downloaded in the
-#                                                 browser (when the download here fails)
+#   apps-update                          all three, latest release from GitHub
+#   apps-update twigly                   just one (bansho | twigly | murmur)
+#   apps-update ~/Downloads/Twigly.zip   from a zip you already have (browser download when
+#                                        GitHub fails here; each repo's `make install` too)
 #
-# Nothing to clone and no config to prepare: each app creates its own settings on first
-# launch (bansho: ~/.config/bansho, and ~/.config/bansho-local when you first save a
-# setting; twigly: ~/external/twigly.toml when you add a repo; murmur: macOS defaults).
-#
-# Asks for your password once (sudo -v, kept alive): replacing apps in /Applications and
-# stopping stray processes. Per app: download → verify signature → stop it (and its
-# login items) → swap /Applications/<App>.app → clear quarantine → app-specific setup
-# → launch. Privacy panes open only when an app's signature changed (first install).
+# Per app: unzip → xattr -cr → stop it → sudo rm -rf the old .app → sudo mv the new one in
+# → launch. All three are signed with one stable cert, so privacy grants survive updates;
+# only when the signature differs from the copy it replaces (first install) are the app's
+# old, stale grants reset and the System Settings panes opened to turn it on once.
 set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-STATE="$HOME/Library/Application Support/apps-update"
-GUI="gui/$(id -u)"
-
-c()    { printf '\033[%sm%s\033[0m\n' "$1" "$2"; }
-step() { printf '\n'; c '1;36' "== $* =="; }
-ok()   { c 32 "  ✔ $*"; }
-warn() { c 33 "  ! $*"; }
-die()  { c 31 "apps-update: $*" >&2; exit 1; }
-
-# ---- the apps ------------------------------------------------------------------------
-# name | owner/repo | zip asset | app (in /Applications) | bundle id | privacy panes to grant
+# name | owner/repo | zip | app | bundle id | privacy panes
 APPS="
 bansho|DanielBaker1994/dotfileApp|bansho.zip|bansho|dev.danielbaker.bansho|AllFiles ScreenCapture Accessibility
 twigly|DanielBaker1994/twigly|Twigly.zip|Twigly|dev.twigly.app|
 murmur|DanielBaker1994/murmur-youtube|dbVoiceAnywhere.zip|dbVoiceAnywhere|ai.pivotstudio.dbvoiceanywhere|Accessibility Microphone
 "
+GUI="gui/$(id -u)"
+AGENTS="$HOME/Library/LaunchAgents"
+PANES=() FAILED=()
 
-pane_name() {
-    case "$1" in
-        AllFiles) echo "Full Disk Access (covers Desktop / Documents / Downloads)" ;;
-        ScreenCapture) echo "Screen Recording" ;;
-        *) echo "$1" ;;
-    esac
-}
+ok()  { printf '\033[32m  ✔ %s\033[0m\n' "$*"; }
+die() { printf '\033[31mapps-update: %s\033[0m\n' "$*" >&2; exit 1; }
+req() { codesign -d -r- "$1" 2>&1 | sed -n 's/^designated => //p' || true; }
 
-# Stop everything of an app. Login items first: bansho's quick agent has KeepAlive and
-# launchd would respawn it mid-swap. Process patterns are built from variables, so this
-# script's own command line never matches them.
-stop_app() {
-    local name="$1" app="$2" n p pids i pat
-    if [ "$name" = bansho ]; then
-        for n in bansho kitchen-sink workspace-switcher; do
-            for p in "$HOME/Library/LaunchAgents/dev.danielbaker.$n".*.plist; do
-                [ -f "$p" ] && launchctl bootout "$GUI" "$p" 2>/dev/null || true
-            done
+stop_app() {   # bansho's login agent has KeepAlive: boot it out first or launchd respawns it
+    local pat="/$1.app/Contents/MacOS/" p
+    if [ "$1" = bansho ]; then
+        for p in "$AGENTS"/dev.danielbaker.{bansho,kitchen-sink,workspace-switcher}.*.plist; do
+            [ -f "$p" ] && launchctl bootout "$GUI" "$p" 2>/dev/null || true
         done
     fi
-    pat="/$app.app/Contents/MacOS/"
-    pids="$(pgrep -f "$pat" || true; pgrep -f "/usr/bin/open -W .*/$app.app" || true)"
-    [ -n "$pids" ] || return 0
-    kill $pids 2>/dev/null || sudo -n kill $pids 2>/dev/null || true
-    for i in $(seq 1 30); do pgrep -f "$pat" >/dev/null || break; sleep 0.1; done
-    pids="$(pgrep -f "$pat" || true)"
-    [ -z "$pids" ] || { kill -9 $pids 2>/dev/null || sudo -n kill -9 $pids 2>/dev/null || true; sleep 0.3; }
-    ! pgrep -f "$pat" >/dev/null || die "could not stop $app"
-    ok "stopped $app"
-}
-
-# App-specific setup after the swap.
-post_install() {
-    local name="$1" dst="$2" tmpl plist n p
-    case "$name" in
-    bansho)
-        # leftovers of the app's earlier names
-        for n in kitchen-sink workspace-switcher; do
-            for p in "$HOME/Library/LaunchAgents/dev.danielbaker.$n".*.plist; do [ -f "$p" ] && rm -f "$p"; done
-            for p in "/Applications/$n.app" "$HOME/Applications/$n.app"; do
-                [ -e "$p" ] && { "$LSR" -u "$p" 2>/dev/null || true; sudo rm -rf "$p"; ok "removed old $p"; }
-            done
-        done
-        # login item: the quick agent (Hyper+S / Hyper+X)
-        tmpl="$dst/Contents/Resources/config/launchd/dev.danielbaker.bansho.quick.plist"
-        plist="$HOME/Library/LaunchAgents/dev.danielbaker.bansho.quick.plist"
-        [ -f "$tmpl" ] || die "bansho release has no login item template ($tmpl)"
-        mkdir -p "$HOME/Library/LaunchAgents"
-        sed "s|__APP__|$dst|g" "$tmpl" > "$plist"
-        launchctl bootstrap "$GUI" "$plist" 2>/dev/null || launchctl load "$plist"
-        ok "login item (Hyper+S / Hyper+X)"
-        ;;
-    twigly)
-        mkdir -p "$HOME/.local/bin"
-        ln -sfn "$dst/Contents/Resources/twigly-wt.sh" "$HOME/.local/bin/twigly"
-        ok "CLI ~/.local/bin/twigly"
-        ;;
-    esac
-}
-
-PENDING_PANES=()   # "app|pane" pairs to grant at the end
-FAILED=()          # apps whose download failed (explained at the end)
-
-download_failed() {
-    local name="$1" repo="$2" asset="$3" code="$4" why
-    case "$code" in
-        000|"") why="could not reach GitHub from this terminal (network or proxy blocks it)" ;;
-        404)    why="GitHub has no $asset right now (HTTP 404 — a release may be mid-publish; try again in a minute)" ;;
-        *)      why="GitHub answered HTTP $code" ;;
-    esac
-    c 31 "  ✘ could not download $asset: $why"
-    FAILED+=("$name|$repo|$asset")
+    pkill -f "$pat" || true
+    for _ in $(seq 30); do pgrep -f "$pat" >/dev/null || return 0; sleep 0.1; done
+    pkill -9 -f "$pat" || true; sleep 0.3
 }
 
 install_one() {
-    local name="$1" repo="$2" asset="$3" app="$4" bid="$5" panes="$6"
-    local tmp src dst="/Applications/$app.app" req prev p zip_var
-    step "$name"
+    local name=$1 repo=$2 asset=$3 app=$4 bid=$5 panes=$6 zip=$7
+    local dst="/Applications/$app.app" tmp old new p
+    printf '\n\033[1;36m== %s ==\033[0m\n' "$name"
     tmp="$(mktemp -d)"
-    zip_var="ZIP_$name"
-    if [ -n "${!zip_var:-}" ]; then
-        cp "${!zip_var}" "$tmp/$asset"
-    else
-        local code url="https://github.com/$repo/releases/latest/download/$asset"
-        code="$(curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 -o "$tmp/$asset" -w '%{http_code}' "$url" 2>/dev/null)" || true
-        if [ "$code" != 200 ]; then
-            rm -rf "$tmp"
-            download_failed "$name" "$repo" "$asset" "$code"
-            return 0
-        fi
+    if [ -z "$zip" ]; then
+        zip="$tmp/$asset"
+        curl -fsSL --retry 3 --retry-all-errors -o "$zip" \
+            "https://github.com/$repo/releases/latest/download/$asset" || {
+            printf '\033[31m  ✘ could not download %s\033[0m\n' "$asset"
+            FAILED+=("https://github.com/$repo/releases/latest/download/$asset"); rm -rf "$tmp"; return 0; }
     fi
-    ditto -x -k "$tmp/$asset" "$tmp/x"
-    src="$tmp/x/$app.app"
-    [ -d "$src" ] || die "$asset has no $app.app"
-    codesign --verify --deep --strict "$src" || die "$asset: signature does not verify — not installing"
-    ok "$([ -n "${!zip_var:-}" ] && echo "from ${!zip_var}:" || echo downloaded) $app $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$src/Contents/Info.plist" 2>/dev/null) (release: $(gh_ref "$repo" 2>/dev/null || echo '?'))"
+    ditto -x -k "$zip" "$tmp"
+    [ -d "$tmp/$app.app" ] || die "$zip has no $app.app"
+    xattr -cr "$tmp/$app.app"   # quarantine: the builds are not notarized
+    new="$(req "$tmp/$app.app")"; old="$([ -e "$dst" ] && req "$dst" || true)"
 
-    stop_app "$name" "$app"
+    stop_app "$app"
     sudo rm -rf "$dst"
-    [ ! -e "$dst" ] || die "could not remove the old $dst"
-    sudo ditto "$src" "$dst"
-    sudo chown -R "$(id -un):admin" "$dst"
-    xattr -cr "$dst" 2>/dev/null || true      # quarantine: the builds are not notarized
-    codesign --verify --deep --strict "$dst" || die "installed $dst does not verify"
-    "$LSR" -f "$dst"
+    sudo mv "$tmp/$app.app" "$dst"
     rm -rf "$tmp"
-    ok "installed $dst"
-    post_install "$name" "$dst"
-    if [ "$name" = bansho ]; then open -n -g "$dst"; else open -g "$dst"; fi
+    ok "installed $app $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$dst/Contents/Info.plist" 2>/dev/null)"
+
+    case "$name" in
+    bansho)
+        for p in kitchen-sink workspace-switcher; do   # the app's earlier names
+            rm -f "$AGENTS/dev.danielbaker.$p".*.plist; sudo rm -rf "/Applications/$p.app"
+        done
+        mkdir -p "$AGENTS"   # login item: the quick agent (Hyper+S / Hyper+X)
+        sed "s|__APP__|$dst|g" "$dst/Contents/Resources/config/launchd/$bid.quick.plist" > "$AGENTS/$bid.quick.plist"
+        launchctl bootstrap "$GUI" "$AGENTS/$bid.quick.plist" 2>/dev/null || launchctl load "$AGENTS/$bid.quick.plist"
+        open -n -g "$dst" ;;   # -n: else LaunchServices just re-activates the quick agent
+    twigly)
+        mkdir -p "$HOME/.local/bin"
+        ln -sfn "$dst/Contents/Resources/twigly-wt.sh" "$HOME/.local/bin/twigly"
+        open -g "$dst" ;;
+    *)  open -g "$dst" ;;
+    esac
     ok "running"
 
-    # Grants are keyed to the signature's designated requirement: unchanged → kept.
-    req="$(codesign -d -r- "$dst" 2>&1 | sed -n 's/^designated => //p')"
-    prev="$(cat "$STATE/$bid.req" 2>/dev/null || true)"
-    if [ "$req" != "$prev" ]; then
-        [ -n "$prev" ] && { tccutil reset All "$bid" >/dev/null 2>&1 || true; warn "signature changed — old grants cleared"; }
-        mkdir -p "$STATE"; printf '%s' "$req" > "$STATE/$bid.req"
-        for p in $panes; do PENDING_PANES+=("$app|$p"); done
-    else
-        ok "signature unchanged — privacy grants kept"
+    if [ "$new" != "$old" ]; then   # grants are keyed to the signature; stale ones fail silently
+        tccutil reset All "$bid" >/dev/null 2>&1 || true
+        for p in $panes; do PANES+=("$app|$p"); done
     fi
 }
 
-gh_ref() {   # "name — title" of the latest release, for the log line (best effort, public API)
-    curl -fsS -m 5 "https://api.github.com/repos/$1/releases/latest" \
-        | sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' | head -1
-}
-
-grant_panes() {
-    [ "${#PENDING_PANES[@]}" -gt 0 ] || return 0
-    step "permissions (once per app — they survive updates)"
-    local e app p
-    for e in "${PENDING_PANES[@]}"; do
-        app="${e%%|*}"; p="${e#*|}"
-        echo "  Turn ON $app under Privacy & Security ▸ $(pane_name "$p")"
-        echo "    (not listed? drag it in from the Finder window, or press + and pick /Applications/$app.app)"
-        open "x-apple.systempreferences:com.apple.preference.security?Privacy_$p"
-        open -R "/Applications/$app.app"
-        if [ -t 0 ]; then read -r -p "    press Enter when done… " _ || true; fi
-    done
-    echo "  Quit and reopen an app if it still says a permission is missing."
-}
-
-# ---- main ------------------------------------------------------------------------------
 WANT=()
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --zip)
-            z="${2:-}"; z="${z/#\~/$HOME}"
-            [ -f "$z" ] || die "--zip needs the downloaded file, e.g. --zip ~/Downloads/Twigly.zip ('$z' does not exist)"
-            # which app: by file name (browsers may add " (1)")
-            zname=""
-            while IFS='|' read -r n _ a _; do
-                [ -n "$n" ] || continue
-                case "$(basename "$z")" in "${a%.zip}"*.zip) zname="$n" ;; esac
-            done <<<"$APPS"
-            [ -n "$zname" ] || die "$(basename "$z") is not one of bansho.zip, Twigly.zip, dbVoiceAnywhere.zip"
-            printf -v "ZIP_$zname" '%s' "$z"
-            WANT+=("$zname"); shift ;;
-        bansho|twigly|murmur) WANT+=("$1") ;;
-        -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) die "unknown argument: $1 (try: apps-update --help)" ;;
+for a in "$@"; do
+    case "$a" in
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    bansho|twigly|murmur) WANT+=("$a|") ;;
+    *.zip)
+        [ -f "$a" ] || die "no such file: $a"
+        case "$(basename "$a")" in   # browsers may add " (1)"
+            bansho*) WANT+=("bansho|$a") ;; Twigly*) WANT+=("twigly|$a") ;;
+            dbVoiceAnywhere*) WANT+=("murmur|$a") ;;
+            *) die "$a is not bansho.zip, Twigly.zip or dbVoiceAnywhere.zip" ;;
+        esac ;;
+    *) die "unknown argument: $a (try --help)" ;;
     esac
-    shift
 done
-[ "${#WANT[@]}" -gt 0 ] || WANT=(bansho twigly murmur)
+[ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "murmur|")
 
 [ "$(id -u)" != 0 ] || die "run as yourself — it asks for the password itself"
-if ! sudo -n true 2>/dev/null; then
-    echo "apps-update needs your password once (replace apps in /Applications)."
-    sudo -v || die "sudo failed"
-fi
-( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 50; done ) &
-KEEP=$!
-trap 'kill "$KEEP" 2>/dev/null || true' EXIT
+sudo -v
 
 for w in "${WANT[@]}"; do
-    line="$(printf '%s\n' "$APPS" | grep "^$w|")"
-    IFS='|' read -r name repo asset app bid panes <<<"$line"
-    install_one "$name" "$repo" "$asset" "$app" "$bid" "$panes"
+    IFS='|' read -r name repo asset app bid panes <<<"$(grep "^${w%%|*}|" <<<"$APPS")"
+    install_one "$name" "$repo" "$asset" "$app" "$bid" "$panes" "${w#*|}"
 done
-grant_panes
-if [ "${#FAILED[@]}" -gt 0 ]; then
-    step "not installed — do this in your browser instead"
-    for f in "${FAILED[@]}"; do
-        IFS='|' read -r name repo asset <<<"$f"
-        echo "  $name:"
-        echo "    1. Open  https://github.com/$repo/releases/latest"
-        echo "    2. Click $asset (it saves to your Downloads folder)"
-        echo "    3. Run   apps-update --zip ~/Downloads/$asset"
+
+if [ "${#PANES[@]}" -gt 0 ]; then
+    printf '\n\033[1;36m== permissions (once — they survive updates) ==\033[0m\n'
+    for e in "${PANES[@]}"; do
+        echo "  Turn ON ${e%%|*} in the Privacy & Security pane that just opened (${e#*|})."
+        echo "    Not listed? Drag it in from the Finder window."
+        open "x-apple.systempreferences:com.apple.preference.security?Privacy_${e#*|}"
+        open -R "/Applications/${e%%|*}.app"
+        if [ -t 0 ]; then read -r -p "    Enter when done… " _ || true; fi
     done
+fi
+if [ "${#FAILED[@]}" -gt 0 ]; then
+    printf '\n\033[31mNot installed. Open each link in your browser, then run apps-update ~/Downloads/<file>.zip:\033[0m\n'
+    printf '  %s\n' "${FAILED[@]}"
     exit 1
 fi
-printf '\n'; c 32 "done: ${WANT[*]}"
