@@ -165,7 +165,7 @@ setup_release murmur-youtube DanielBaker1994/murmur-youtube dbVoiceAnywhere.zip 
 setup_app bansho \
     "https://github.com/DanielBaker1994/dotfileApp.git" \
     "${BANSHO_DIR:-$HOME/.config/bansho}" \
-    "./INSTALL.sh && make install" \
+    "make install" \
     "bansho (command palette / settings hub): INSTALL.sh sets up brew deps, config links,
   borders and the first build; make install then builds the self-contained,
   signed app into /Applications/bansho.app. Needs Screen Recording (enable it in
