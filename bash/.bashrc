@@ -202,6 +202,11 @@ if [ -f ~/.dotfiles/bash/external.sh ]; then
     source "$HOME/.dotfiles/bash/external.sh"
 fi
 
+# install_apps / install_bansho / install_twigly / install_murmur wrappers
+if [ -f "$HOME/.dotfiles/bash/apps.sh" ]; then
+    source "$HOME/.dotfiles/bash/apps.sh"
+fi
+
 . "$HOME/.cargo/env"
 
 # source_init NAME ARGS...: source the output of `NAME ARGS...`, cached in
