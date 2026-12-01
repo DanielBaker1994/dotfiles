@@ -104,7 +104,8 @@ done
 [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "murmur|")
 
 [ "$(id -u)" != 0 ] || die "run as yourself — it asks for the password itself"
-sudo -v
+. "$HOME/.dotfiles/bash/sudo-keepalive.sh"
+sudo_keepalive || die "sudo failed"
 
 for w in "${WANT[@]}"; do
     IFS='|' read -r name repo asset app bid panes <<<"$(grep "^${w%%|*}|" <<<"$APPS")"

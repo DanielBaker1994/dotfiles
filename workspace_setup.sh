@@ -39,6 +39,10 @@ case "${1:-}" in
         ;;
 esac
 
+# One password prompt for the whole run (sudo is used below and by apps-update).
+. "$SCRIPT_DIR/bash/sudo-keepalive.sh"
+sudo_keepalive || exit 1
+
 # Ghostty CLI on PATH (idempotent; -f ignores "already exists")
 sudo ln -sf /Applications/Ghostty.app/Contents/MacOS/ghostty /usr/local/bin/ghostty
 
