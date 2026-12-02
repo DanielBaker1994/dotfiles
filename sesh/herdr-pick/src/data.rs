@@ -244,11 +244,13 @@ pub fn list_items(
     let items = match mode {
         "ws" => list_ws(cfg, st, &model, sort),
         "agents" => list_agents(cfg, st, &model),
-        "dirs" => list_dir(cfg, st, &model, true),
+        "dirs" => list_dir(cfg, st, &model, true, &[]),
         _ => {
             let mut v = list_ws(cfg, st, &model, sort);
-            v.extend(list_cfg(cfg, st, &model));
-            v.extend(list_dir(cfg, st, &model, false));
+            // a folder that is also a saved session is listed once, as the session
+            let (saved, saved_paths) = list_cfg(cfg, st, &model);
+            v.extend(saved);
+            v.extend(list_dir(cfg, st, &model, false, &saved_paths));
             v
         }
     };
@@ -555,13 +557,15 @@ fn list_agents(cfg: &Config, st: &Style, model: &Model) -> Vec<Item> {
     items
 }
 
-fn list_cfg(cfg: &Config, st: &Style, model: &Model) -> Vec<Item> {
+/// Saved sesh sessions not already open, plus the folders they point at.
+fn list_cfg(cfg: &Config, st: &Style, model: &Model) -> (Vec<Item>, Vec<String>) {
     let args = cfg.cmd("sesh_list_config");
     let out = match proc::run(&cfg.bins.sesh, &args, timeout_ms(cfg, "list_timeout_ms", 15000)) {
         Ok(o) if o.status == 0 => o,
-        _ => return Vec::new(),
+        _ => return (Vec::new(), Vec::new()),
     };
     let v: Value = serde_json::from_str(out.stdout.trim()).unwrap_or_else(|_| json!([]));
+    let mut paths = Vec::new();
     let live_names: Vec<String> = model.workspaces.iter().map(|w| w.label.clone()).collect();
     let live_cwds: Vec<String> = model.panes.iter().map(|p| p.cwd.clone()).collect();
     let mut items = Vec::new();
@@ -588,8 +592,15 @@ fn list_cfg(cfg: &Config, st: &Style, model: &Model) -> Vec<Item> {
             ],
         );
         items.push(mk_item(display, ItemKind::Cfg, name, name, false));
+        paths.push(norm_dir(path));
     }
-    items
+    (items, paths)
+}
+
+/// "/private/tmp/" and "/tmp" are the same folder: compare without /private and trailing /.
+fn norm_dir(p: &str) -> String {
+    let p = p.trim_end_matches('/');
+    p.strip_prefix("/private").filter(|r| r.starts_with("/tmp")).unwrap_or(p).to_string()
 }
 
 fn score_tag(score: f64) -> String {
@@ -601,7 +612,7 @@ fn score_tag(score: f64) -> String {
     }
 }
 
-fn list_dir(cfg: &Config, st: &Style, model: &Model, full: bool) -> Vec<Item> {
+fn list_dir(cfg: &Config, st: &Style, model: &Model, full: bool, skip: &[String]) -> Vec<Item> {
     let args = cfg.cmd("zoxide_query");
     let out = match proc::run(&cfg.bins.zoxide, &args, timeout_ms(cfg, "list_timeout_ms", 15000)) {
         Ok(o) if o.status == 0 => o,
@@ -654,7 +665,10 @@ fn list_dir(cfg: &Config, st: &Style, model: &Model, full: bool) -> Vec<Item> {
         let mut top: Vec<(f64, String, String)> = rows
             .into_iter()
             .filter(|(score, path, real)| {
-                (*score >= min || Path::new(real).join(".git").exists()) && in_roots(path) && !open.contains(&path.as_str())
+                (*score >= min || Path::new(real).join(".git").exists())
+                    && in_roots(path)
+                    && !open.contains(&path.as_str())
+                    && !skip.contains(&norm_dir(path))
             })
             .collect();
         top.truncate(max);
