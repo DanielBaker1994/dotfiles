@@ -7,8 +7,7 @@
 # shim builds it once, and if even that can't work it draws an elegant error
 # instead of letting prefix+w go dead:
 #
-#   workspace_setup.sh                 links herdr plugins + builds the picker
-#   sesh/build-herdr-pick.sh           build + install sesh/bin/herdr-pick
+#   setup.sh build                     build + install sesh/bin/herdr-pick
 #
 set -euo pipefail
 
@@ -35,7 +34,7 @@ if [ "${HERDR_PICK_NO_BUILD:-0}" != "1" ]; then
     fi
     if [ "$rebuilt" = 1 ]; then
         if command -v cargo >/dev/null 2>&1; then
-            "$here/build-herdr-pick.sh" >"$log" 2>&1 || true
+            "$here/../setup.sh" build >"$log" 2>&1 || true
         else
             : >"$log"
         fi
@@ -95,8 +94,7 @@ if [ -s "$log" ]; then
 fi
 row "" "$T"
 row "  fix it with either of:" "$T"
-row "    ~/.dotfiles/workspace_setup.sh" "$A"
-row "    ~/.dotfiles/sesh/build-herdr-pick.sh" "$A"
+row "    ~/.dotfiles/setup.sh build" "$A"
 row "" "$T"
 row "  press any key" "$D"
 bar bot

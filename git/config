@@ -1,4 +1,4 @@
-# Shared git config (aliases only). Linked to ~/.config/git/config by symlinks.sh.
+# Shared git config (aliases only). Linked to ~/.config/git/config by setup.sh.
 # Identity, credentials, lfs etc. stay machine-local in ~/.gitconfig, which
 # git reads AFTER this file, so local values win.
 [alias]

@@ -9,7 +9,7 @@ worktree PAY-1234 ~/twigly        # no questions
 
 Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).
 herdr prefix+n makes worktrees too when `export WORKTREE_ON_CREATE=true` is in `~/external/.bashrc`.
-Check setup and see the prefix+n flow: `~/.dotfiles/doctor.sh`
+Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
 
 ## Neovim
 

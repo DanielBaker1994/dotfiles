@@ -3,7 +3,7 @@
 #   worktree.sh                                  (asks name, pick repos with fzf, tab = several)
 #   worktree.sh PAY-1234 ~/twigly ~/.config/bansho
 #   worktree.sh --hook PAY-1234                  (herdr prefix+n new space; exit 3 = WORKTREE_ON_CREATE off)
-# Settings in ~/external/.bashrc: WORKTREE_ON_CREATE=true, WORKTREE_BASE, TWIGLY_SCRIPT. Check: ~/.dotfiles/doctor.sh
+# Settings in ~/external/.bashrc: WORKTREE_ON_CREATE=true, WORKTREE_BASE, TWIGLY_SCRIPT. Check: ~/.dotfiles/setup.sh check
 set -euo pipefail
 if [[ ${1:-} == --hook ]]; then
     shift

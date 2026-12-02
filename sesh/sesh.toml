@@ -1,7 +1,7 @@
 # Machine-local sessions (e.g. the private ~/home_server repo symlinks its
 # sessions file here). sesh-created.toml = spaces made with herdr prefix+n
 # (^d on a saved row in prefix+w removes one). sesh PANICS if an import is missing, so the dotfiles
-# setup (symlinks.sh) creates an empty ~/external/sesh.toml when there is none.
+# setup (setup.sh fix) creates an empty ~/external/sesh.toml when there is none.
 import = ["~/external/sesh.toml", "~/external/sesh-created.toml"]
 
 [[session]]

@@ -1,24 +1,20 @@
 #!/usr/bin/env bash
+# setup.sh: the one setup script for this repo.
+#   ./setup.sh          install: symlinks, brew deps, herdr plugins, build herdr-pick, apps, macOS tweaks
+#   ./setup.sh check    read-only: tools, build, symlinks, ~/external toml files, worktree setting, prefix+n flow
+#   ./setup.sh fix      repair symlinks and create missing ~/external toml placeholders
+#   ./setup.sh build    build herdr-pick (sesh/bin/herdr-pick; prefix+w also rebuilds it when stale)
 set -uo pipefail
-
 SL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_PREFIX="${BACKUP_PREFIX:-/tmp/backup_configs}"
+
+# ---- symlinks ----
 
 command -v ok   >/dev/null 2>&1 || ok()   { printf '\033[32m  \342\234\224 %s\033[0m\n' "$*"; }
 command -v fail >/dev/null 2>&1 || fail() { printf '\033[31m  \342\234\230 %s\033[0m\n' "$*"; }
 command -v warn >/dev/null 2>&1 || warn() { printf '\033[33m  ! %s\033[0m\n' "$*"; }
 command -v step >/dev/null 2>&1 || step() { printf '\n\033[1;36m== %s\033[0m\n' "$*"; }
 command -v info >/dev/null 2>&1 || info() { printf '\033[2m    %s\033[0m\n' "$*"; }
-
-_sl_usage() {
-    printf '%s\n' \
-        'symlinks.sh — validate / repair this repo'"'"'s dotfile symlinks' \
-        '' \
-        '  ./symlinks.sh            report + prompt to fix' \
-        '  ./symlinks.sh validate   same' \
-        '  ./symlinks.sh --check    read-only; exit 1 if wrong' \
-        '  ./symlinks.sh --fix      repair without asking'
-}
 
 _sl_manifest() {
     printf '%s\n' \
@@ -245,12 +241,187 @@ ensure_sym_links() {
     _sl_gitconfig_migrate
 }
 
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-    case "${1:-validate}" in
-        validate|"")   validate_sym_links prompt ;;
-        --check|check) validate_sym_links check ;;
-        --fix|fix)     validate_sym_links fix ;;
-        -h|--help|help) _sl_usage; exit 0 ;;
-        *) printf 'Unknown option: %s\n\n' "$1" >&2; _sl_usage >&2; exit 2 ;;
-    esac
-fi
+# ---- build: herdr-pick (offline first, network fallback) ----
+build() {
+    (
+        set -e
+        cd "$SL_DIR/sesh/herdr-pick"
+        cargo build --release --offline || { echo "build: offline failed, retrying online" >&2; cargo build --release; }
+        mkdir -p "$SL_DIR/sesh/bin"
+        # copy then rename: overwriting in place keeps the inode and macOS kills the new build (signature cache)
+        cp target/release/herdr-pick "$SL_DIR/sesh/bin/herdr-pick.new"
+        mv -f "$SL_DIR/sesh/bin/herdr-pick.new" "$SL_DIR/sesh/bin/herdr-pick"
+        echo "installed $SL_DIR/sesh/bin/herdr-pick"
+    )
+}
+
+# ---- check: read-only, prints the fix for each ✘ ----
+check() {
+    bad() { printf '  \033[31m✘\033[0m %s  \033[2m→ %s\033[0m\n' "$1" "$2"; }
+    hd() { printf '\n\033[1m%s\033[0m\n' "$1"; }
+    hd "Tools"
+    for t in herdr sesh zoxide fzf jq git cargo; do
+        command -v "$t" >/dev/null && ok "$t" || bad "$t missing" "brew install $t"
+    done
+    [ -f "$HOME/external/.bashrc" ] && source "$HOME/external/.bashrc" >/dev/null 2>&1
+    twigly="${TWIGLY_SCRIPT:-/Applications/Twigly.app/Contents/Resources/twigly-wt.sh}"
+    [ -x "$twigly" ] && ok "Twigly script  ${twigly/#$HOME/\~}" || bad "Twigly script missing: $twigly" "install Twigly.app or set TWIGLY_SCRIPT in ~/external/.bashrc"
+
+    hd "Build"
+    bin="$SL_DIR/sesh/bin/herdr-pick"
+    if [ ! -x "$bin" ]; then
+        bad "herdr-pick not built" "$SL_DIR/setup.sh build"
+    elif [ -n "$(find "$SL_DIR/sesh/herdr-pick/src" "$SL_DIR/sesh/herdr-pick/Cargo.toml" -newer "$bin" -print -quit)" ]; then
+        bad "herdr-pick older than its source" "$SL_DIR/setup.sh build  (prefix+w also rebuilds it)"
+    else
+        ok "herdr-pick built  ~/.dotfiles/sesh/bin/herdr-pick"
+    fi
+
+    hd "Symlinks"
+    if out=$(validate_sym_links check 2>&1); then
+        ok "all symlinks OK"
+    else
+        grep -E '✘|·|⚠' <<<"$out"
+        bad "symlinks need fixing" "$SL_DIR/setup.sh fix"
+    fi
+
+    hd "TOML files (~/external, machine-local)"
+    for f in sesh.toml sesh-created.toml; do
+        [ -e "$HOME/external/$f" ] && ok "~/external/$f" || bad "~/external/$f missing (sesh crashes)" "$SL_DIR/setup.sh fix"
+    done
+    tt="$HOME/external/twigly.toml"
+    if [ -f "$tt" ]; then
+        n=$(grep -c '^\[\[repos\]\]' "$tt")
+        ((n > 0)) && ok "~/external/twigly.toml  $n repos: $(sed -n 's/^name = "\(.*\)"/\1/p' "$tt" | paste -sd' ' -)" ||
+            bad "~/external/twigly.toml has no [[repos]]" "add repos in the Twigly app"
+    else
+        bad "~/external/twigly.toml missing (worktree repo list)" "open Twigly.app once, add repos"
+    fi
+
+    hd "Worktree on new space"
+    base="${WORKTREE_BASE:-$HOME/jira}"
+    if [[ ${WORKTREE_ON_CREATE:-false} == true ]]; then
+        ok "WORKTREE_ON_CREATE=true  (prefix+n makes worktrees in ${base/#$HOME/\~})"
+    else
+        bad "WORKTREE_ON_CREATE is off (prefix+n makes a plain folder)" "echo 'export WORKTREE_ON_CREATE=true' >> ~/external/.bashrc"
+    fi
+    grep -q 'connect-herdr.sh new' "$SL_DIR/herdr/config.toml" && ok "prefix+n bound in herdr/config.toml" || bad "prefix+n not bound" "check herdr/config.toml"
+
+    hd "How prefix+n makes worktrees"
+    cat <<EOF
+  prefix+n                        herdr/config.toml  -> sesh/connect-herdr.sh new
+  type a new name, enter          sesh/bin/herdr-pick new (newspace.rs)
+  bash/worktree.sh --hook NAME    exits 3 if WORKTREE_ON_CREATE != true -> plain folder
+  pick repos (fzf)                list from ~/external/twigly.toml
+  Twigly twigly-wt.sh create      -> ${base/#$HOME/\~}/NAME/<repo>, branch NAME
+  space opens there               saved to ~/external/sesh-created.toml
+EOF
+}
+
+# ---- install: everything ----
+install() {
+    set -e
+    # One password prompt for the whole run (sudo is used below and by apps-update).
+    . "$SL_DIR/bash/sudo-keepalive.sh"
+    sudo_keepalive || exit 1
+
+    # Ghostty CLI on PATH (idempotent; -f ignores "already exists")
+    sudo ln -sf /Applications/Ghostty.app/Contents/MacOS/ghostty /usr/local/bin/ghostty
+
+    ensure_sym_links
+
+    # ---------------------------------------------------------------------------
+    # Tooling / dependencies
+    # ---------------------------------------------------------------------------
+    echo
+    echo "==> Ensuring homebrew packages are installed..."
+
+    # Icon font for the terminal/tmux
+    brew install --cask font-hack-nerd-font
+
+    # poppler: pdftoppm rasterises the markdown PDF to PNG (EXTERNAL_BUILD_AND_OPEN_PDF)
+    brew list poppler &>/dev/null || brew install poppler
+
+    # Rosetta 2 (Apple silicon): lets Intel-only apps run (oahd is its daemon).
+    if [[ "$(uname -m)" == "arm64" ]] && ! pgrep -q oahd; then
+        sudo softwareupdate --install-rosetta --agree-to-license
+    fi
+
+    # herdr plugins: link every plugin under herdr/plugins (last, agent-tabs, copy-path, vim-nav).
+    # The link lives in herdr's own state (~/.config/herdr/plugins.json), not a
+    # symlink; re-linking an already linked plugin is harmless.
+    if command -v herdr >/dev/null; then
+        echo
+        echo "==> Linking herdr plugins..."
+        for plugin in "$SL_DIR"/herdr/plugins/*/; do
+            if herdr plugin link "${plugin%/}" >/dev/null; then
+                echo "Linked herdr plugin: ${plugin%/}"
+            fi
+        done
+        # drop registered plugins whose folder is gone (their link lives in
+        # plugins.json; stale entries warn in `herdr plugin list`)
+        while read -r id path; do
+            if [ -n "$id" ] && [ ! -d "$path" ] && herdr plugin unlink "$id" >/dev/null; then
+                echo "Unlinked stale herdr plugin: $id"
+            fi
+        done < <(herdr plugin list 2>/dev/null |
+                 sed -n 's/^- \([^ ]*\).*\[local:\([^];]*\).*/\1 \2/p')
+
+        # prefix+w picker: the popup execs the prebuilt Rust binary (see
+        # sesh/connect-herdr.sh — no fallback), so build it here.
+        echo
+        echo "==> Building the herdr prefix+w picker (herdr-pick)..."
+        if ! build; then
+            echo "WARNING: herdr-pick did not build (needs cargo — brew install rust)." >&2
+            echo "         prefix+w will show an error until it builds:" >&2
+            echo "         $SL_DIR/setup.sh build" >&2
+        fi
+
+        herdr server reload-config >/dev/null || true
+    fi
+
+    # ---------------------------------------------------------------------------
+    # Personal apps: bansho, twigly, murmur (dbVoiceAnywhere). Never built here:
+    # apps/apps-update.sh installs each from the latest GitHub release (made with
+    # `make release` in the app repo). Re-run `apps-update` any time to update.
+    # ---------------------------------------------------------------------------
+    if [ -t 0 ]; then
+        read -r -p "Install/update bansho, twigly and murmur from GitHub releases now? [y/N] " reply || reply=""
+        case "$reply" in
+            [yY]*) "$SL_DIR/apps/apps-update.sh" || echo "WARNING: apps-update failed — re-run: apps-update" >&2 ;;
+            *) echo "Skipped. Later: apps-update" ;;
+        esac
+    else
+        echo "Non-interactive: skipped the apps. Run: apps-update"
+    fi
+
+    # ---------------------------------------------------------------------------
+    # System tweaks (idempotent)
+    # ---------------------------------------------------------------------------
+    echo
+    echo "==> Applying macOS system tweaks..."
+
+    # Keep the native menu bar visible. macOS 26+: System Settings > Control
+    # Center > "Automatically hide and show the menu bar" = Never. The legacy
+    # _HIHideMenuBar key alone is NOT enough — the controlcenter
+    # AutoHideMenuBarOption (0=Always … 3=Never) overrides it.
+    defaults write NSGlobalDomain _HIHideMenuBar -bool false
+    defaults write com.apple.controlcenter AutoHideMenuBarOption -int 3
+    osascript -e 'tell application "System Events" to set autohide menu bar of dock preferences to false'
+    killall ControlCenter Finder 2>/dev/null || true
+
+    # "Displays have separate Spaces" off (spans-displays = 1): makes every monitor
+    # share one set of workspaces. Requires logout/login to take effect.
+    defaults write com.apple.spaces spans-displays -bool true
+
+    echo
+    echo "Done. Backups (if any) are under: $BACKUP_PREFIX-*"
+}
+
+case "${1:-install}" in
+    install) install ;;
+    check) check ;;
+    fix) validate_sym_links fix ;;
+    build) build ;;
+    *) sed -n '2,6p' "$0" >&2; exit 2 ;;
+esac

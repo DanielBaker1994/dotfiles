@@ -1,5 +1,5 @@
 # Owned by ~/.dotfiles (linked to ~/.config/aerospace/aerospace.toml by
-# ~/.dotfiles/symlinks.sh).
+# ~/.dotfiles/setup.sh).
 exec-on-workspace-change = [
   '/opt/homebrew/bin/bash', '-c', '~/.dotfiles/aerospace/bin/no_stray_workspaces.sh & ~/.dotfiles/aerospace/bin/stack_border.sh &'
 ]

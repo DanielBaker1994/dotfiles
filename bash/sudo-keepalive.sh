@@ -3,7 +3,7 @@
 # window otherwise lapses during long steps (brew casks, cargo builds, downloads)
 # and the next sudo asks again. No password is stored anywhere: the loop only
 # refreshes sudo's own timestamp (`sudo -n -v`).
-# A script run from another one that already did this (workspace_setup.sh ->
+# A script run from another one that already did this (setup.sh ->
 # apps-update.sh) sees SUDO_KEEPALIVE_PID and reuses the parent's loop.
 sudo_keepalive() {
     sudo -v || return 1

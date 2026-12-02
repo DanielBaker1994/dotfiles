@@ -7,10 +7,10 @@ and `prefix+n` (new space).
 
 `worktree` (shell) or prefix+n with a new name (when `WORKTREE_ON_CREATE=true` in
 `~/external/.bashrc`): pick repos, makes `~/jira/NAME/<repo>`. Script: `bash/worktree.sh`.
-Check it all: `~/.dotfiles/doctor.sh`.
+Check it all: `~/.dotfiles/setup.sh check`.
 
-- **Binary:** `sesh/bin/herdr-pick` (build: `sesh/build-herdr-pick.sh`, run
-  automatically by `workspace_setup.sh`)
+- **Binary:** `sesh/bin/herdr-pick` (build: `setup.sh build`, also run by
+  `setup.sh` and by prefix+w when stale)
 - **Entry point:** `sesh/connect-herdr.sh` — a launcher that `exec`s the binary
   (`HERDR_PICK_BIN` overrides the path). herdr's config binds prefix+w to it.
   If the binary is missing it builds it once; when it can't (no cargo, broken
@@ -24,7 +24,7 @@ Check it all: `~/.dotfiles/doctor.sh`.
 
 ## Build
 
-    sesh/build-herdr-pick.sh
+    ./setup.sh build
 
 Offline-first (`cargo build --release --offline`, committed `Cargo.lock`,
 deps cached), online retry. Output is copied to `sesh/bin/herdr-pick`

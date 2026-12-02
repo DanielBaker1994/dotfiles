@@ -162,9 +162,9 @@ if [ -f "$HOME/.config/bansho/bin/utils.sh" ]; then
 fi
 
 # re-link the aerospace config if the symlink is wrong or ~/.aerospace.toml shadows it
-if [[ $- == *i* && "$(uname)" == Darwin && -f "$HOME/.dotfiles/symlinks.sh" ]]; then
+if [[ $- == *i* && "$(uname)" == Darwin && -f "$HOME/.dotfiles/setup.sh" ]]; then
     if [ "$(readlink "$HOME/.config/aerospace/aerospace.toml" 2>/dev/null)" != "$HOME/.dotfiles/aerospace/aerospace.toml" ] ||
         [ -e "$HOME/.aerospace.toml" ]; then
-        bash "$HOME/.dotfiles/symlinks.sh" --fix
+        bash "$HOME/.dotfiles/setup.sh" fix
     fi
 fi
