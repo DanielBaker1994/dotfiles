@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # worktree.sh: Twigly worktrees in $WORKTREE_BASE/NAME/<repo> (default ~/jira); prints the folder.
-#   worktree.sh                                  (asks name, pick repos with fzf, tab = several)
+#   worktree.sh                                  (asks name, pick repos with fzf: space/tab select several)
 #   worktree.sh PAY-1234 ~/twigly ~/.config/bansho
 #   worktree.sh --hook PAY-1234                  (herdr prefix+n new space; exit 3 = WORKTREE_ON_CREATE off)
 # Settings: `export NAME=value` lines in ~/external/.bashrc (read, not run): WORKTREE_ON_CREATE=true, WORKTREE_BASE, TWIGLY_SCRIPT
@@ -34,7 +34,8 @@ repos=("${@:2}")
 [[ -n $name ]] || exit 1
 if ((${#repos[@]} == 0)); then
     mapfile -t repos < <(sed -n 's/^path = "\(.*\)"/\1/p' ~/external/twigly.toml |
-        fzf --multi --no-height --prompt="repos for $name (tab = several) > ")
+        fzf --multi --no-height --marker='✓ ' --bind 'space:toggle+down,tab:toggle+down,ctrl-a:select-all' \
+            --prompt="repos for $name > " --header='space/tab: select more   ctrl-a: all   enter: create')
 fi
 say "repos: ${repos[*]:-<none picked>}"
 ((${#repos[@]})) || { [[ ${hook:-0} == 1 ]] && exit 3; exit 1; }  # esc in prefix+n = plain folder
