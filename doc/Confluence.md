@@ -1,6 +1,6 @@
 ---
 title: Markdown → Confluence
-subtitle: Plan for the work computer · written 2026-12-02 · not built yet
+subtitle: Plan for the work computer · written 2026-12-02 · work = Confluence Cloud, token-only auth · not built yet
 toc: 2
 ---
 
@@ -10,6 +10,10 @@ Not built yet: this computer has no Confluence. When it gets built on the work c
 (`confluence.lua`) that rewrites our markdown extras into the subset `mark` understands. Test
 offline with `mark --compile-only` first, then dry-run against the real instance, then publish
 to a personal sandbox page.
+
+**Work setup (confirmed 2026-12-02):** Confluence **Cloud**, API **token without an email**. That
+means a bearer token through Atlassian's gateway `https://api.atlassian.com/ex/confluence/<cloudId>`,
+not the `https://<site>.atlassian.net/wiki` URL. See [Work auth](#work-auth).
 :::
 
 ## Commands (planned, not built yet)
@@ -18,7 +22,7 @@ to a personal sandbox page.
 <leader>mdc                                  # nvim: compile + dry-run, show what would change
 EXTERNAL_BUILD_CONFLUENCE note.md note       # → note.confluence.md + PNGs, mark --compile-only
 MDGEN_PUBLISH=1 EXTERNAL_BUILD_CONFLUENCE note.md note   # create/update the page
-mark check                                   # Cloud or Data Center, and what the token may do
+mark check                                   # token + gateway URL OK? what may it do
 ```
 
 Today's working targets, for comparison:
@@ -83,21 +87,63 @@ Its recent releases fix exactly the traps we'd otherwise hit:
 
 `md2cf` (Python) last saw a push in 2024-05, so it's not a good base.
 
+## Work auth: Cloud, token, no email {#work-auth}
+
+Confluence Cloud takes two kinds of credentials:
+
+| Credential | Header | URL |
+|---|---|---|
+| personal API token | Basic `email:token` | `https://<site>.atlassian.net/wiki/...` |
+| **scoped / service-account token** (ours: no email) | **`Authorization: Bearer <token>`** | **`https://api.atlassian.com/ex/confluence/<cloudId>/wiki/...`** |
+
+The token-only kind works **only through the `api.atlassian.com` gateway**. Atlassian's
+service-account docs show the Bearer header with no email. Sending it to the `atlassian.net` URL
+gives a 401.
+
+Smoke test on the work computer (read-only):
+
+```bash
+curl -s https://<site>.atlassian.net/_edge/tenant_info        # → {"cloudId":"…"}  (NOT the organization id)
+TOKEN=$(security find-generic-password -s confluence -w)      # token kept in Keychain
+curl -s -H "Authorization: Bearer $TOKEN" -H "Accept: application/json" \
+  "https://api.atlassian.com/ex/confluence/<cloudId>/wiki/api/v2/spaces?limit=1"
+```
+
+- **200** with a space: the token works, and the scopes cover reading.
+- **401**: either the token wants Basic auth with its service-account email
+  (`--user '<sa-email>:<token>'`; Atlassian's 401 KB article), or the wrong cloudId is in the URL.
+- **403** on a later write: a scope is missing. `mark`'s README lists the scopes it needs for v2.
+  The v1-only calls (the convert probe below, some attachment and folder lookups) also need the classic
+  scopes `read:confluence-content.all`, `write:confluence-content` and `read:confluence-user`.
+
+`mark` config for this setup. **No `username` line**: `mark` then sends the password as a bearer
+token (`confluence/api.go`: "Password is a Personal Access Token, sent as a bearer token"):
+
+```toml
+# ~/.config/mark.toml  (machine-local; or ~/external/ and symlink)
+base-url = "https://api.atlassian.com/ex/confluence/<cloudId>"
+password-command = "security find-generic-password -s confluence -w"
+space = "<SPACEKEY>"
+```
+
+`~/external/confluence.toml` (read by `EXTERNAL_BUILD_CONFLUENCE` and `./setup.sh check`) holds
+`site`, `cloud_id`, `space`, `parent` (the sandbox page) and the macro-probe results. Never the token.
+
 ## Finding out what *this* Confluence can do
 
 Markdown flavours differ, and so do Confluence instances: Cloud or Data Center, which macros are
 installed (Mermaid, draw.io, LaTeX apps), and which code languages exist. Ask the instance rather
 than guess:
 
-1. **Which platform, and what may I do:** `mark check` prints `platform: Confluence Cloud` (or Data
-   Center), and whether the space allows creating pages and uploading attachments.
-   - Cloud URLs: `https://<site>.atlassian.net/wiki`, auth is your email + an API token (or a scoped token).
-   - Data Center: `https://confluence.<corp>/`, auth is a Personal Access Token (Bearer).
+1. **What may this token do:** `mark check` prints the platform (Cloud at work), and whether the
+   space allows creating pages and uploading attachments. With token-only auth this is also the first
+   test that the gateway URL and scopes are right.
 2. **Which macros render:** ask the server to render a test body without publishing anything, using
    the *convert content body* endpoint.
-   - Cloud: `POST /wiki/rest/api/contentbody/convert/view`, or the newer async
-     `POST /wiki/rest/api/contentbody/convert/async/view`.
-   - Data Center: `POST /rest/api/contentbody/convert/view`.
+   - Work (Cloud, via the gateway): `POST https://api.atlassian.com/ex/confluence/<cloudId>/wiki/rest/api/contentbody/convert/view`,
+     or the newer async `…/wiki/rest/api/contentbody/convert/async/view`. These are v1 endpoints, so
+     they need the classic scope `read:confluence-content.all`.
+   - (Data Center would be `POST /rest/api/contentbody/convert/view`. Not our case.)
 
    Send one small storage-format snippet per feature. An uninstalled macro comes back as an error box
    ("Unknown macro"), which we detect by its text:
@@ -173,13 +219,17 @@ a shape it reads; "filter" means `confluence.lua` has to rewrite it first.
 ## Safety
 
 - Publishing is visible to colleagues and gets indexed, so the default is dry-run. `MDGEN_PUBLISH=1` is explicit.
-- Tokens: macOS Keychain (`security find-generic-password -s confluence -w`) or
-  `~/external/confluence.toml`, never in the dotfiles. `mark` reads `-p -` from stdin.
+- Token: macOS Keychain only (`security add-generic-password -s confluence -a mark -w`), read by
+  `mark` through `password-command`. Never in `~/external/confluence.toml`, the dotfiles, the
+  environment or shell history.
 - Work page content stays out of this repo, same rule as the home server's `~/external/` split.
 
 ## Open questions for the work computer
 
-- Cloud (`*.atlassian.net`) or Data Center? This changes the URLs, auth, and v1 vs v2 API.
+- ~~Cloud or Data Center?~~ **Cloud**, token without an email (2026-12-02).
+- Is the token a service-account scoped token (Bearer through the gateway), or does it still need its
+  service-account email for Basic auth? The smoke test in [Work auth](#work-auth) answers it.
+- Which scopes does the token have? Compare with `mark`'s README list, plus the classic scopes for the v1 calls.
 - Can you `brew install` there? If not, route C (our own writer), or `mark`'s Docker image.
 - Is a Mermaid or draw.io app installed? The probe answers it.
 - Does the company allow personal API tokens, or only scoped ones? `mark`'s README lists the scopes
@@ -189,6 +239,9 @@ a shape it reads; "filter" means `confluence.lua` has to rewrite it first.
 
 - `mark`: [README](https://github.com/kovetskiy/mark) · [releases](https://github.com/kovetskiy/mark/releases)
 - `md2cf`: [repo](https://github.com/iamjackg/md2cf)
+- Token-only auth: [service-account API tokens (Bearer via api.atlassian.com)](https://support.atlassian.com/user-management/docs/manage-api-tokens-for-service-accounts/) ·
+  [401 for service accounts](https://support.atlassian.com/atlassian-cloud/kb/401-unauthorized-error-when-service-account-accesses-jira-or-confluence-api/) ·
+  [making calls via the gateway](https://developer.atlassian.com/cloud/oauth/getting-started/making-calls-to-api/)
 - Convert content body: [Cloud v1 API](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content-body/) ·
   [Data Center API](https://developer.atlassian.com/server/confluence/rest/v1000/api-group-content-body) ·
   [when convert fails](https://community.developer.atlassian.com/t/using-convert-storage-to-view-api-and-understanding-when-it-fails-to-convert/45019) ·
