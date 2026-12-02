@@ -94,7 +94,6 @@ N = ['main']
 
     alt-slash = ['layout tiling', 'layout h_tiles']
 
-    alt-shift-slash = ['layout v_tiles', 'balance-sizes']
     alt-comma = ['layout tiling', 'layout h_accordion']
 
     alt-h = 'focus left'
