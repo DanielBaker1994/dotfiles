@@ -24,4 +24,9 @@ function M.run_async(src, out, on_done, opts)
     defs.run_async(expr(src, out, opts), on_done)
 end
 
+-- EXTERNAL_BUILD_EMAIL: the build above, then OUT.email.html + OUT.eml + clipboard.
+function M.email_async(src, out, on_done)
+    defs.run_async('EXTERNAL_BUILD_EMAIL ' .. bx.sh(src) .. ' ' .. bx.sh(out), on_done)
+end
+
 return M

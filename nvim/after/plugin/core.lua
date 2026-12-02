@@ -85,6 +85,7 @@ vim.keymap.set('n', '<leader>sp', db.search_parent_from_buffer, { desc = 'Grep P
 vim.keymap.set('n', '<leader>mdo', db.markdown_open, { desc = 'Markdown: build HTML/PDF/PNG and open the HTML' })
 vim.keymap.set('n', '<leader>mdp', db.markdown_open_pdf, { desc = 'Markdown: build and open the PDF' })
 vim.keymap.set('n', '<leader>mdw', db.markdown_watch_toggle, { desc = 'Markdown: toggle rebuild on save' })
+vim.keymap.set('n', '<leader>mde', db.markdown_email, { desc = 'Markdown: email copy (.eml + clipboard for Outlook)' })
 
 -- Git history via diffview.nvim — commit list panel with diffs.
 -- <leader>gs is the interactive filter builder (no flags to memorize); inside

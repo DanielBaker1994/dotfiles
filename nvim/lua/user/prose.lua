@@ -4,7 +4,7 @@
 --                                      paper, …). Edits front matter `theme:`
 --                                      when the file has front matter, else the
 --                                      `<div class="doc NAME">` marker on line 1.
---   <leader>mdo / mdp                  build + open the HTML / PDF (core.lua).
+--   <leader>mdo / mdp / mde            build + open the HTML / PDF; mde = email copy on the clipboard (core.lua).
 --   <leader>mdw                        toggle rebuild on save (core.lua).
 --
 -- Markdown buffers get a clickable winbar: `≡ Prose` (= <leader>mdo),

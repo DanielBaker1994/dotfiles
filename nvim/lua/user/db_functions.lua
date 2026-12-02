@@ -34,6 +34,28 @@ function M.markdown_build(buf, opts)
     end, { open = opts.open })
 end
 
+-- <leader>mde: build, then email-safe <name>.email.html + <name>.eml, copied to the clipboard.
+function M.markdown_email()
+    local src = vim.api.nvim_buf_get_name(0)
+    if not src:lower():match('%.md$') then
+        vim.notify('Current buffer name must end in ".md"', vim.log.levels.ERROR)
+        return
+    end
+    local out = vim.fn.fnamemodify(src, ':r')
+    vim.notify('Building email for ' .. vim.fn.fnamemodify(src, ':~') .. ' ...', vim.log.levels.INFO)
+    build_and_open_pdf.email_async(src, out, function(ret)
+        local msg = vim.trim((ret.stderr ~= '' and ret.stderr) or '')
+        local done = 'Email copied: paste into Outlook (Cmd+V). Also ' .. vim.fn.fnamemodify(out, ':~') .. '.eml'
+        if ret.code ~= 0 then
+            vim.notify('Email build failed:\n' .. (msg ~= '' and msg or 'unknown error'), vim.log.levels.ERROR)
+        elseif msg ~= '' then
+            vim.notify(done .. '\nWarnings:\n' .. msg, vim.log.levels.WARN)
+        else
+            vim.notify(done, vim.log.levels.INFO)
+        end
+    end)
+end
+
 function M.markdown_open() M.markdown_build(0, { open = 'html' }) end
 function M.markdown_open_pdf() M.markdown_build(0, { open = 'pdf' }) end
 

@@ -179,6 +179,18 @@ function EXTERNAL_BUILD_AND_OPEN_PDF() {
 }
 export -f EXTERNAL_BUILD_AND_OPEN_PDF
 
+# Email copy of a markdown file: runs the build above unchanged, then post-processes its .html.
+#   EXTERNAL_BUILD_EMAIL SRC.md OUT   → OUT.email.html + OUT.eml, and the email HTML on the clipboard (paste into Outlook)
+function EXTERNAL_BUILD_EMAIL() {
+    local src="$1" out="$2" gen="$DOTDIR/markdown_generator"
+    local dir="${MDGEN_NODE_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/markdown_generator}"
+    MDGEN_OPEN=none EXTERNAL_BUILD_AND_OPEN_PDF "$src" "$out" || return
+    EXTERNAL_MARKDOWN_NODE_SETUP || return 1
+    node "$gen/email.mjs" "$dir" "$out.html" "$out" || { echo "email.mjs failed" >&2; return 3; }
+    osascript -l JavaScript "$gen/clip.js" "$out.email.html" || { echo "clipboard copy failed" >&2; return 3; }
+}
+export -f EXTERNAL_BUILD_EMAIL
+
 # Dump everything nvim needs to run external commands WITHOUT paying the
 # login-shell cost every time (lua/bash_external/defs.lua).
 #

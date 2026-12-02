@@ -10,6 +10,9 @@ DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_PREFIX="${BACKUP_PREFIX:-/tmp/backup_configs}"
 BIN="$DOT/sesh/bin/herdr-pick"
 TOOLS=(herdr sesh zoxide fzf jq git cargo)
+# markdown <leader>mdo/mdp/mde: command|brew formula (node deps + Chrome: mermaid, math, email)
+MD_TOOLS=("pandoc|pandoc" "weasyprint|weasyprint" "pdftoppm|poppler" "node|node")
+CHROME="/Applications/Google Chrome.app"
 # ~/TARGET|REPO_SOURCE
 LINKS=(
     ".bash_profile|bash/.bash_profile"
@@ -175,6 +178,12 @@ check() {
     done
     [ -x "$twigly" ] && ok "Twigly script  $(tl "$twigly")" || bad "Twigly script missing: $twigly" "install Twigly.app or set TWIGLY_SCRIPT in ~/external/.bashrc"
 
+    hd "Markdown (<leader>mdo / mdp / mde)"
+    for t in "${MD_TOOLS[@]}"; do
+        command -v "${t%%|*}" >/dev/null && ok "${t%%|*}" || bad "${t%%|*} missing" "brew install ${t#*|}"
+    done
+    [ -d "$CHROME" ] && ok "Google Chrome (mermaid, email)" || bad "Google Chrome missing" "brew install --cask google-chrome"
+
     hd "Build"
     if [ ! -x "$BIN" ]; then
         bad "herdr-pick not built" "$DOT/setup.sh build"
@@ -287,7 +296,9 @@ interactive() {
     echo
     local missing=() t ext="$HOME/external/.bashrc"
     for t in "${TOOLS[@]}"; do command -v "$t" >/dev/null || missing+=("$t"); done
+    for t in "${MD_TOOLS[@]}"; do command -v "${t%%|*}" >/dev/null || missing+=("${t#*|}"); done
     ((${#missing[@]})) && ask "brew install ${missing[*]}?" && brew install "${missing[@]}"
+    [ -d "$CHROME" ] || { ask "Install Google Chrome (markdown mermaid + email)?" && brew install --cask google-chrome; }
     links_check >/dev/null || { ask "Fix symlinks and ~/external toml files?" && links_fix; }
     { [ ! -x "$BIN" ] || stale; } && ask "Build herdr-pick?" && build
     if [[ $(wt_settings | head -1) == true ]]; then
