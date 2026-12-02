@@ -18,8 +18,17 @@ const browser = await puppeteer.launch({ executablePath: CHROME, headless: true 
 const page = await browser.newPage();
 await page.setViewport({ width: 760, height: 1000, deviceScaleFactor: 2 });
 await page.goto(pathToFileURL(SRC).href, { waitUntil: 'load' });
-// email = light palette whatever the doc theme says (clients drop dark backgrounds)
+// email = light: a dark theme (tokyo-night, dracula …) falls back to the default palette,
+// since clients and replies put it on white. Then targets/email.css on top.
 await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+await page.evaluate(() => {
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--p-bg').trim();   // #rrggbb
+  const [r, g, b] = /^#[0-9a-f]{6}$/i.test(bg) ? [1, 3, 5].map((i) => parseInt(bg.slice(i, i + 2), 16)) : [255, 255, 255];
+  // <div class="doc THEME"> is an empty marker the CSS reads via :root:has(.THEME), not a wrapper
+  const doc = document.querySelector('.doc');
+  if (doc && 0.2126 * r + 0.7152 * g + 0.0722 * b < 128) doc.className = 'doc';
+});
+await page.addStyleTag({ path: new URL('targets/email.css', import.meta.url).pathname });
 
 // 1. screen-only UI out; top-level <svg> (mermaid, dot, d2, math) marked for screenshots
 const subject = await page.evaluate(() => {
@@ -38,7 +47,7 @@ for (const el of await page.$$('[data-shot]')) {
   const id = await el.evaluate((e) => e.getAttribute('data-shot'));
   shots[id] = { b64: await el.screenshot({ encoding: 'base64' }), w: Math.round(box.width), h: Math.round(box.height) };
 }
-const text = await page.evaluate(() => (document.querySelector('.doc') || document.body).innerText);
+const text = await page.evaluate(() => document.body.innerText);
 
 // 2. inline computed styles, ::before/::after → real text, colored blocks → tables
 const html = await page.evaluate((shots) => {
@@ -50,16 +59,20 @@ const html = await page.evaluate((shots) => {
     'line-height', 'text-align', 'list-style-type']);
   const SKIP = /^(0px|none|normal|auto|transparent|rgba\(0, 0, 0, 0\)|0px none .*|baseline|start|separate)$/;
   const PUA = /[-]|[\u{F0000}-\u{FFFFD}]/gu;   // Nerd Font icons: recipients lack the font
-  const MONO = "Consolas, Menlo, 'Courier New', monospace";
-  const SANS = "'Segoe UI', -apple-system, Helvetica, Arial, sans-serif";
-  const fontFix = (f) => (/mono|courier|menlo|consol/i.test(f) ? MONO : SANS);
+  const MONO = "Menlo, Consolas, 'Courier New', monospace";
+  // keep the theme's stack (Georgia headings stay serif), minus fonts recipients won't have
+  const fontFix = (f) => {
+    const keep = f.split(',').map((x) => x.trim()).filter((x) => !/nerd/i.test(x));
+    if (/monospace/.test(f) && !keep.some((x) => /consolas/i.test(x))) keep.splice(-1, 0, 'Consolas');
+    return keep.join(', ') || 'Arial, sans-serif';
+  };
   // rgb()/rgba() → hex, alpha blended onto white (Outlook has no rgba)
   const hex = (c) => {
     const [r, g, b, a = 1] = c.match(/[\d.]+/g).map(Number);
     return '#' + [r, g, b].map((v) => Math.round(255 - a * (255 - v)).toString(16).padStart(2, '0')).join('');
   };
 
-  const root = document.querySelector('.doc') || document.body;
+  const root = document.body;
   root.querySelectorAll('.task-box').forEach((b) => b.replaceWith(b.classList.contains('done') ? '☑ ' : '☐ '));
   for (const el of [...root.querySelectorAll('*')]) {
     for (const pos of ['::before', '::after']) {
@@ -126,12 +139,13 @@ const html = await page.evaluate((shots) => {
     e.replaceWith(d);
   });
   root.querySelectorAll('table:not([cellpadding])').forEach((t) => { t.setAttribute('cellpadding', '6'); t.setAttribute('cellspacing', '0'); });
+  root.querySelectorAll('.doc').forEach((m) => { if (!m.children.length) m.remove(); });   // theme marker, now inlined
   for (const el of [root, ...root.querySelectorAll('*')]) {
     for (const a of [...el.attributes]) if (/^(class|id|data-|aria-|role$)/.test(a.name)) el.removeAttribute(a.name);
   }
   root.style.maxWidth = '720px';
   root.style.padding = '0';
-  return (root === document.body ? `<div style="${root.getAttribute('style').replace(/"/g, "'")}">${root.innerHTML}</div>` : root.outerHTML)
+  return `<div style="${root.getAttribute('style').replace(/"/g, "'")}">${root.innerHTML}</div>`
     .replace(/(\d+\.\d+)px/g, (_, n) => Math.round(+n) + 'px')
     .replace(/rgba?\([\d., ]+\)/g, hex);
 }, shots);

@@ -1,0 +1,9 @@
+/* targets/email.css — applied by email.mjs on top of the document styles, before inlining.
+   Email-only tweaks live here so friendly_document_styling.css stays about the document. */
+/* icon-font glyphs: recipients don't have Hack Nerd Font */
+div.code > .code-label::before,
+div.note > div.title::before, div.tip > div.title::before, div.important > div.title::before,
+div.warning > div.title::before, div.caution > div.title::before { content: none !important; }
+/* reading width of an email body; page-only furniture off */
+.doc, body { max-width: 720px; }
+#TOC, .pagebreak { display: none !important; }

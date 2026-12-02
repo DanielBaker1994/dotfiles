@@ -28,8 +28,12 @@
 --   tables whose first column is all numbers lose the bold "row label" column
 
 local ALERTS = { note = 'Note', tip = 'Tip', important = 'Important', warning = 'Warning', caution = 'Caution' }
-local CALLOUTS = { decision = 1, risk = 1, breaking = 1, deprecated = 1, action = 1, example = 1,
-                   question = 1, rollback = 1, perf = 1, summary = 1, tldr = 1 }
+-- callout kind → title, emitted as a real <div class="callout-title"> (not CSS ::before
+-- content) so email, Confluence, docx, plain text and copy/paste all keep it
+local CALLOUTS = { decision = 'Decision', risk = 'Risk', breaking = 'Breaking change',
+                   deprecated = 'Deprecated', action = 'Action', example = 'Example',
+                   question = 'Open question', rollback = 'Rollback', perf = 'Performance',
+                   summary = 'Summary', tldr = 'TL;DR' }
 -- fences another filter (render.lua) or this one turns into something else
 local RENDERED = { mermaid = 1, dot = 1, graphviz = 1, d2 = 1, csv = 1, tsv = 1, svg = 1 }
 local NO_LABEL = { text = 1, txt = 1, plain = 1, plaintext = 1, none = 1, output = 1 }
@@ -106,8 +110,10 @@ local function code_block(el)
   end
   if RENDERED[lang] or NO_LABEL[lang] then return nil end
   local name = ALIAS[lang] or lang
-  return pandoc.Div({ el }, pandoc.Attr('', { 'code' },
-    { ['data-lang'] = name, ['data-icon'] = ICON[name] and (ICON[name] .. '  ') or '' }))
+  -- label text is real (copy/email/Confluence keep it); the icon is decoration in ::before
+  local label = pandoc.Div({ pandoc.Plain({ pandoc.Str(name) }) }, pandoc.Attr('', { 'code-label' },
+    { ['data-icon'] = ICON[name] and (ICON[name] .. '  ') or '' }))
+  return pandoc.Div({ label, el }, pandoc.Attr('', { 'code' }, { ['data-lang'] = name }))
 end
 
 -- ── task lists: ☐ / ☒ (pandoc's gfm reader) → drawn boxes ──────────────────
@@ -150,7 +156,9 @@ local function div(el)
     end
     if CALLOUTS[c] then
       if not has_class(el, 'callout') then el.classes:insert(1, 'callout') end
-      if title then el.attributes['data-title'] = title; el.attributes.title = nil end
+      el.attributes.title = nil
+      el.content:insert(1, pandoc.Div({ pandoc.Plain({ pandoc.Str(title or CALLOUTS[c]) }) },
+        pandoc.Attr('', { 'callout-title' })))
       return el
     end
   end
