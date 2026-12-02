@@ -1,5 +1,14 @@
 # Dotfiles notes
 
+## Worktrees
+
+```bash
+worktree                          # asks ticket name, pick repos (tab = several) -> ~/jira/NAME/<repo>, cd there
+worktree PAY-1234 ~/twigly        # no questions
+```
+
+Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).
+
 ## Neovim
 
 | Keys | Does |

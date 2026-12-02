@@ -3,7 +3,10 @@
 The herdr popups in one Rust binary: `prefix+w` (spaces), `prefix+a` (agents)
 and `prefix+n` (new space).
 
-## Worktrees (no env vars)
+## Worktrees
+
+From a shell: `worktree` (the script `bash/worktree.sh`; asks the name, pick repos). The rest of
+this section is the optional prefix+n hook.
 
 Turn on per machine by creating `~/external/herdr-pick.json`:
 
