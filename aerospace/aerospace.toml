@@ -92,9 +92,7 @@ N = ['main']
     # Hyper+S / Hyper+X / Hyper+/ belong to bansho (it registers them
     # itself; [app] quick-hotkey-* in its commands.toml), not to AeroSpace.
 
-    alt-slash = ['layout tiling', 'layout h_tiles']
-
-    alt-comma = ['layout tiling', 'layout h_accordion']
+    alt-slash = ['layout tiling', 'layout h_tiles h_accordion']
 
     alt-h = 'focus left'
     alt-j = 'focus down'
