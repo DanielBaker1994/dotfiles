@@ -253,8 +253,8 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
             match o.status.code() {
                 Some(0) if Path::new(&dest).is_dir() => path = dest,
                 Some(3) => {}
-                _ => {
-                    eprintln!("\nworktrees failed; making the plain folder (enter)");
+                code => {
+                    eprintln!("\nworktrees failed (exit {}, reason above); making the plain folder (enter)", code.unwrap_or(-1));
                     let _ = std::io::stdin().read_line(&mut String::new());
                 }
             }

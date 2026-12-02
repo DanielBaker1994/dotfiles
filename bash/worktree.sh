@@ -6,8 +6,12 @@
 # Settings in ~/external/.bashrc: WORKTREE_ON_CREATE=true, WORKTREE_BASE, TWIGLY_SCRIPT. Check: ~/.dotfiles/setup.sh check
 set -euo pipefail
 if [[ ${1:-} == --hook ]]; then
+    hook=1
     shift
+    # read settings leniently: an unset var or failing line in ~/external/.bashrc must not kill the hook
+    set +eu
     [ -f "$HOME/external/.bashrc" ] && source "$HOME/external/.bashrc" >/dev/null 2>&1
+    set -eu
     [[ ${WORKTREE_ON_CREATE:-false} == true ]] || exit 3
 fi
 base="${WORKTREE_BASE:-$HOME/jira}"
@@ -21,7 +25,7 @@ if ((${#repos[@]} == 0)); then
     mapfile -t repos < <(sed -n 's/^path = "\(.*\)"/\1/p' ~/external/twigly.toml |
         fzf --multi --no-height --prompt="repos for $name (tab = several) > ")
 fi
-((${#repos[@]})) || exit 1
+((${#repos[@]})) || { [[ ${hook:-0} == 1 ]] && exit 3; exit 1; }  # esc in prefix+n = plain folder
 
 args=()
 for r in "${repos[@]}"; do args+=(--root="${r/#\~/$HOME}"); done
