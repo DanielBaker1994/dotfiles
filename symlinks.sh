@@ -115,11 +115,13 @@ _sl_remove_stale() {
 # there is none; never touch an existing file or link (~/home_server's
 # install.sh replaces it with a link to its sessions).
 _sl_placeholders() {
-    local f="$HOME/external/sesh.toml"
-    [ -e "$f" ] || [ -L "$f" ] && return 0
-    mkdir -p "${f%/*}"
-    printf '# machine-local sesh sessions (imported by ~/.dotfiles/sesh/sesh.toml)\n' >"$f"
-    ok "created empty ~/external/sesh.toml (sesh import target)"
+    local f
+    for f in "$HOME/external/sesh.toml" "$HOME/external/sesh-created.toml"; do
+        [ -e "$f" ] || [ -L "$f" ] && continue
+        mkdir -p "${f%/*}"
+        printf '# machine-local sesh sessions (imported by ~/.dotfiles/sesh/sesh.toml)\n' >"$f"
+        ok "created empty ~${f#"$HOME"} (sesh import target)"
+    done
 }
 
 # AeroSpace reads ~/.aerospace.toml BEFORE ~/.config/aerospace/aerospace.toml,
@@ -157,7 +159,7 @@ validate_sym_links() {
     _sl_build_manifest
     step "symlinks (.dotfiles)"
     info "repo = $SL_DIR"
-    local i t s st bad=0 total=0 stale=0
+    local i t s st f bad=0 total=0 stale=0
     local -a bad_idx=()
     for i in "${!MAN_TARGET[@]}"; do
         t="${MAN_TARGET[$i]}"; s="${MAN_SOURCE[$i]}"
@@ -178,12 +180,14 @@ validate_sym_links() {
         esac
     done < <(_sl_stale)
 
-    if [ -e "$HOME/external/sesh.toml" ]; then
-        printf '  \033[32m\342\234\224\033[0m %s\n' "~/external/sesh.toml (sesh import target)"
-    else
-        printf '  \033[31m\342\234\230\033[0m %s  \033[2m(missing: sesh will panic; run --fix)\033[0m\n' "~/external/sesh.toml"
-        bad=$((bad + 1))
-    fi
+    for f in sesh.toml sesh-created.toml; do
+        if [ -e "$HOME/external/$f" ]; then
+            printf '  \033[32m\342\234\224\033[0m %s\n' "~/external/$f (sesh import target)"
+        else
+            printf '  \033[31m\342\234\230\033[0m %s  \033[2m(missing: sesh will panic; run --fix)\033[0m\n' "~/external/$f"
+            bad=$((bad + 1))
+        fi
+    done
 
     if [ -e "$HOME/.aerospace.toml" ] || [ -L "$HOME/.aerospace.toml" ]; then
         printf '  \033[31m\342\234\230\033[0m %s  \033[2m(shadows our aerospace config; run --fix)\033[0m\n' "~/.aerospace.toml"

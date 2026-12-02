@@ -264,5 +264,6 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
     // register with zoxide first so the directory shows up in the picker
     let _ = proc::run(&cfg.bins.zoxide, &proc::subst(&cfg.cmd("zoxide_add"), &[("path", &path)]), Duration::from_millis(5000));
     let _ = data::act(cfg, &path);
+    data::remember_session(cfg, &crate::model::base_name(&path), &path);
     0
 }

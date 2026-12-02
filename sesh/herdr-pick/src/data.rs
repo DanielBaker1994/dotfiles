@@ -888,6 +888,61 @@ pub fn help_text(cfg: &Config, st: &Style) -> String {
 
 // ── actions ─────────────────────────────────────────────────────────────
 
+/// Sessions prefix+n saved: paths.sesh_created, a machine-local toml sesh imports.
+fn toml_str(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// prefix+n: save the space as a sesh session, unless a saved session already has its name or folder.
+pub fn remember_session(cfg: &Config, name: &str, path: &str) {
+    let file = cfg.path("sesh_created");
+    if file.is_empty() || name.is_empty() {
+        return;
+    }
+    let out = proc::run(&cfg.bins.sesh, &cfg.cmd("sesh_list_config"), timeout_ms(cfg, "list_timeout_ms", 15000));
+    let v: Value = out.ok().and_then(|o| serde_json::from_str(o.stdout.trim()).ok()).unwrap_or_else(|| json!([]));
+    let taken = v.as_array().cloned().unwrap_or_default().iter().any(|s| {
+        s.get("Name").and_then(|x| x.as_str()) == Some(name)
+            || s.get("Path").and_then(|x| x.as_str()).map(norm_dir) == Some(norm_dir(path))
+    });
+    if taken {
+        return;
+    }
+    let home = cfg.home();
+    let path = norm_dir(path);
+    let shown = match path.strip_prefix(&home) {
+        Some(r) if r.is_empty() || r.starts_with('/') => format!("~{r}"),
+        _ => path.clone(),
+    };
+    let entry = format!("\n[[session]]\nname = {}\npath = {}\n", toml_str(name), toml_str(&shown));
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+        use std::io::Write;
+        let _ = f.write_all(entry.as_bytes());
+    }
+}
+
+/// ^d on a saved row: drop its [[session]] block from paths.sesh_created. False if it isn't there.
+pub fn forget_session(cfg: &Config, name: &str) -> bool {
+    let file = cfg.path("sesh_created");
+    let Ok(text) = std::fs::read_to_string(&file) else { return false };
+    let want = format!("name = {}", toml_str(name));
+    let mut blocks: Vec<Vec<&str>> = vec![Vec::new()];
+    for line in text.lines() {
+        if line.trim() == "[[session]]" {
+            blocks.push(Vec::new());
+        }
+        blocks.last_mut().unwrap().push(line);
+    }
+    let before = blocks.len();
+    blocks.retain(|b| !b.iter().any(|l| l.trim() == want));
+    if blocks.len() == before {
+        return false;
+    }
+    let mut out = blocks.iter().map(|b| b.join("\n")).collect::<Vec<_>>().join("\n");
+    out = out.trim_end().to_string() + "\n";
+    std::fs::write(&file, out).is_ok()
+}
+
 pub fn kill_item(cfg: &Config, item: &Item) -> Result<(), String> {
     match item.kind {
         ItemKind::Ws => {
@@ -903,6 +958,8 @@ pub fn kill_item(cfg: &Config, item: &Item) -> Result<(), String> {
             let _ = proc::run(&cfg.bins.zoxide, &args, timeout_ms(cfg, "herdr_timeout_ms", 15000));
             Ok(())
         }
+        ItemKind::Cfg if forget_session(cfg, &item.target) => Ok(()),
+        ItemKind::Cfg => Err(proc::subst_str(&cfg.text("forget_saved_ro"), &[("name", &item.target)])),
         _ => Ok(()),
     }
 }

@@ -42,7 +42,9 @@ deps cached), online retry. Output is copied to `sesh/bin/herdr-pick`
   workspace (new tab) or a tab (split), with marching-ants drop frame, landing
   preview, edge auto-scroll, result flash, and `^z` undo (single split).
 - Keyboard move (`^g`), kill (`^d`), help (`?`).
-- New space (prefix+n, `herdr-pick new`): type a path or a name. With
+- New space (prefix+n, `herdr-pick new`): type a path or a name. The space is
+  saved to `~/external/sesh-created.toml` (machine-local, imported by
+  `sesh.toml`), so it stays in the list as "saved"; `^d` on that row removes it. With
   `WORKTREE_ON_CREATE=true` a new name runs `sesh/worktree.sh` first:
 
       new space › PAY-1234 bansho twigly

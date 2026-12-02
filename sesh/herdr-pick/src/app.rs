@@ -1530,7 +1530,9 @@ impl App {
             Some(i) => i.clone(),
             _ => return,
         };
-        let _ = data::kill_item(&self.cfg, &it);
+        if let Err(e) = data::kill_item(&self.cfg, &it) {
+            self.set_status(&e);
+        }
         self.prev_cache.clear();
         self.preview.key.clear();
         let mode = self.mode.clone();
