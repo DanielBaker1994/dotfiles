@@ -3,19 +3,29 @@
 #   worktree.sh                                  (asks name, pick repos with fzf, tab = several)
 #   worktree.sh PAY-1234 ~/twigly ~/.config/bansho
 #   worktree.sh --hook PAY-1234                  (herdr prefix+n new space; exit 3 = WORKTREE_ON_CREATE off)
-# Settings in ~/external/.bashrc: WORKTREE_ON_CREATE=true, WORKTREE_BASE, TWIGLY_SCRIPT. Check: ~/.dotfiles/setup.sh check
+# Settings: `export NAME=value` lines in ~/external/.bashrc (read, not run): WORKTREE_ON_CREATE=true, WORKTREE_BASE, TWIGLY_SCRIPT
+# Log of every run: ~/.cache/herdr-pick/worktree.log   Check: ~/.dotfiles/setup.sh check
 set -euo pipefail
+log="$HOME/.cache/herdr-pick/worktree.log"
+mkdir -p "${log%/*}"
+say() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$log"; }
+# env wins, else the `export NAME=...` line in ~/external/.bashrc (quotes stripped, ~ expanded)
+setting() {
+    local v="${!1:-}"
+    [[ -n $v ]] || v=$(sed -n "s/^[[:space:]]*export $1=//p" "$HOME/external/.bashrc" 2>/dev/null | tail -1 | tr -d "\"'")
+    printf '%s' "${v/#\~/$HOME}"
+}
+base=$(setting WORKTREE_BASE); base=${base:-$HOME/jira}
+twigly=$(setting TWIGLY_SCRIPT); twigly=${twigly:-/Applications/Twigly.app/Contents/Resources/twigly-wt.sh}
+trap 'say "exit $?"' EXIT
+say "---- worktree.sh $* (base=$base twigly=$twigly)"
 if [[ ${1:-} == --hook ]]; then
     hook=1
     shift
-    # read settings leniently: an unset var or failing line in ~/external/.bashrc must not kill the hook
-    set +eu
-    [ -f "$HOME/external/.bashrc" ] && source "$HOME/external/.bashrc" >/dev/null 2>&1
-    set -eu
-    [[ ${WORKTREE_ON_CREATE:-false} == true ]] || exit 3
+    on=$(setting WORKTREE_ON_CREATE)
+    say "WORKTREE_ON_CREATE=${on:-<not set>}"
+    [[ $on == true ]] || exit 3
 fi
-base="${WORKTREE_BASE:-$HOME/jira}"
-twigly="${TWIGLY_SCRIPT:-/Applications/Twigly.app/Contents/Resources/twigly-wt.sh}"
 
 name=${1:-}
 repos=("${@:2}")
@@ -25,9 +35,11 @@ if ((${#repos[@]} == 0)); then
     mapfile -t repos < <(sed -n 's/^path = "\(.*\)"/\1/p' ~/external/twigly.toml |
         fzf --multi --no-height --prompt="repos for $name (tab = several) > ")
 fi
+say "repos: ${repos[*]:-<none picked>}"
 ((${#repos[@]})) || { [[ ${hook:-0} == 1 ]] && exit 3; exit 1; }  # esc in prefix+n = plain folder
+[[ -x $twigly ]] || { say "no Twigly script at $twigly"; echo "worktree: no Twigly script at $twigly" >&2; exit 1; }
 
 args=()
 for r in "${repos[@]}"; do args+=(--root="${r/#\~/$HOME}"); done
-"$twigly" create --name="$name" --dest="$base/$name" "${args[@]}" >&2
+"$twigly" create --name="$name" --dest="$base/$name" "${args[@]}" 2>&1 | tee -a "$log" >&2
 echo "$base/$name"

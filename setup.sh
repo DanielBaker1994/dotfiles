@@ -301,12 +301,17 @@ check() {
 
     hd "Worktree on new space"
     base="${WORKTREE_BASE:-$HOME/jira}"
-    if [[ ${WORKTREE_ON_CREATE:-false} == true ]]; then
+    if grep -q '^[[:space:]]*export WORKTREE_ON_CREATE=["'"'"']\{0,1\}true' "$HOME/external/.bashrc" 2>/dev/null; then
         ok "WORKTREE_ON_CREATE=true  (prefix+n makes worktrees in ${base/#$HOME/\~})"
     else
         bad "WORKTREE_ON_CREATE is off (prefix+n makes a plain folder)" "echo 'export WORKTREE_ON_CREATE=true' >> ~/external/.bashrc"
     fi
     grep -q 'connect-herdr.sh new' "$SL_DIR/herdr/config.toml" && ok "prefix+n bound in herdr/config.toml" || bad "prefix+n not bound" "check herdr/config.toml"
+
+    if [ -f "$HOME/.cache/herdr-pick/worktree.log" ]; then
+        hd "Last worktree run (~/.cache/herdr-pick/worktree.log)"
+        awk '/ ---- /{b=""} {b=b "  " $0 "\n"} END{printf "%s", b}' "$HOME/.cache/herdr-pick/worktree.log"
+    fi
 
     hd "How prefix+n makes worktrees"
     cat <<EOF
