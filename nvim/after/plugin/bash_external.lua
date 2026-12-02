@@ -6,6 +6,3 @@ require('bash_external.cd_targets')
 require('bash_external.external_paths')
 require('bash_external.jira')
 require('bash_external.asset_pictures_dir')
--- defs drives the action commands (build_and_open_pdf etc.); preloading
--- dumps the fast-run defs file at startup so actions never pay login-shell cost.
-require('bash_external.defs').preload()

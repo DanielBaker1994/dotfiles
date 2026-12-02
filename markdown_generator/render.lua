@@ -6,7 +6,7 @@
 --   ```mermaid             Mermaid   (node helper, see below)
 --   $inline$ / $$display$$ TeX math  (node helper, MathJax → SVG)
 --
--- Used by EXTERNAL_BUILD_AND_OPEN_PDF (bash/external.sh), after document.lua.
+-- Used by mdgen.py (build / email / confluence), after document.lua.
 -- The author (or an AI) writes only structure; colors come from the document's
 -- style (front matter `theme:` or the <div class="doc NAME"> marker): the
 -- `:root:has(.NAME)` palette in friendly_document_styling.css, read at run time,
@@ -16,7 +16,7 @@
 -- Mermaid + math run in ONE node process per build (render.mjs) over every
 -- block that is not already cached. Its packages live outside the dotfiles in
 -- $MDGEN_NODE_DIR (default ~/.local/share/markdown_generator), installed on
--- first use by EXTERNAL_MARKDOWN_NODE_SETUP. Without them, math falls back to
+-- first use by mdgen.py (node_setup). Without them, math falls back to
 -- pandoc's plain rendering and mermaid shows an error box saying how to install.
 --
 -- A bad diagram renders as a red error box with the tool's message (line
@@ -95,14 +95,23 @@ end
 
 -- the marker: <div class="doc NAME clean" ...></div> (document.lua also writes
 -- one from front matter `theme:`)
+local function dark(p)
+  local r, g, b = (p.bg or ''):match('#(%x%x)(%x%x)(%x%x)')
+  return r and 0.2126 * tonumber(r, 16) + 0.7152 * tonumber(g, 16) + 0.0722 * tonumber(b, 16) < 128
+end
+
+-- email / confluence (mdgen.py -M mdgen-target=…) land on white: a dark theme's
+-- diagrams are drawn with the plain light palette instead
 local function detect(doc)
+  local target = doc.meta['mdgen-target'] and pandoc.utils.stringify(doc.meta['mdgen-target'])
+  local light_only = target == 'email' or target == 'confluence'
   for _, b in ipairs(doc.blocks) do
     if b.t == 'RawBlock' and b.format == 'html' then
       local cls = b.text:match('<div%s+class="doc%s+([^"]*)"')
       if cls then
         for w in cls:gmatch('%S+') do
           local p = w ~= 'clean' and palette(w)
-          if p then return p end
+          if p then return (light_only and dark(p)) and base_palette() or p end
         end
         break
       end
@@ -372,7 +381,7 @@ local function have_node()
   end
   return node_ok
 end
-local SETUP_HINT = 'node helpers missing: run EXTERNAL_MARKDOWN_NODE_SETUP (installs into ' .. NODE_DIR .. ')'
+local SETUP_HINT = 'node helpers missing: build once with mdgen.py (installs into ' .. NODE_DIR .. ')'
 
 local function run_batch(jobs)
   local inp, outp = tmp('.json'), tmp('.json')

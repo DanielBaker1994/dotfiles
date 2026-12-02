@@ -5,13 +5,14 @@
 #   ./setup.sh check    read-only: tools, build, symlinks, ~/external files, worktree setting, prefix+n flow
 #   ./setup.sh fix      repair symlinks and create missing ~/external toml placeholders
 #   ./setup.sh build    build herdr-pick (sesh/bin/herdr-pick; prefix+w also rebuilds it when stale)
+#   ./setup.sh test     markdown regression check: mdgen.py test (--update records a new baseline)
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_PREFIX="${BACKUP_PREFIX:-/tmp/backup_configs}"
 BIN="$DOT/sesh/bin/herdr-pick"
 TOOLS=(herdr sesh zoxide fzf jq git cargo)
-# markdown <leader>mdo/mdp/mde: command|brew formula (node deps + Chrome: mermaid, math, email)
-MD_TOOLS=("pandoc|pandoc" "weasyprint|weasyprint" "pdftoppm|poppler" "node|node")
+# markdown <leader>mdo/mdp/mde/mdc: command|brew formula (node deps + Chrome: mermaid, math, email)
+MD_TOOLS=("python3|python" "pandoc|pandoc" "weasyprint|weasyprint" "pdftoppm|poppler" "magick|imagemagick" "node|node")
 CHROME="/Applications/Google Chrome.app"
 # ~/TARGET|REPO_SOURCE
 LINKS=(
@@ -178,7 +179,7 @@ check() {
     done
     [ -x "$twigly" ] && ok "Twigly script  $(tl "$twigly")" || bad "Twigly script missing: $twigly" "install Twigly.app or set TWIGLY_SCRIPT in ~/external/.bashrc"
 
-    hd "Markdown (<leader>mdo / mdp / mde)"
+    hd "Markdown (<leader>mdo / mdp / mde / mdc)"
     for t in "${MD_TOOLS[@]}"; do
         command -v "${t%%|*}" >/dev/null && ok "${t%%|*}" || bad "${t%%|*} missing" "brew install ${t#*|}"
     done
@@ -318,5 +319,6 @@ case "${1:-}" in
     check) check ;;
     fix) links_fix ;;
     build) build ;;
-    *) sed -n '2,7p' "$0" >&2; exit 2 ;;
+    test) shift; python3 "$DOT/markdown_generator/mdgen.py" test "$@" ;;
+    *) sed -n '2,8p' "$0" >&2; exit 2 ;;
 esac

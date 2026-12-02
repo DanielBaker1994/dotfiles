@@ -8,7 +8,7 @@
 //
 // ONE process (and one headless Chrome) per build renders every diagram and
 // formula that render.lua could not find in its cache. The packages live in
-// NODE_DIR (installed outside the dotfiles by EXTERNAL_MARKDOWN_NODE_SETUP), so
+// NODE_DIR (installed outside the dotfiles by mdgen.py node_setup), so
 // they are resolved from there rather than from next to this file.
 import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';

@@ -1,12 +1,11 @@
-// email.mjs — built OUT.html → email-safe OUT.email.html + OUT.eml (EXTERNAL_BUILD_EMAIL).
-//   node email.mjs NODE_DIR OUT.html OUT
+// email.mjs — built page.html → email-safe OUT.email.html (mdgen.py email; it writes the .eml).
+//   node email.mjs NODE_DIR page.html OUT     stdout: {"subject", "text"}   stderr: warnings
 // Inline styles only (no <style>/<script>/SVG/classes), diagrams/math → PNG,
 // colored blocks → 1-cell tables (Outlook's Word engine). Warnings → stderr.
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { randomBytes } from 'node:crypto';
 
 const [NODE_DIR, SRC, OUT] = process.argv.slice(2);
 const req = createRequire(join(NODE_DIR, 'package.json'));
@@ -131,9 +130,9 @@ const html = await page.evaluate((shots) => {
     el.replaceWith(t);
     td.append(el);
   }
-  // HTML5 sectioning tags → div (unknown to the Word engine)
-  root.querySelectorAll('figure, figcaption, header, footer, section, article, aside, main, nav').forEach((e) => {
-    const d = document.createElement('div');
+  // HTML5 tags → div / span (unknown to the Word engine; <details> opens: no JS in mail)
+  root.querySelectorAll('figure, figcaption, header, footer, section, article, aside, main, nav, details, summary, mark, time').forEach((e) => {
+    const d = document.createElement(/^(MARK|TIME)$/.test(e.tagName) ? 'span' : 'div');
     d.setAttribute('style', e.getAttribute('style') || '');
     d.append(...e.childNodes);
     e.replaceWith(d);
@@ -155,26 +154,9 @@ const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewpo
   `<body style="margin:0;padding:16px;background:#ffffff">${html}</body></html>`;
 writeFileSync(OUT + '.email.html', doc);
 
-// 3. .eml = alternative(text/plain, related(html, PNGs as cid: parts — what Outlook itself sends)).
-// X-Unsent: 1 opens it as a draft in classic Outlook (new Outlook / Mac: unreliable).
-const parts = [];
-const cidHtml = doc.replace(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g, (_, b64) => {
-  parts.push({ cid: `img${parts.length + 1}@mdo`, b64 });
-  return 'cid:' + parts.at(-1).cid;
-});
-const b = 'mdo-' + randomBytes(8).toString('hex'), alt = b + '-alt';
-const wrap = (s) => s.replace(/.{1,76}/g, '$&\r\n');
-const b64 = (s) => wrap(Buffer.from(s).toString('base64'));
-let eml = `X-Unsent: 1\r\nSubject: =?utf-8?B?${Buffer.from(subject).toString('base64')}?=\r\nMIME-Version: 1.0\r\n` +
-  `Content-Type: multipart/alternative; boundary="${alt}"\r\n\r\n` +
-  `--${alt}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(text)}` +
-  `--${alt}\r\nContent-Type: multipart/related; boundary="${b}"\r\n\r\n` +
-  `--${b}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(cidHtml)}`;
-for (const p of parts) {
-  eml += `--${b}\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <${p.cid}>\r\n` +
-    `Content-Disposition: inline; filename="${p.cid.split('@')[0]}.png"\r\n\r\n${wrap(p.b64)}`;
-}
-writeFileSync(OUT + '.eml', eml + `--${b}--\r\n--${alt}--\r\n`);
+// 3. subject + plain-text part for mdgen.py, which writes the .eml (Python's email package)
+process.stdout.write(JSON.stringify({ subject, text }));
+const cidHtml = doc.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, 'cid:img@mdo');   // as the .eml has it
 
 // 4. self-check: anything clients drop, then caniemail data (doiuse-email) per client
 const warn = (m) => process.stderr.write(`email: ${m}\n`);

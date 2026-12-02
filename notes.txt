@@ -33,11 +33,17 @@ Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
 | `ctrl-w r` | rotate buffers down |
 | `:wincmd W` / `:wincmd K` | previous window / move window to top |
 
-## Markdown → email
+## Markdown (html / pdf / email / Confluence)
 
-`<leader>mde` in a `.md` buffer: email-safe copy on the clipboard (paste into Outlook) + `<name>.eml`.
-Shell: `EXTERNAL_BUILD_EMAIL note.md note`. Runs the normal mdo build unchanged, then `markdown_generator/email.mjs`
-(inline styles, diagrams → PNG, Outlook table wrappers, caniemail lint warnings).
+```bash
+mdgen build note.md            # nvim <leader>mdo / mdp: note.html .pdf .png  (mdw = html only on every :w)
+mdgen email note.md            # nvim <leader>mde: clipboard for Outlook + note.eml
+mdgen confluence note.md       # nvim <leader>mdc: note.confluence.html + attachments, for the Confluence skill
+./setup.sh test                # regression check (--update after an intended look change)
+```
+
+One tool: `markdown_generator/mdgen.py` (python3, standard library) runs pandoc + the Lua filters + the node
+helpers. Confluence details: `doc/Confluence.md`.
 
 ## Terminal
 

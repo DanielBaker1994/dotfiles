@@ -1,59 +1,69 @@
 local M = {}
 
--- EXTERNAL_BUILD_AND_OPEN_PDF runs via the bash_external module
--- (see lua/bash_external/build_and_open_pdf.lua).
-local build_and_open_pdf = require('bash_external.build_and_open_pdf')
+-- Markdown: markdown_generator/mdgen.py (python3, standard library), called directly.
+--   build      <leader>mdo / mdp / mdw   → <name>.html (+ .pdf, .png)
+--   email      <leader>mde               → <name>.email.html + .eml, clipboard
+--   confluence <leader>mdc               → <name>.confluence.html + attachments
+-- Exit 0 + stderr = done, with warnings (missing image, bad mermaid/math): shown as
+-- WARN so they're not lost behind a "done" message. Async, so the UI never freezes.
+local MDGEN = vim.fn.resolve(vim.fn.stdpath('config')) .. '/../markdown_generator/mdgen.py'
 
--- Build <name>.html/.pdf/.png next to the buffer's .md (EXTERNAL_BUILD_AND_OPEN_PDF).
---   opts.open  'html' (default) | 'pdf' | 'none'
---   opts.quiet only speak up on warnings / failure (used by the rebuild-on-save watch)
--- Exit 0 + stderr = built, with warnings (missing image, bad mermaid/math): shown
--- as WARN so they're not lost behind a "built" message.
-function M.markdown_build(buf, opts)
-    opts = opts or {}
-    buf = (buf and buf ~= 0) and buf or vim.api.nvim_get_current_buf()
+local function markdown_src(buf)
     local src = vim.api.nvim_buf_get_name(buf)
     if not src:lower():match('%.md$') then
         vim.notify('Current buffer name must end in ".md"', vim.log.levels.ERROR)
-        return
+        return nil
     end
-    local out_path = vim.fn.fnamemodify(src, ':r')
+    return src, vim.fn.fnamemodify(src, ':r')
+end
+
+-- run `mdgen.py CMD SRC OUT ARGS…`; done_msg on success (nil = stay quiet unless warnings)
+local function mdgen(cmd, src, out, args, what, done_msg)
+    local argv = vim.list_extend({ 'python3', MDGEN, cmd, src, out }, args or {})
+    vim.system(argv, { text = true }, vim.schedule_wrap(function(ret)
+        local msg = vim.trim(ret.stderr or '')
+        if ret.code ~= 0 then
+            vim.notify(what .. ' failed:\n' .. (msg ~= '' and msg or 'unknown error'), vim.log.levels.ERROR)
+        elseif msg ~= '' then
+            vim.notify((done_msg or what .. ' done') .. '\nWarnings:\n' .. msg, vim.log.levels.WARN)
+        elseif done_msg then
+            vim.notify(done_msg, vim.log.levels.INFO)
+        end
+    end))
+end
+
+-- Build <name>.html/.pdf/.png next to the buffer's .md.
+--   opts.open  'html' (default) | 'pdf' | 'none'
+--   opts.quiet only speak up on warnings / failure, and HTML only (the rebuild-on-save watch)
+function M.markdown_build(buf, opts)
+    opts = opts or {}
+    buf = (buf and buf ~= 0) and buf or vim.api.nvim_get_current_buf()
+    local src, out = markdown_src(buf)
+    if not src then return end
     if not opts.quiet then
         vim.notify('Building ' .. vim.fn.fnamemodify(src, ':~') .. ' ...', vim.log.levels.INFO)
     end
-    -- Async so the UI doesn't freeze while pandoc + mermaid + weasyprint run.
-    build_and_open_pdf.run_async(src, out_path, function(ret)
-        local msg = vim.trim((ret.stderr ~= '' and ret.stderr) or ret.stdout or '')
-        if ret.code ~= 0 then
-            vim.notify('Markdown build failed:\n' .. (msg ~= '' and msg or 'unknown error'), vim.log.levels.ERROR)
-        elseif msg ~= '' then
-            vim.notify('Built with warnings:\n' .. msg, vim.log.levels.WARN)
-        elseif not opts.quiet then
-            vim.notify('Built: ' .. vim.fn.fnamemodify(out_path, ':~') .. '.{html,pdf,png}', vim.log.levels.INFO)
-        end
-    end, { open = opts.open })
+    local args = { '--open', opts.open or 'html' }
+    if opts.quiet then table.insert(args, '--html-only') end
+    mdgen('build', src, out, args, 'Markdown build',
+        not opts.quiet and ('Built: ' .. vim.fn.fnamemodify(out, ':~') .. '.{html,pdf,png}') or nil)
 end
 
--- <leader>mde: build, then email-safe <name>.email.html + <name>.eml, copied to the clipboard.
+-- <leader>mde: email-safe <name>.email.html + <name>.eml, copied to the clipboard.
 function M.markdown_email()
-    local src = vim.api.nvim_buf_get_name(0)
-    if not src:lower():match('%.md$') then
-        vim.notify('Current buffer name must end in ".md"', vim.log.levels.ERROR)
-        return
-    end
-    local out = vim.fn.fnamemodify(src, ':r')
+    local src, out = markdown_src(0)
+    if not src then return end
     vim.notify('Building email for ' .. vim.fn.fnamemodify(src, ':~') .. ' ...', vim.log.levels.INFO)
-    build_and_open_pdf.email_async(src, out, function(ret)
-        local msg = vim.trim((ret.stderr ~= '' and ret.stderr) or '')
-        local done = 'Email copied: paste into Outlook (Cmd+V). Also ' .. vim.fn.fnamemodify(out, ':~') .. '.eml'
-        if ret.code ~= 0 then
-            vim.notify('Email build failed:\n' .. (msg ~= '' and msg or 'unknown error'), vim.log.levels.ERROR)
-        elseif msg ~= '' then
-            vim.notify(done .. '\nWarnings:\n' .. msg, vim.log.levels.WARN)
-        else
-            vim.notify(done, vim.log.levels.INFO)
-        end
-    end)
+    mdgen('email', src, out, {}, 'Email build',
+        'Email copied: paste into Outlook (Cmd+V). Also ' .. vim.fn.fnamemodify(out, ':~') .. '.eml')
+end
+
+-- <leader>mdc: Confluence storage format for the Confluence skill to publish.
+function M.markdown_confluence()
+    local src, out = markdown_src(0)
+    if not src then return end
+    mdgen('confluence', src, out, {}, 'Confluence build',
+        'Confluence: ' .. vim.fn.fnamemodify(out, ':~') .. '.confluence.html (+ .json, attachments in .confluence/)')
 end
 
 function M.markdown_open() M.markdown_build(0, { open = 'html' }) end
@@ -78,7 +88,7 @@ function M.markdown_watch_toggle()
             buffer = buf,
             callback = function(ev) M.markdown_build(ev.buf, { open = 'none', quiet = true }) end,
         })
-        vim.notify('Markdown: rebuild on save ON (refresh the browser after :w)', vim.log.levels.INFO)
+        vim.notify('Markdown: rebuild on save ON, HTML only (refresh the browser after :w; mdp for the PDF)', vim.log.levels.INFO)
         M.markdown_build(buf, { open = 'html' })
     end
     vim.cmd('redrawstatus!')   -- also repaints the winbar's live segment

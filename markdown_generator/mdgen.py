@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""mdgen.py: the markdown tool behind nvim <leader>mdo/mdp/mdw/mde/mdc and the EXTERNAL_BUILD_* shell wrappers.
+
+  mdgen.py build NOTE.md [OUT] [--open html|pdf|none] [--html-only]   → OUT.html (+ OUT.pdf, OUT.png)
+  mdgen.py email NOTE.md [OUT] [--no-clipboard]                         → OUT.email.html + OUT.eml, clipboard
+  mdgen.py confluence NOTE.md [OUT]                                     → OUT.confluence.html (storage format)
+                                                                          + OUT.confluence/ attachments + .json
+  mdgen.py test [--update]                                              regression check (./setup.sh test)
+
+OUT is a path without extension (default: next to NOTE.md). Exit 0 = done, and anything
+on stderr is a warning worth showing; 1 = setup problem; 3 = a tool failed.
+Standard library only. The markdown work is in the pandoc filters (document.lua,
+render.lua, confluence.lua) and the node helpers (render.mjs, email.mjs).
+"""
+import argparse
+import base64
+import contextlib
+import html
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from email import message_from_bytes, policy
+from email.message import EmailMessage
+from html.entities import name2codepoint
+from pathlib import Path
+
+GEN = Path(__file__).resolve().parent
+DOT = GEN.parent
+HOME = Path.home()
+CSS = GEN / 'friendly_document_styling.css'
+CHROME = Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+NODE_DIR = Path(os.environ.get('MDGEN_NODE_DIR')
+                or Path(os.environ.get('XDG_DATA_HOME', HOME / '.local/share')) / 'markdown_generator')
+NERDFONT = Path(os.environ.get('NERDFONT_PATH_GLOBAL', HOME / 'Library/Fonts/HackNerdFont-Regular.ttf'))
+ASSETS = os.environ.get('ASSET_PICTURES_DIRECTORY_GLOBAL', str(HOME / 'Documents/AssetsScreenshots'))
+BREW = {'pdftoppm': 'poppler', 'npm': 'node'}
+# gfm = what AI tools and GitHub write (alerts, task lists, footnotes, $math$) + definition
+# lists, ::: fenced divs, {.attributes}, image captions. (not +subscript: "~5 min … ~10 min")
+READER = 'gfm+definition_lists+fenced_divs+attributes+implicit_figures'
+
+
+class Fail(Exception):
+    def __init__(self, msg, code=3):
+        super().__init__(msg)
+        self.code = code
+
+
+def warn(msg):
+    print(msg, file=sys.stderr)
+
+
+def need(*tools):
+    for t in tools:
+        if not shutil.which(t):
+            raise Fail(f'{t} must be installed (brew install {BREW.get(t, t)})', 1)
+
+
+def with_ext(out, ext):
+    return Path(f'{out}{ext}')   # not with_suffix: "notes.v2" must stay "notes.v2.html"
+
+
+# ── node helpers (render.mjs: mermaid + math; email.mjs) ────────────────────
+def node_setup():
+    """One-time npm install of package.json into NODE_DIR (~500MB, outside the dotfiles so
+    git/rg/lazygit never see it). Reinstalls when package.json changes; uses Chrome.app."""
+    src, dst = GEN / 'package.json', NODE_DIR / 'package.json'
+    if dst.exists() and dst.read_bytes() == src.read_bytes() and \
+            (NODE_DIR / 'node_modules/@mermaid-js/mermaid-cli').is_dir():
+        return True
+    if not shutil.which('npm'):
+        warn('markdown: npm not found (brew install node): mermaid, math and email disabled')
+        return False
+    warn(f'markdown: installing node helpers into {NODE_DIR} (one time, ~1 min)...')
+    NODE_DIR.mkdir(parents=True, exist_ok=True)
+    shutil.copy(src, dst)
+    env = dict(os.environ, **({'PUPPETEER_SKIP_DOWNLOAD': '1'} if CHROME.exists() else {}))
+    r = subprocess.run(['npm', 'install', '--silent', '--no-audit', '--no-fund', '--no-package-lock'],
+                       cwd=NODE_DIR, env=env, stdout=sys.stderr, stderr=sys.stderr)
+    if r.returncode:
+        dst.unlink(missing_ok=True)   # so the next build retries
+        warn('markdown: npm install failed: mermaid + math disabled for this build')
+        return False
+    return True
+
+
+def maybe_node(src):
+    if re.search(r'^ {0,3}(```|~~~)+ *mermaid|\$', src.read_text(errors='replace'), re.M):
+        node_setup()
+
+
+# ── pandoc ───────────────────────────────────────────────────────────────────
+def pandoc(src, out, target):
+    """target: screen (html/pdf), email (light palette), confluence (body only, + confluence.lua)."""
+    args = ['pandoc', '-f', READER, '-t', 'html5', f'--resource-path={src.parent}:{ASSETS}:{GEN}',
+            '--syntax-highlighting=tango', '-M', f'mdgen-target={target}',
+            '--lua-filter', str(GEN / 'document.lua'), '--lua-filter', str(GEN / 'render.lua')]
+    if target == 'confluence':
+        args += ['--lua-filter', str(GEN / 'confluence.lua')]
+    else:
+        # one self-contained .html you can send; images found via --resource-path
+        args += ['-s', '--embed-resources', '-M', 'document-css=false',
+                 '--include-in-header', str(CSS), '--include-in-header', str(GEN / 'screen.css'),
+                 '--include-after-body', str(GEN / 'screen.js')]
+    r = subprocess.run(args + ['-o', str(out), str(src)], capture_output=True, text=True)
+    if r.returncode:
+        raise Fail('pandoc failed:\n' + r.stderr.strip())
+    # missing image, bad math, failed diagram: one line per warning (pandoc's own can run
+    # to 40 lines of HTTP dump; keep the first line and the status code)
+    for w in re.split(r'\n(?=\[(?:WARNING|INFO)\])', r.stderr.strip()):
+        if w.strip():
+            first = re.sub(r'^\[WARNING\] Scripting warning at [^:]+ column \d+: ', '[WARNING] ', w.splitlines()[0])
+            code = re.search(r'statusCode = (\d+)', w)
+            warn(first.rstrip(':') + (f' (HTTP {code.group(1)})' if code else ''))
+
+
+# ── build: html → pdf → png ─────────────────────────────────────────────────
+def build(src, out, open_='html', html_only=False):
+    need('pandoc', *([] if html_only else ['weasyprint']))
+    if not NERDFONT.is_file():
+        warn(f'warning: Nerd Font not found ({NERDFONT}): icons will show as boxes')
+    maybe_node(src)
+    page, pdf = with_ext(out, '.html'), with_ext(out, '.pdf')
+    pandoc(src, page, 'screen')
+    if open_ == 'html':
+        subprocess.run(['open', page])
+    if html_only:
+        return
+    # --pdf-tags: tagged PDF (reflow / paragraph copy in readers)
+    r = subprocess.run(['weasyprint', '--pdf-tags', page, pdf], capture_output=True, text=True)
+    if r.returncode:
+        raise Fail('weasyprint failed:\n' + r.stderr.strip())
+    for line in r.stderr.splitlines():   # "Ignored …" chatter and alt-text nits are noise
+        if line.startswith('ERROR') and 'Failed to load image' not in line \
+                and 'no required alt description' not in line:
+            warn(re.sub(r'data:[^",)]{40,}', 'data:…', line.replace('ERROR: ', 'weasyprint: ', 1)))
+    if open_ == 'pdf':
+        subprocess.run(['open', pdf])
+    if not shutil.which('pdftoppm'):
+        warn('pdftoppm not found (brew install poppler); skipping PNG')
+        return
+    # PNG in the background (never adds latency): `mdgen.py _png`, detached
+    subprocess.Popen([sys.executable, __file__, '_png', str(pdf), str(with_ext(out, '.png'))],
+                     start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def pdf_pages(pdf, outdir, dpi):
+    subprocess.run(['pdftoppm', '-r', str(dpi), '-png', str(pdf), f'{outdir}/p'], check=True, capture_output=True)
+    return sorted(Path(outdir).glob('p-*.png'))
+
+
+def png(pdf, out_png):
+    """ONE png named like the markdown, 200 dpi from the finished PDF: pages stacked (magick)
+    or page 1 alone when ImageMagick is missing."""
+    with tempfile.TemporaryDirectory() as d:
+        pages = pdf_pages(pdf, d, 200)
+        if shutil.which('magick'):
+            subprocess.run(['magick', *map(str, pages), '-append', str(out_png)], check=True, capture_output=True)
+        else:
+            shutil.move(pages[0], out_png)
+
+
+# ── email: email.mjs makes the HTML, Python the .eml + clipboard ───────────
+def email(src, out, clipboard=True):
+    need('pandoc', 'node')
+    if not CHROME.exists():
+        raise Fail('Google Chrome.app is needed for email (brew install --cask google-chrome)', 1)
+    if not node_setup():
+        raise Fail('node helpers missing (see above)', 1)
+    with tempfile.TemporaryDirectory() as d:   # a private .html: never clobbers mdo's OUT.html
+        page = Path(d) / 'page.html'
+        pandoc(src, page, 'email')
+        r = subprocess.run(['node', str(GEN / 'email.mjs'), str(NODE_DIR), str(page), str(out)],
+                           capture_output=True, text=True)
+    for line in r.stderr.splitlines():
+        if line.strip():
+            warn(line)
+    if r.returncode:
+        raise Fail('email.mjs failed')
+    info = json.loads(r.stdout)
+    doc = with_ext(out, '.email.html').read_text()
+    subject = '' if info['subject'] in (src.stem, 'page') else info['subject']
+    with_ext(out, '.eml').write_bytes(eml(doc, info['text'], subject))
+    if clipboard:
+        r = subprocess.run(['osascript', '-l', 'JavaScript', str(GEN / 'clip.js'), str(with_ext(out, '.email.html'))],
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise Fail('clipboard copy failed: ' + r.stderr.strip())
+
+
+def eml(doc, text, subject):
+    """alternative(text/plain, related(html, PNGs as cid: parts: what Outlook itself sends)).
+    X-Unsent: 1 opens it as a draft in classic Outlook (new Outlook / Mac: unreliable)."""
+    msg = EmailMessage()
+    msg['X-Unsent'] = '1'
+    msg['Subject'] = subject
+    msg.set_content(text)
+    images = []
+
+    def cid(m):
+        images.append(base64.b64decode(m.group(1)))
+        return f'cid:img{len(images)}@mdo'
+    msg.add_alternative(re.sub(r'data:image/png;base64,([A-Za-z0-9+/=]+)', cid, doc), subtype='html')
+    part = next(p for p in msg.iter_parts() if p.get_content_type() == 'text/html')
+    for i, data in enumerate(images, 1):
+        part.add_related(data, 'image', 'png', cid=f'<img{i}@mdo>', disposition='inline', filename=f'img{i}.png')
+    return msg.as_bytes(policy=policy.SMTP)
+
+
+def eml_problems(data):
+    """What a mail client would trip over in an .eml (used by `test`)."""
+    msg = message_from_bytes(data, policy=policy.default)
+    problems = []
+    body, plain = msg.get_body(('html',)), msg.get_body(('plain',))
+    if not body or not plain:
+        return ['missing text/html or text/plain part']
+    page = body.get_content()
+    cids = {p['Content-ID'].strip('<>') for p in msg.walk() if p['Content-ID']}
+    refs = set(re.findall(r'src="cid:([^"]+)"', page))
+    if refs != cids:
+        problems.append(f'cid refs {sorted(refs)} != image parts {sorted(cids)}')
+    for p in msg.walk():
+        if p.get_content_maintype() == 'image' and not p.get_content().startswith(b'\x89PNG'):
+            problems.append(f'{p["Content-ID"]} is not a PNG')
+    for pat, why in [(r'<svg', 'SVG'), (r'<style', '<style>'), (r'\bclass=', 'class='), (r'<script', 'script'),
+                     (r'data:image', 'data: image'), (r'rgba?\(', 'rgb() color'), (r'var\(--', 'CSS variable')]:
+        if re.search(pat, page):
+            problems.append(f'{why} left in the HTML')
+    if len(re.sub(r'<[^>]+>', '', page).strip()) < 20:
+        problems.append('HTML body is empty')
+    return problems
+
+
+# ── confluence: storage format (XHTML + ac:/ri: macros) for the Confluence skill ──
+NS = 'xmlns:ac="http://atlassian.com/content" xmlns:ri="http://atlassian.com/resource/identifier"'
+# what Confluence storage format keeps; anything else is reported (it gets dropped or escaped)
+STORAGE_TAGS = set('p br hr h1 h2 h3 h4 h5 h6 a strong em b i u s del sub sup code pre blockquote ul ol li '
+                   'table thead tbody tfoot tr th td colgroup col span div time'.split())
+
+
+def confluence(src, out):
+    need('pandoc')
+    maybe_node(src)
+    with tempfile.TemporaryDirectory() as d:
+        frag = Path(d) / 'body.html'
+        pandoc(src, frag, 'confluence')
+        body = frag.read_text()
+    attach = with_ext(out, '.confluence')
+    shutil.rmtree(attach, ignore_errors=True)
+    body, title, files = storage(body, src, attach)
+    try:
+        ET.fromstring(f'<root {NS}>{body}</root>')
+    except ET.ParseError as e:
+        raise Fail(f'confluence: storage format is not well-formed XML ({e})')
+    with_ext(out, '.confluence.html').write_text(body)
+    with_ext(out, '.confluence.json').write_text(json.dumps(
+        {'title': title or src.stem, 'body': with_ext(out, '.confluence.html').name,
+         'attachments_dir': attach.name if files else None, 'attachments': files}, indent=2) + '\n')
+
+
+def storage(body, src, attach):
+    """pandoc + confluence.lua output → storage format: page title out of the body, every
+    image / inline SVG → an attachment + <ac:image>, tags Confluence lacks unwrapped."""
+    files = []
+
+    def add(name, data):
+        attach.mkdir(parents=True, exist_ok=True)
+        (attach / name).write_bytes(data)
+        files.append(name)
+        return name
+
+    title = None
+    m = re.match(r'\s*<h1[^>]*>(.*?)</h1>\s*', body, re.S)
+    if m:   # the first H1 is the page title (front matter title: became one in document.lua)
+        title = html.unescape(re.sub(r'<[^>]+>', '', m.group(1))).strip()
+        body = body[m.end():]
+    body = re.sub(r'</?(figure|section|nav|aside|header|footer|main|article)\b[^>]*>', '', body)
+    body = re.sub(r'<figcaption[^>]*>(.*?)</figcaption>', r'<p><em>\1</em></p>', body, flags=re.S)
+
+    def image(name, alt='', width=None):
+        w = f' ac:width="{width}"' if width else ''
+        a = f' ac:alt="{html.escape(alt)}"' if alt else ''
+        return f'<ac:image{a}{w}><ri:attachment ri:filename="{name}" /></ac:image>'
+
+    def svg_out(s):   # inline <svg> (mermaid, dot, math) → diagram-N.svg
+        if 'xmlns=' not in s[:300]:
+            s = s.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"', 1)
+        w = re.search(r'<svg[^>]*?\swidth="([\d.]+)(?:px)?"', s)
+        return image(add(f'diagram-{len(files) + 1}.svg', s.encode()), 'diagram', w and round(float(w.group(1))))
+    body = replace_svgs(body, svg_out)
+
+    def img(m):
+        tag = m.group(0)
+        srcm, altm = re.search(r'\ssrc="([^"]*)"', tag), re.search(r'\salt="([^"]*)"', tag)
+        widthm = re.search(r'width:\s*([\d.]+)px', tag) or re.search(r'\swidth="(\d+)"', tag)
+        url, alt = html.unescape(srcm.group(1)) if srcm else '', html.unescape(altm.group(1)) if altm else ''
+        width = widthm and round(float(widthm.group(1)))
+        d = re.match(r'data:image/(png|svg\+xml|jpeg|gif);base64,(.*)', url, re.S)
+        if d:
+            ext = {'svg+xml': 'svg', 'jpeg': 'jpg'}.get(d.group(1), d.group(1))
+            return image(add(f'diagram-{len(files) + 1}.{ext}', base64.b64decode(d.group(2))), alt, width)
+        if re.match(r'https?://', url):
+            return f'<ac:image><ri:url ri:value="{html.escape(url)}" /></ac:image>'
+        path = next((p for p in (Path(url), src.parent / url, Path(ASSETS) / url) if p.is_file()), None)
+        if not path:
+            warn(f'confluence: image not found: {url}')
+            return f'<p>[missing image: {html.escape(url)}]</p>'
+        return image(add(path.name if path.name not in files else f'{len(files) + 1}-{path.name}', path.read_bytes()),
+                     alt, width)
+    body = re.sub(r'<img\b[^>]*>', img, body)
+    body = re.sub(r'\s(role|aria-[\w-]+|data-[\w-]+|tabindex)="[^"]*"', '', body)
+    # named entities → numeric: storage format is XML, which knows only the five basic ones
+    body = re.sub(r'&([a-zA-Z][a-zA-Z0-9]*);', lambda m: m.group(0) if m.group(1) in ('amp', 'lt', 'gt', 'quot', 'apos')
+                  else f'&#{name2codepoint[m.group(1)]};' if m.group(1) in name2codepoint else m.group(0), body)
+    text = re.sub(r'<!\[CDATA\[.*?\]\]>', '', body, flags=re.S)   # code is not markup
+    for tag in sorted({t.lower() for t in re.findall(r'<([a-zA-Z][\w:-]*)', text)
+                       if not t.startswith(('ac:', 'ri:'))} - STORAGE_TAGS):
+        warn(f'confluence: <{tag}> is not storage format; Confluence will drop or escape it')
+    return body.strip() + '\n', title, files
+
+
+def replace_svgs(s, fn):
+    """Replace each top-level <svg>…</svg> (nested ones counted) with fn(svg)."""
+    out, i = [], 0
+    while (start := s.find('<svg', i)) != -1:
+        depth, j = 0, start
+        for m in re.finditer(r'<(/?)svg\b[^>]*?(/?)>', s[start:]):
+            if m.group(2):
+                continue
+            depth += -1 if m.group(1) else 1
+            if depth == 0:
+                j = start + m.end()
+                break
+        else:
+            break
+        out += [s[i:start], fn(s[start:j])]
+        i = j
+    return ''.join(out) + s[i:]
+
+
+# ── test: regression check against a recorded baseline ──────────────────────
+FIXTURES = {'examples': DOT / 'doc/Markdown_Examples.md', 'plain': GEN / 'tests/plain.md',
+            'confluence': GEN / 'tests/confluence.md',
+            'email_theme': GEN / 'tests/email_theme.md', 'email_dark': GEN / 'tests/email_dark.md'}
+BASELINE = Path(os.environ.get('XDG_CACHE_HOME', HOME / '.cache')) / 'markdown_generator/baseline'
+
+
+def quiet(fn, *a, **kw):
+    """Run fn, return (exception or None, warnings it printed)."""
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        try:
+            fn(*a, **kw)
+            err = None
+        except Fail as e:
+            err = e
+    return err, [line for line in buf.getvalue().splitlines() if line.strip()]
+
+
+def test(update=False):
+    need('pdftoppm', 'magick')
+    results = []
+
+    def check(name, ok, detail=''):
+        results.append(ok)
+        print(f'  {"✔" if ok else "✘"} {name}' + (f'  ({detail})' if detail and not ok else ''))
+
+    with tempfile.TemporaryDirectory() as work:
+        work = Path(work)
+        print('build (PDF pages vs baseline, 1% colour fuzz)')
+        for name, src in FIXTURES.items():
+            if name == 'confluence':   # has a remote image: a screen build would fetch it
+                continue
+            err, warns = quiet(build, src, work / name, open_='none')
+            check(f'{name}: builds without warnings', not err and not warns, str(err) if err else '; '.join(warns))
+            if err:
+                continue
+            (work / f'{name}-pages').mkdir()
+            pages = pdf_pages(work / f'{name}.pdf', work / f'{name}-pages', 100)
+            base = BASELINE / name
+            if update:
+                shutil.rmtree(base, ignore_errors=True)
+                base.mkdir(parents=True)
+                for p in pages:
+                    shutil.copy(p, base / p.name)
+                check(f'{name}: baseline recorded ({len(pages)} pages)', True)
+                continue
+            old = sorted(base.glob('p-*.png'))
+            if not old:
+                check(f'{name}: baseline exists', False, 'run: mdgen.py test --update')
+                continue
+            check(f'{name}: {len(pages)} pages', len(pages) == len(old), f'baseline has {len(old)}')
+            diff = [p.name for p, o in zip(pages, old) if subprocess.run(
+                ['magick', 'compare', '-metric', 'AE', '-fuzz', '1%', str(o), str(p), 'null:'],
+                capture_output=True, text=True).stderr.split()[:1] != ['0']]
+            check(f'{name}: pages match the baseline', not diff, 'differ: ' + ', '.join(diff))
+
+        print('email (.eml structure, caniemail lint, themes)')
+        for name in ('email_theme', 'email_dark'):
+            out = work / f'mail_{name}'
+            err, warns = quiet(email, FIXTURES[name], out, clipboard=False)
+            check(f'{name}: builds, lint clean', not err and not warns, str(err) if err else '; '.join(warns))
+            if err:
+                continue
+            problems = eml_problems(with_ext(out, '.eml').read_bytes())
+            check(f'{name}: .eml structure', not problems, '; '.join(problems))
+            page = with_ext(out, '.email.html').read_text()
+            if name == 'email_theme':
+                check('email_theme: theme kept (executive accent #0b3d91)', '#0b3d91' in page)
+            else:
+                check('email_dark: dark theme falls back to light (no #1a1b26)', '#1a1b26' not in page.lower())
+
+        print('confluence (storage format)')
+        for name in ('confluence', 'examples'):
+            out = work / f'conf_{name}'
+            err, warns = quiet(confluence, FIXTURES[name], out)
+            check(f'{name}: converts to well-formed storage XML', not err, str(err))
+            if err:
+                continue
+            body = with_ext(out, '.confluence.html').read_text()
+            names = re.findall(r'ri:filename="([^"]+)"', body)
+            check(f'{name}: {len(names)} attachments referenced and written',
+                  all((with_ext(out, '.confluence') / n).is_file() for n in names), str(names))
+            for w in warns:
+                print(f'    ! {w}')
+            if name != 'confluence':
+                continue
+            meta = json.loads(with_ext(out, '.confluence.json').read_text())
+            check('confluence: page title from front matter', meta['title'] == 'Orders backfill runbook', meta['title'])
+            tasks_end = body.find('</ac:task-list>')
+            for what, ok in [('code macro + language', '<ac:parameter ac:name="language">sql' in body),
+                             ('"]]>" inside code survives', ']]]]><![CDATA[>' in body),
+                             ('caution → warning panel', 'ac:name="warning"><ac:parameter ac:name="title">Caution' in body),
+                             ('callout → titled panel', '>Index, not partitioning</ac:parameter>' in body),
+                             ('task list', '<ac:task-status>complete' in body),
+                             ('toc macro', 'ac:name="toc"' in body),
+                             ('badge → status', 'ac:name="colour">Green' in body),
+                             ('details → expand', 'ac:name="expand"' in body),
+                             ('remote image → ri:url', 'ri:url ri:value="https://example.com/logo.png"' in body),
+                             ('footnote list after the task list', 0 < tasks_end < body.find('<li id="fn1"'))]:
+                check(f'confluence: {what}', ok)
+            diagram = (with_ext(out, '.confluence') / 'diagram-1.svg').read_text()
+            check('confluence: dark theme diagram drawn light', '#1a1b26' not in diagram.lower())
+    failed = results.count(False)
+    print(f'\n{len(results) - failed}/{len(results)} passed' + ('' if not failed else f', {failed} FAILED'))
+    return 1 if failed else 0
+
+
+# ── cli ──────────────────────────────────────────────────────────────────────
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog='mdgen.py', description=__doc__.split('\n\n')[0])
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    for name in ('build', 'email', 'confluence'):
+        p = sub.add_parser(name)
+        p.add_argument('src', type=Path)
+        p.add_argument('out', nargs='?')
+        if name == 'build':
+            p.add_argument('--open', choices=('html', 'pdf', 'none'), default='html')
+            p.add_argument('--html-only', action='store_true', help='skip PDF + PNG (rebuild on save)')
+        if name == 'email':
+            p.add_argument('--no-clipboard', action='store_true')
+    sub.add_parser('test').add_argument('--update', action='store_true', help='record the current output as the baseline')
+    p = sub.add_parser('_png')
+    p.add_argument('pdf')
+    p.add_argument('png')
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == 'test':
+            return test(a.update)
+        if a.cmd == '_png':
+            png(a.pdf, a.png)
+            return 0
+        src = a.src.expanduser().resolve()
+        if not src.is_file():
+            raise Fail(f'no such file: {src}', 1)
+        out = Path(a.out).expanduser().resolve() if a.out else src.with_suffix('')
+        if a.cmd == 'build':
+            build(src, out, a.open, a.html_only)
+        elif a.cmd == 'email':
+            email(src, out, not a.no_clipboard)
+        else:
+            confluence(src, out)
+        return 0
+    except Fail as e:
+        warn(str(e))
+        return e.code
+
+
+if __name__ == '__main__':
+    sys.exit(main())

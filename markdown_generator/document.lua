@@ -1,6 +1,6 @@
 ---@diagnostic disable: undefined-global
 -- document.lua — pandoc Lua filter: document-level conveniences. Runs BEFORE
--- render.lua in EXTERNAL_BUILD_AND_OPEN_PDF (bash/external.sh).
+-- render.lua in mdgen.py (build / email / confluence).
 --
 -- Front matter (all optional) — the same switches as the marker line, but in
 -- the YAML block AI tools already write:

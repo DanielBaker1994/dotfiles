@@ -1,7 +1,7 @@
 <style>
 
 /* ═══ friendly_document_styling.css — the one stylesheet for
-   EXTERNAL_BUILD_AND_OPEN_PDF (bash/external.sh): screen (the opened .html)
+   mdgen.py build: screen (the opened .html)
    AND print (weasyprint .pdf → .png). pandoc's own default CSS is switched off
    (-M document-css=false), so everything a document looks like is in here.
 
