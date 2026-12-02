@@ -11,7 +11,7 @@ current() { sed -n 's/^# mode: *\([a-z]*\).*/\1/p' "$CONF" | head -1; }
 
 mode="${1:-status}"
 case "$mode" in
-    status) echo "$(current)"; exit 0 ;;
+    status) current; exit 0 ;;
     toggle) [ "$(current)" = inverse ] && mode=main || mode=inverse ;;
     main|inverse) ;;
     *) echo "usage: monitors.sh main|inverse|toggle|status" >&2; exit 2 ;;

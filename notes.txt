@@ -1,25 +1,34 @@
-# ---- Neovim / terminal ----
-control + w + z  # zoom buffer full/unfull
-control + w + r # rotate buffer down
-:wincmd W
-:wincmd K
+# Dotfiles notes
 
-# install terminal-browser
-curl -fsSL https://terminal-browser.sh/install | bash
+## Neovim
 
-# ghostty: only setting that matters -> macos-titlebar-style = hidden
+| Keys | Does |
+|---|---|
+| `ctrl-w z` | zoom buffer full / unfull |
+| `ctrl-w r` | rotate buffers down |
+| `:wincmd W` / `:wincmd K` | previous window / move window to top |
 
-brew install tealdeer          # tldr
-tldr --show-paths
-tldr grep
-tldr rg
+## Terminal
 
-# ---- ripgrep tips ----
-# single-quote globs! combining -g and -v: use a pipe, -v and -e don't combine in one line
+```bash
+curl -fsSL https://terminal-browser.sh/install | bash   # terminal-browser
+brew install tealdeer && tldr rg                        # tldr pages
+```
+
+Ghostty: the only setting that matters is `macos-titlebar-style = hidden`.
+
+## ripgrep
+
+Single-quote globs. `-v` and `-e` don't combine in one call, so pipe:
+
+```bash
 rg -g '**tmux/**' -g '**bash/**' tmux | rg -v alias
+rg -. pattern   # include dotfiles like .bashrc (hidden files are skipped by default)
+```
 
-# ---- git / lazygit slowness in ~/.dotfiles (2026-09-03) ----
-# 20M .git, 1218 loose objects -> gc packed to 8.9M:
-cd ~/.dotfiles && git maintenance run --task=gc && git maintenance start
-# stale [filter "lfs"] block w/o git-lfs caused hangs; removed with:
-git config --global --remove-section filter.lfs
+## git / lazygit slow in ~/.dotfiles (2026-09-03)
+
+```bash
+cd ~/.dotfiles && git maintenance run --task=gc && git maintenance start   # 1218 loose objects, 20M -> 8.9M
+git config --global --remove-section filter.lfs                           # stale lfs filter without git-lfs hung git
+```

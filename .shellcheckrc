@@ -1,0 +1,5 @@
+# repo-wide shellcheck settings (bashls in nvim reads this too)
+# SC1091: sourced files live outside the repo (~/external, ~/.cargo)
+disable=SC1091
+# SC2088: "~/..." in messages is display text, not a path
+disable=SC2088

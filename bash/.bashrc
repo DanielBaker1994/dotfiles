@@ -6,7 +6,7 @@ if [ -f "$HOME/external/.bashrc" ]; then
 fi
 
 # List every AeroSpace window: id | app | workspace | layout | title
-function aerospacelist() {
+aerospacelist() {
     aerospace list-windows --all --format "%{window-id} | %{app-name} | %{workspace} | %{window-parent-container-layout} | %{window-title}"
 }
 
@@ -92,16 +92,16 @@ if [[ $- == *i* ]]; then
     bind '"\e[B": history-search-forward'
 fi
 
-function setdebug() {
+setdebug() {
     export PS4='+${BASH_SOURCE}:${LINENO}:${FUNCNAME[0]}(): '
     set -x
 }
-function unsetdebug() {
+unsetdebug() {
     export PS4='+ '
     set +x
 }
 
-function killshellcheck() {
+killshellcheck() {
     pkill -9 -i shellcheck
 }
 
@@ -144,6 +144,7 @@ source_init() {
             return 0
         }
     fi
+    # shellcheck source=/dev/null
     source "$cache"
 }
 

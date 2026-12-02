@@ -1,7 +1,7 @@
 # herdr-pick
 
-The herdr `prefix+w` picker, ported from `connect-herdr.sh` +
-`herdr-picker.mjs` into one prebuilt Rust binary.
+The herdr popups in one Rust binary: `prefix+w` (spaces), `prefix+a` (agents)
+and `prefix+n` (new space).
 
 - **Binary:** `sesh/bin/herdr-pick` (build: `sesh/build-herdr-pick.sh`, run
   automatically by `workspace_setup.sh`)
@@ -24,9 +24,9 @@ Offline-first (`cargo build --release --offline`, committed `Cargo.lock`,
 deps cached), online retry. Output is copied to `sesh/bin/herdr-pick`
 (gitignored).
 
-## What it does (parity with the old picker)
+## What it does
 
-- Modes: spaces (`^s`), all (`^a`), agents (`^t`), dirs (`^x`).
+- Modes: spaces (`^s`), all (`^a`), dirs (`^x`); agents via prefix+a (`herdr-pick agents`).
 - Fuzzy query with highlight; expand/collapse tabs + splits (`^m`/`^e`);
   sort recent/name/status (`^r`). "recent" is most recently focused first
   (current "here" on top, then the space you came from), read from the last
@@ -41,20 +41,27 @@ deps cached), online retry. Output is copied to `sesh/bin/herdr-pick`
 - Mouse: click, double-click, wheel, drag a split (⠿) or a whole tab onto a
   workspace (new tab) or a tab (split), with marching-ants drop frame, landing
   preview, edge auto-scroll, result flash, and `^z` undo (single split).
-- Keyboard move (`^g`), kill (`^d`), new space (prefix+n, `herdr-pick new`), browser (`^b`), help (`?`).
-- CLI grammar kept: `list [MODE] | state | preview LINE | label LINE | kill LINE
-  | go LINE|PATH | browser | help` — the node TUI still works against it.
+- Keyboard move (`^g`), kill (`^d`), help (`?`).
+- New space (prefix+n, `herdr-pick new`): type a path or a name. With
+  `WORKTREE_ON_CREATE=true` a new name runs `sesh/worktree.sh` first:
+
+      new space › PAY-1234 bansho twigly
+
+      ~/jira/PAY-1234/
+      ├── bansho/    worktree of ~/.config/bansho, branch PAY-1234
+      └── twigly/    worktree of ~/twigly,         branch PAY-1234
 - `HERDR_PICKER_DRY_RUN=1` logs the herdr move command instead of running it.
 
 ## Style
 
-The default view follows the bansho design language (`DESIGN.md`):
+The default view follows the bansho design language (`~/.config/bansho/DESIGN.md`):
 the cursor row is a highlight pill with the accent edge (`▌`), status hues
 mark agent state, meta is dim, the border label and selection use the accent.
 The palette tracks the live bansho theme: `style.palette_source` reads
 the `[theme]` section of `~/.config/bansho/commands.toml` and derives
 the tonal steps (crust/mantle/surface/outline) from it, falling back to the
-values in `style.palette`.
+values in `style.palette`. Every `style.tokens` entry names a palette colour,
+so a bansho theme change recolours all three popups.
 
 ## Preview latency
 

@@ -26,7 +26,8 @@ worktree_create() {
             { git -C "$r" fetch -q origin "$name" 2>/dev/null && git -C "$r" branch -q --track "$name" "origin/$name"; }
         args+=(--root="$r")
     done
-    "$TWIGLY_SCRIPT" create --name="$name" --dest="$dest" "${args[@]}" && cd "$dest"
+    "$TWIGLY_SCRIPT" create --name="$name" --dest="$dest" "${args[@]}" || return
+    cd "$dest" || return
 }
 
 # run by herdr prefix+n: exit 3 when off (prefix+n then makes a plain folder), else print the new folder

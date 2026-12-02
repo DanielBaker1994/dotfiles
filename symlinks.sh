@@ -76,21 +76,22 @@ _sl_state() {
 _sl_repair() {
     local -a idx=("$@")
     [ "${#idx[@]}" -eq 0 ] && return 0
-    local backup="$BACKUP_PREFIX-$(date +%s)" i t s rel
+    local backup i t s rel
+    backup="$BACKUP_PREFIX-$(date +%s)"
     mkdir -p "$backup"
     for i in "${idx[@]}"; do
         t="${MAN_TARGET[$i]}"; s="${MAN_SOURCE[$i]}"
-        if [ ! -e "$s" ]; then warn "skip (source missing): ~${s#$HOME}"; continue; fi
+        if [ ! -e "$s" ]; then warn "skip (source missing): ~${s#"$HOME"}"; continue; fi
         [ -L "$t" ] && rm "$t"
         if [ -e "$t" ]; then
             rel="${t#"$HOME"/}"
             mkdir -p "$backup/$(dirname "$rel")"
             mv "$t" "$backup/$rel"
-            warn "backed up ~${t#$HOME} -> $backup/"
+            warn "backed up ~${t#"$HOME"} -> $backup/"
         fi
         mkdir -p "$(dirname "$t")"
         ln -s "$s" "$t"
-        ok "~${t#$HOME} -> ~${s#$HOME}"
+        ok "~${t#"$HOME"} -> ~${s#"$HOME"}"
     done
 }
 
@@ -103,7 +104,7 @@ _sl_remove_stale() {
             "$SL_DIR"/*)
                 [ -e "$t" ] && continue   # still valid
                 rm "$t"
-                warn "removed stale link ~${t#$HOME} -> ~${st#$HOME}"
+                warn "removed stale link ~${t#"$HOME"} -> ~${st#"$HOME"}"
                 ;;
         esac
     done < <(_sl_stale)
@@ -163,17 +164,17 @@ validate_sym_links() {
         total=$((total + 1))
         st="$(_sl_state "$t" "$s")"
         case "$st" in
-            OK)       printf '  \033[32m\342\234\224\033[0m %s \033[2m-> %s\033[0m\n' "~${t#$HOME}" "~${s#$HOME}" ;;
-            MISSING)  printf '  \033[33m\302\267\033[0m %s  \033[2m(missing -> %s)\033[0m\n' "~${t#$HOME}" "~${s#$HOME}"; bad=$((bad + 1)); bad_idx+=("$i") ;;
-            WRONG)    printf '  \033[31m\342\234\230\033[0m %s  \033[2m(points to %s, expected %s)\033[0m\n' "~${t#$HOME}" "$(readlink "$t")" "~${s#$HOME}"; bad=$((bad + 1)); bad_idx+=("$i") ;;
-            CONFLICT) printf '  \033[31m\342\234\230\033[0m %s  \033[2m(real file/dir in the way)\033[0m\n' "~${t#$HOME}"; bad=$((bad + 1)); bad_idx+=("$i") ;;
-            BROKEN)   printf '  \033[31m\342\234\230\033[0m %s  \033[2m(source missing: %s)\033[0m\n' "~${t#$HOME}" "~${s#$HOME}"; bad=$((bad + 1)) ;;
+            OK)       printf '  \033[32m\342\234\224\033[0m %s \033[2m-> %s\033[0m\n' "~${t#"$HOME"}" "~${s#"$HOME"}" ;;
+            MISSING)  printf '  \033[33m\302\267\033[0m %s  \033[2m(missing -> %s)\033[0m\n' "~${t#"$HOME"}" "~${s#"$HOME"}"; bad=$((bad + 1)); bad_idx+=("$i") ;;
+            WRONG)    printf '  \033[31m\342\234\230\033[0m %s  \033[2m(points to %s, expected %s)\033[0m\n' "~${t#"$HOME"}" "$(readlink "$t")" "~${s#"$HOME"}"; bad=$((bad + 1)); bad_idx+=("$i") ;;
+            CONFLICT) printf '  \033[31m\342\234\230\033[0m %s  \033[2m(real file/dir in the way)\033[0m\n' "~${t#"$HOME"}"; bad=$((bad + 1)); bad_idx+=("$i") ;;
+            BROKEN)   printf '  \033[31m\342\234\230\033[0m %s  \033[2m(source missing: %s)\033[0m\n' "~${t#"$HOME"}" "~${s#"$HOME"}"; bad=$((bad + 1)) ;;
         esac
     done
     while IFS= read -r t; do
         [ -L "$t" ] || continue
         case "$(readlink "$t")" in
-            "$SL_DIR"/*) [ -e "$t" ] || { printf '  \033[33m\342\232\240\033[0m %s  \033[2m(stale -> %s)\033[0m\n' "~${t#$HOME}" "$(readlink "$t")"; stale=$((stale + 1)); } ;;
+            "$SL_DIR"/*) [ -e "$t" ] || { printf '  \033[33m\342\232\240\033[0m %s  \033[2m(stale -> %s)\033[0m\n' "~${t#"$HOME"}" "$(readlink "$t")"; stale=$((stale + 1)); } ;;
         esac
     done < <(_sl_stale)
 
