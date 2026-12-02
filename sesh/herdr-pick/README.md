@@ -45,7 +45,8 @@ deps cached), online retry. Output is copied to `sesh/bin/herdr-pick`
 - New space (prefix+n, `herdr-pick new`): type a path or a name. The space is
   saved to `~/external/sesh-created.toml` (machine-local, imported by
   `sesh.toml`), so it stays in the list as "saved"; `^d` on that row removes it. With
-  `WORKTREE_ON_CREATE=true` a new name runs `sesh/worktree.sh` first:
+  `"worktree": {"on_create": true}` in `~/external/herdr-pick.json` a new name
+  makes Twigly worktrees first (`herdr-pick worktree NAME REPO...` from a shell):
 
       new space › PAY-1234 bansho twigly
 

@@ -107,9 +107,9 @@ killshellcheck() {
 
 oil() { nvim -c ":Oil"; }
 
-# worktree NAME [REPO...]: Twigly worktree + zoxide from the current space's repo (loads sesh/worktree.sh on call)
-#   worktree PAY-1234
-worktree() { source "$HOME/.dotfiles/sesh/worktree.sh" && worktree_create "$@"; }
+# worktree NAME [REPO...]: Twigly worktrees in ~/jira/NAME and cd there (settings: herdr-pick.json "worktree")
+#   worktree PAY-1234 bansho twigly
+worktree() { local d; d=$("$HOME/.dotfiles/sesh/bin/herdr-pick" worktree "$@") && cd "$d"; }
 
 # fzf any AeroSpace window and focus it
 win() {

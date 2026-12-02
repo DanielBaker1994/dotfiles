@@ -12,6 +12,7 @@ mod newspace;
 mod proc;
 mod style;
 mod ui;
+mod worktree;
 
 use config::Config;
 use model::Model;
@@ -99,6 +100,20 @@ fn main() {
             ensure(&cfg);
             let st = style::Style::new(&cfg);
             exit(newspace::run(&cfg, &st));
+        }
+        Some("worktree") => {
+            let Some(name) = args.get(1) else {
+                eprintln!("usage: herdr-pick worktree NAME [REPO...]");
+                exit(2);
+            };
+            let cwd = std::env::current_dir().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+            match worktree::create(&cfg, name, &args[2..], &cwd, false) {
+                Ok(dest) => println!("{dest}"),
+                Err(e) => {
+                    eprintln!("worktree: {e}");
+                    exit(1);
+                }
+            }
         }
         Some(_) => {
             eprintln!("{}", cfg.text("usage"));
