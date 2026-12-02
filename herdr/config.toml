@@ -212,3 +212,11 @@ key = "prefix+backspace"
 type = "plugin_action"
 command = "local.cycle-layout.prev"
 description = "previous layout / rotate"
+
+# prefix+t: new ticket - Twigly worktrees + a space there (bash/worktree.sh)
+[[keys.command]]
+key = "prefix+t"
+type = "popup"
+command = "~/.dotfiles/bash/worktree.sh --space"
+width = "60%"
+height = "50%"

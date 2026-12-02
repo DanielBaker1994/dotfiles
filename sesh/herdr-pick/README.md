@@ -5,29 +5,8 @@ and `prefix+n` (new space).
 
 ## Worktrees
 
-From a shell: `worktree` (the script `bash/worktree.sh`; asks the name, pick repos). The rest of
-this section is the optional prefix+n hook.
-
-Turn on per machine by creating `~/external/herdr-pick.json`:
-
-```json
-{"worktree": {"on_create": true}}
-```
-
-Then in prefix+n type `PAY-1234 bansho twigly`, or from a shell `worktree PAY-1234 bansho twigly`:
-
-    ~/jira/PAY-1234/
-    ├── bansho/    worktree of ~/.config/bansho, branch PAY-1234
-    └── twigly/    worktree of ~/twigly,         branch PAY-1234
-
-| Setting | Default | What |
-|---|---|---|
-| `on_create` | `false` | prefix+n makes worktrees for a new name (off = plain folder) |
-| `base` | `~/jira` | folder that holds one folder per ticket |
-| `twigly_script` | `/Applications/Twigly.app/Contents/Resources/twigly-wt.sh` | Twigly's worktree script |
-
-Only put what differs in `~/external/herdr-pick.json`; defaults are in `sesh/herdr-pick.json`.
-`worktree` from a shell works whatever `on_create` is.
+prefix+t (herdr) or `worktree` (shell): asks the ticket name, pick repos, makes
+`~/jira/NAME/<repo>` worktrees. Script: `bash/worktree.sh`. Not part of this binary.
 
 - **Binary:** `sesh/bin/herdr-pick` (build: `sesh/build-herdr-pick.sh`, run
   automatically by `workspace_setup.sh`)
@@ -70,15 +49,7 @@ deps cached), online retry. Output is copied to `sesh/bin/herdr-pick`
 - Keyboard move (`^g`), kill (`^d`), help (`?`).
 - New space (prefix+n, `herdr-pick new`): type a path or a name. The space is
   saved to `~/external/sesh-created.toml` (machine-local, imported by
-  `sesh.toml`), so it stays in the list as "saved"; `^d` on that row removes it. With
-  `"worktree": {"on_create": true}` in `~/external/herdr-pick.json` a new name
-  makes Twigly worktrees first (`herdr-pick worktree NAME REPO...` from a shell):
-
-      new space › PAY-1234 bansho twigly
-
-      ~/jira/PAY-1234/
-      ├── bansho/    worktree of ~/.config/bansho, branch PAY-1234
-      └── twigly/    worktree of ~/twigly,         branch PAY-1234
+  `sesh.toml`), so it stays in the list as "saved"; `^d` on that row removes it.
 - `HERDR_PICKER_DRY_RUN=1` logs the herdr move command instead of running it.
 
 ## Style

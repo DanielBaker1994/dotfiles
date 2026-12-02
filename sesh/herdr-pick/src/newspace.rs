@@ -239,25 +239,7 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
     }
     drop(_g);
     let Some(path) = chosen else { return 0 };
-    let mut path = path.trim_end_matches('/').to_string();
-    // worktree.on_create: "PAY-1234 bansho twigly" makes worktrees (repo of the focused pane if none)
-    if cfg.worktree.on_create && !Path::new(&path).exists() {
-        let typed = Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        let words: Vec<String> = typed.split_whitespace().map(String::from).collect();
-        println!("{}", proc::subst_str(&cfg.text("new_worktree"), &[("name", &typed)]));
-        let cwd = data::fetch_state(cfg)
-            .ok()
-            .and_then(|s| crate::model::Model::build(&s).panes.into_iter().find(|p| p.focused).map(|p| p.cwd))
-            .unwrap_or_else(|| cfg.home());
-        match crate::worktree::create(cfg, &words[0], &words[1..], &cwd, true) {
-            Ok(dest) => path = dest,
-            Err(e) => {
-                eprintln!("{e}\n\n(enter to close)");
-                let _ = std::io::stdin().read_line(&mut String::new());
-                return 1;
-            }
-        }
-    }
+    let path = path.trim_end_matches('/').to_string();
     if std::fs::create_dir_all(&path).is_err() {
         eprintln!("herdr-pick: can't create {path}");
         return 1;

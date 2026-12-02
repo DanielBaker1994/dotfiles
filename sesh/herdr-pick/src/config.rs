@@ -29,39 +29,6 @@ pub struct Config {
     pub keys: Keys,
     pub style: StyleCfg,
     pub help: String,
-    #[serde(default)]
-    pub worktree: Worktree,
-}
-
-/// prefix+n / `herdr-pick worktree` settings; override per machine in ~/external/herdr-pick.json.
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct Worktree {
-    pub base: String,
-    pub twigly_script: String,
-    pub on_create: bool,
-}
-
-impl Default for Worktree {
-    fn default() -> Self {
-        Worktree {
-            base: "~/jira".into(),
-            twigly_script: "/Applications/Twigly.app/Contents/Resources/twigly-wt.sh".into(),
-            on_create: false,
-        }
-    }
-}
-
-/// Overlay `over` onto `base`, key by key (objects merge, everything else replaces).
-fn merge(base: &mut serde_json::Value, over: serde_json::Value) {
-    match (base, over) {
-        (serde_json::Value::Object(b), serde_json::Value::Object(o)) => {
-            for (k, v) in o {
-                merge(b.entry(k).or_insert(serde_json::Value::Null), v);
-            }
-        }
-        (b, o) => *b = o,
-    }
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -252,14 +219,8 @@ impl Config {
             )
         })?;
         let raw = fs::read_to_string(&path).map_err(|e| format!("herdr-pick: {path}: {e}"))?;
-        let mut value: serde_json::Value =
+        let value: serde_json::Value =
             serde_json::from_str(&raw).map_err(|e| format!("herdr-pick: bad config {path}: {e}"))?;
-        // machine-local overrides, e.g. {"worktree": {"on_create": true}}
-        let local = format!("{}/external/herdr-pick.json", std::env::var("HOME").unwrap_or_default());
-        if let Ok(raw) = fs::read_to_string(&local) {
-            let over = serde_json::from_str(&raw).map_err(|e| format!("herdr-pick: bad config {local}: {e}"))?;
-            merge(&mut value, over);
-        }
         let cfg: Config = serde_json::from_value(value)
             .map_err(|e| format!("herdr-pick: bad config {path}: {e}"))?;
         Ok((cfg, path))
