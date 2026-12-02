@@ -36,3 +36,31 @@ ff() {
         echo "# definition location not found (interactive/eval'd function?)"
     fi
 }
+
+# funcsearch — fzf over your shell functions; the right side shows what ff prints (definition + vim +N file).
+#   funcsearch        enter: print it (ff)   ctrl-o: open in nvim at the definition
+funcsearch() {
+    local dir fn _ line file sel key had=0
+    dir=$(mktemp -d) || return
+    shopt -q extdebug && had=1
+    shopt -s extdebug # declare -F reports file/line only with extdebug
+    while read -r _ _ fn; do
+        [[ $fn == _* ]] && continue
+        read -r _ line file < <(declare -F "$fn")
+        { declare -f "$fn"; echo; echo "vim +$line $file"; } >"$dir/$fn"
+    done < <(declare -F)
+    ((had)) || shopt -u extdebug
+    sel=$(cd "$dir" && command ls | fzf --expect=ctrl-o --prompt='function> ' \
+        --header='enter: print   ctrl-o: open in nvim' --preview-window=right:65% \
+        --preview 'bat --color=always --language bash --style=plain --paging=never {} 2>/dev/null || cat {}')
+    rm -rf "$dir"
+    key=$(sed -n 1p <<<"$sel")
+    fn=$(sed -n 2p <<<"$sel")
+    [[ -n $fn ]] || return 0
+    if [[ $key == ctrl-o ]]; then
+        read -r _ line file < <(shopt -s extdebug; declare -F "$fn")
+        nvim "+$line" "$file"
+    else
+        ff "$fn"
+    fi
+}
