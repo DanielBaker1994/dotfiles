@@ -8,6 +8,7 @@
 use crate::config::Config;
 use crate::data;
 use crate::fuzzy::fuzzy_match;
+use crate::model::{base_name, home_rel};
 use crate::proc;
 use crate::style::Style;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -96,22 +97,14 @@ fn candidates(cfg: &Config, zox: &[String], input: &str) -> Vec<String> {
         names.sort_by_key(|n| n.to_lowercase());
         names.into_iter().map(|n| format!("{shown_dir}{n}/")).collect()
     } else if input.trim().is_empty() {
-        zox.iter().take(40).map(|p| tilde(cfg, p)).collect()
+        zox.iter().take(40).map(|p| home_rel(p)).collect()
     } else {
         let mut v: Vec<(f64, String)> = zox
             .iter()
-            .filter_map(|p| fuzzy_match(&tilde(cfg, p), input).map(|(_, s)| (s, tilde(cfg, p))))
+            .filter_map(|p| fuzzy_match(&home_rel(p), input).map(|(_, s)| (s, home_rel(p))))
             .collect();
         v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         v.into_iter().take(40).map(|x| x.1).collect()
-    }
-}
-
-fn tilde(cfg: &Config, p: &str) -> String {
-    let h = cfg.home();
-    match p.strip_prefix(&h) {
-        Some(r) if r.is_empty() || r.starts_with('/') => format!("~{r}"),
-        _ => p.to_string(),
     }
 }
 
@@ -148,9 +141,9 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
         let status = if input.trim().is_empty() && !moved {
             st.dim(&cfg.text("new_pick"))
         } else if Path::new(&target).is_dir() {
-            st.fg("ok_text", &format!("{} {}", cfg.text("new_exists"), tilde(cfg, &target)))
+            st.fg("ok_text", &format!("{} {}", cfg.text("new_exists"), home_rel(&target)))
         } else {
-            st.fg("warn_text", &format!("{} {}", cfg.text("new_create"), tilde(cfg, &target)))
+            st.fg("warn_text", &format!("{} {}", cfg.text("new_create"), home_rel(&target)))
         };
         f += &format!("{status}\r\n\r\n");
         let rows = h.saturating_sub(6).max(3);
@@ -242,7 +235,7 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
     let mut path = path.trim_end_matches('/').to_string();
     // new name: bash/worktree.sh --hook NAME makes worktrees and prints the folder (exit 3 = turned off)
     if !Path::new(&path).exists() {
-        let name = crate::model::base_name(&path);
+        let name = base_name(&path);
         let out = std::process::Command::new(cfg.path("new_space_worktree"))
             .args(["--hook", &name])
             .stdin(std::process::Stdio::inherit())
@@ -270,6 +263,6 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
     // register with zoxide first so the directory shows up in the picker
     let _ = proc::run(&cfg.bins.zoxide, &proc::subst(&cfg.cmd("zoxide_add"), &[("path", &path)]), Duration::from_millis(5000));
     let _ = data::act(cfg, &path);
-    data::remember_session(cfg, &crate::model::base_name(&path), &path);
+    data::remember_session(cfg, &base_name(&path), &path);
     0
 }

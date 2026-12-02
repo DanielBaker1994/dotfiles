@@ -6,7 +6,8 @@ and `prefix+n` (new space).
 ## Worktrees
 
 `worktree` (shell) or prefix+n with a new name (when `WORKTREE_ON_CREATE=true` in
-`~/external/.bashrc`): pick repos, makes `~/jira/NAME/<repo>`. Script: `bash/worktree.sh`.
+`~/external/.bashrc`): pick repos, makes `~/jira/NAME/<repo>`; a plain name without
+worktrees makes `~/jira/NAME`. Script: `bash/worktree.sh`.
 Check it all: `~/.dotfiles/setup.sh check`.
 
 - **Binary:** `sesh/bin/herdr-pick` (build: `setup.sh build`, also run by
@@ -19,8 +20,6 @@ Check it all: `~/.dotfiles/setup.sh check`.
   draws: command argv templates, prompts, hints, table headers, row templates,
   help text, keymaps, sizes, timings, status glyphs, palette + style tokens.
   The code contains no commands or user-facing strings.
-- **No fallback:** the old node picker (`herdr-picker.mjs`) and fzf backend
-  (`connect-herdr-fzf.sh`) are gone; the Rust binary is the picker.
 
 ## Build
 

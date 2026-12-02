@@ -19,11 +19,7 @@ pub struct Workspace {
 pub struct Tab {
     pub id: String,
     pub ws_id: String,
-    #[allow(dead_code)]
-    pub number: i64,
     pub position: usize,
-    #[allow(dead_code)]
-    pub label: String,
     pub status: String,
 }
 
@@ -32,8 +28,6 @@ pub struct Pane {
     pub id: String,
     pub tab_id: String,
     pub ws_id: String,
-    #[allow(dead_code)]
-    pub index: usize,
     pub agent: Option<String>,
     pub status: String,
     pub title: String,
@@ -134,9 +128,7 @@ impl Model {
                 Tab {
                     id: s(t, "tab_id"),
                     ws_id,
-                    number: i(t, "number"),
                     position: *pos,
-                    label: s(t, "label"),
                     status: {
                         let st = s(t, "agent_status");
                         if st.is_empty() { "unknown".into() } else { st }
@@ -146,7 +138,6 @@ impl Model {
             .collect();
 
         let tab_ids: Vec<&str> = tabs.iter().map(|t| t.id.as_str()).collect();
-        let mut per_tab: HashMap<String, usize> = HashMap::new();
         let seqs: HashMap<String, i64> = arr("agents")
             .iter()
             .map(|a| (s(a, "pane_id"), i(a, "state_change_seq")))
@@ -156,16 +147,12 @@ impl Model {
             .filter(|p| tab_ids.contains(&s(p, "tab_id").as_str()))
             .map(|p| {
                 let tab_id = s(p, "tab_id");
-                let idx = per_tab.entry(tab_id.clone()).or_insert(0);
-                let index = *idx;
-                *idx += 1;
                 let fg = s(p, "foreground_cwd");
                 let cwd = if fg.is_empty() { s(p, "cwd") } else { fg };
                 Pane {
                     id: s(p, "pane_id"),
                     tab_id,
                     ws_id: s(p, "workspace_id"),
-                    index,
                     agent: p
                         .get("agent")
                         .and_then(|x| x.as_str())

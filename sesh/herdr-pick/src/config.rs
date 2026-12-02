@@ -40,8 +40,6 @@ pub struct Bins {
     pub herdr_fallbacks: Vec<String>,
     pub sesh: String,
     pub zoxide: String,
-    #[allow(dead_code)]
-    pub fd: String,
     pub ls: String,
 }
 

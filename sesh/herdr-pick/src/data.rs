@@ -618,10 +618,8 @@ fn list_dir(cfg: &Config, st: &Style, model: &Model, full: bool, skip: &[String]
         Ok(o) if o.status == 0 => o,
         _ => return Vec::new(),
     };
-    // every zoxide directory that still exists, as zoxide spells it: no merging
-    // of symlinked aliases and no hiding of dirs already open in a pane or
-    // listed in sesh.toml, so ^a / ^x always show what `z` can reach
-    let mut rows: Vec<(f64, String, String)> = Vec::new();
+    // every zoxide directory that still exists, as zoxide spells it (^x shows them all)
+    let mut rows: Vec<(f64, String)> = Vec::new();
     for line in out.stdout.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -636,7 +634,7 @@ fn list_dir(cfg: &Config, st: &Style, model: &Model, full: bool, skip: &[String]
         if path.is_empty() || !Path::new(path).is_dir() {
             continue;
         }
-        rows.push((score, path.to_string(), path.to_string()));
+        rows.push((score, path.to_string()));
     }
     rows.sort_by(|a, b| {
         b.0.partial_cmp(&a.0)
@@ -644,13 +642,12 @@ fn list_dir(cfg: &Config, st: &Style, model: &Model, full: bool, skip: &[String]
             .then_with(|| b.1.cmp(&a.1))
     });
 
-    let ordered: Vec<(f64, String, String)> = if full {
+    let ordered: Vec<(f64, String)> = if full {
         rows
     } else {
         let min = cfg.num("min_score", 1) as f64;
         let max = cfg.num("max_dirs", 400).max(0) as usize;
-        // all view: only paths.dir_roots and their direct subfolders, minus folders already open
-        // in a pane (^x still lists every zoxide folder)
+        // all view: only paths.dir_roots and their direct subfolders, minus folders open in a pane or saved
         let roots: Vec<String> = cfg
             .paths
             .get("dir_roots")
@@ -658,14 +655,14 @@ fn list_dir(cfg: &Config, st: &Style, model: &Model, full: bool, skip: &[String]
             .unwrap_or_default();
         let open: Vec<&str> = model.panes.iter().map(|p| p.cwd.as_str()).collect();
         let in_roots = |p: &str| {
-            let p = p.strip_prefix("/private").filter(|r| r.starts_with("/tmp")).unwrap_or(p);
-            let parent = Path::new(p).parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
-            roots.is_empty() || roots.iter().any(|r| r == p || *r == parent)
+            let p = norm_dir(p);
+            let parent = Path::new(&p).parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            roots.is_empty() || roots.iter().any(|r| *r == p || *r == parent)
         };
-        let mut top: Vec<(f64, String, String)> = rows
+        let mut top: Vec<(f64, String)> = rows
             .into_iter()
-            .filter(|(score, path, real)| {
-                (*score >= min || Path::new(real).join(".git").exists())
+            .filter(|(score, path)| {
+                (*score >= min || Path::new(path).join(".git").exists())
                     && in_roots(path)
                     && !open.contains(&path.as_str())
                     && !skip.contains(&norm_dir(path))
@@ -677,7 +674,7 @@ fn list_dir(cfg: &Config, st: &Style, model: &Model, full: bool, skip: &[String]
 
     let mut items = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for (score, path, _real) in ordered {
+    for (score, path) in ordered {
         let mut shown = home_rel(&path);
         if let Some(rest) = shown.strip_prefix("/private/") {
             shown = format!("/{rest}");
@@ -888,12 +885,11 @@ pub fn help_text(cfg: &Config, st: &Style) -> String {
 
 // ── actions ─────────────────────────────────────────────────────────────
 
-/// Sessions prefix+n saved: paths.sesh_created, a machine-local toml sesh imports.
 fn toml_str(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// prefix+n: save the space as a sesh session, unless a saved session already has its name or folder.
+/// prefix+n: save the space as a sesh session in paths.sesh_created (machine-local, imported by sesh.toml), unless a saved session already has its name or folder.
 pub fn remember_session(cfg: &Config, name: &str, path: &str) {
     let file = cfg.path("sesh_created");
     if file.is_empty() || name.is_empty() {
@@ -908,13 +904,7 @@ pub fn remember_session(cfg: &Config, name: &str, path: &str) {
     if taken {
         return;
     }
-    let home = cfg.home();
-    let path = norm_dir(path);
-    let shown = match path.strip_prefix(&home) {
-        Some(r) if r.is_empty() || r.starts_with('/') => format!("~{r}"),
-        _ => path.clone(),
-    };
-    let entry = format!("\n[[session]]\nname = {}\npath = {}\n", toml_str(name), toml_str(&shown));
+    let entry = format!("\n[[session]]\nname = {}\npath = {}\n", toml_str(name), toml_str(&home_rel(&norm_dir(path))));
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
         use std::io::Write;
         let _ = f.write_all(entry.as_bytes());

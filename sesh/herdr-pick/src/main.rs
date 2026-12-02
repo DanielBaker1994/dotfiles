@@ -1,6 +1,5 @@
-// herdr-pick — the prefix+w picker (herdr), Rust port of connect-herdr.sh and
-// herdr-picker.mjs. Every command, string, size and colour lives in
-// herdr-pick.json beside this crate.
+// herdr-pick: the herdr popups (prefix+w spaces, prefix+a agents, prefix+n new space); strings/commands/colours in sesh/herdr-pick.json.
+//   herdr-pick [agents | new | help | list MODE | ...]  (launched by sesh/connect-herdr.sh)
 
 mod ansi;
 mod app;

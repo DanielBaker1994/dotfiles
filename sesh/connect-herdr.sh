@@ -1,23 +1,13 @@
 #!/usr/bin/env bash
-# connect-herdr.sh — herdr-pick launcher (prefix+w/a/n popups, `worktree` in .bashrc): builds the binary if missing/stale.
-#
-# The picker is the Rust binary below (sesh/bin/herdr-pick): one prebuilt
-# binary, every string / command / style token in herdr-pick.json. There is
-# deliberately no node / fzf fallback anymore — if the binary is missing the
-# shim builds it once, and if even that can't work it draws an elegant error
-# instead of letting prefix+w go dead:
-#
-#   setup.sh build                     build + install sesh/bin/herdr-pick
-#
+# connect-herdr.sh: herdr popup launcher (prefix+w/a/n); builds sesh/bin/herdr-pick when missing/stale, else draws an error box.
+#   connect-herdr.sh [agents | new]
 set -euo pipefail
 
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 bin="${HERDR_PICK_BIN:-$here/bin/herdr-pick}"
 log="${TMPDIR:-/tmp}/herdr-pick-build.log"
 
-# build when the binary is missing OR older than any of its sources
-# (src/*.rs, Cargo.toml/lock) — so editing the Rust can't leave prefix+w/a on
-# stale code. HERDR_PICK_NO_BUILD=1 skips it (used to preview the error path).
+# rebuild when older than src/ or Cargo.toml/lock; HERDR_PICK_NO_BUILD=1 skips it (previews the error box)
 is_stale() {
     [ -n "$(find "$here/herdr-pick/src" "$here/herdr-pick/Cargo.toml" "$here/herdr-pick/Cargo.lock" \
         -type f -newer "$bin" -print -quit 2>/dev/null)" ]
@@ -49,7 +39,7 @@ if [ -x "$bin" ]; then
     exec "$bin" "$@"
 fi
 
-# ── elegant error (no fallback by design) ───────────────────────────────────
+# error box (no fallback picker by design)
 R=$'\033[38;2;201;79;109m'    # danger  #C94F6D
 A=$'\033[38;2;113;156;214m'   # accent  #719CD6
 T=$'\033[38;2;205;206;207m'   # text    #CDCECF
@@ -93,7 +83,7 @@ if [ -s "$log" ]; then
     done < <(tail -3 "$log")
 fi
 row "" "$T"
-row "  fix it with either of:" "$T"
+row "  fix it with:" "$T"
 row "    ~/.dotfiles/setup.sh build" "$A"
 row "" "$T"
 row "  press any key" "$D"

@@ -11,7 +11,6 @@
     "herdr_fallbacks": ["$HOME/.local/bin/herdr"],
     "sesh": "sesh",
     "zoxide": "zoxide",
-    "fd": "fd",
     "ls": "ls"
   },
 
@@ -37,22 +36,18 @@
     "zoxide_query": ["query", "-ls"],
     "zoxide_remove": ["remove", "{path}"],
     "zoxide_add": ["add", "{path}"],
-    "fd_dirs": ["-H", "-d", "2", "-t", "d", "-E", ".Trash", "-E", ".git", "-E", "node_modules", ".", "{dir}"],
     "ls_dir": ["-la", "{path}"]
   },
 
   "paths": {
-    "sesh_toml": "$HOME/.dotfiles/sesh/sesh.toml",
     "sesh_created": "$HOME/external/sesh-created.toml",
     "new_space_worktree": "$HOME/.dotfiles/bash/worktree.sh",
     "new_space_base": "$HOME/jira",
     "dir_roots": "~:~/jira:/tmp",
     "mru_file": "$HOME/.local/state/herdr/plugins/local.last/mru",
-    "agent_file": "$HOME/.local/state/herdr/plugins/local.last/agent",
     "agent_mru_file": "$HOME/.local/state/herdr/plugins/local.last/agent-mru",
     "log_dir": "$HOME/.cache/herdr-pick",
-    "herdr_socket": "$HOME/.config/herdr/herdr.sock",
-    "default_config": "$HOME/.dotfiles/sesh/herdr-pick.json"
+    "herdr_socket": "$HOME/.config/herdr/herdr.sock"
   },
 
   "behavior": {
@@ -78,7 +73,6 @@
     "connect_wait_ms": 200,
     "min_score": 1,
     "max_dirs": 20,
-    "search_pad": 1000,
     "bare_digit_tab": 0
   },
 
@@ -148,9 +142,7 @@
     "herdr_no_server": "herdr: no server running at {socket}",
     "herdr_start": "herdr: start it first — `herdr` to attach, or `herdr server` headless.",
     "needs_terminal": "herdr-pick: needs a terminal",
-    "usage": "usage: herdr-pick [agents | list [MODE|--json] | state | preview LINE | label LINE | kill LINE | go LINE|PATH | go-id WORKSPACE_ID | new | help]",
-    "config_missing": "herdr-pick: config not found (looked at {paths})",
-    "config_bad": "herdr-pick: bad config {path}: {err}",
+    "usage": "usage: herdr-pick [agents | new | help | list [MODE] | state | preview LINE | label LINE | kill LINE | go LINE|PATH | config-check]",
     "drag_status": "drag a split or tab onto a workspace or tab  {key}",
     "drag_status_key": "· ^g moves with keys",
     "drop_hint": "drop on a workspace (new tab) or a tab (split)",
@@ -160,7 +152,6 @@
     "moving_label": "moving ⠿",
     "moving_hint": "↑/↓ choose a workspace or tab · enter drop · esc cancel",
     "chip": "⠿ {label}",
-    "chip_bad": "✗ {label}",
     "new_tab": "▶ new tab",
     "split": "▶ split",
     "dest_ws": "{name} (new tab)",
@@ -290,7 +281,6 @@
       "border": "outline",
       "box_label": "accent",
       "prompt": "accent",
-      "query": "text",
       "info": "dim",
       "table_head": "dim",
       "selection_bg": "highlight",
@@ -326,11 +316,10 @@
       "status_unknown": "dim",
       "flash_from": "success",
       "flash_to": "base",
-      "landing": "dim",
       "error_text": "danger",
       "ok_text": "success",
       "warn_text": "warning"
-      },
+    },
     "selection_edge_glyph": "▌",
     "ws_bold": true,
     "pulse_from": "accent",
@@ -338,5 +327,5 @@
     "pulse_steps": 4
   },
 
-  "help": "{b}What's in the list{r}\n\n  {y}●{r} {B}name{r}        {b}open{r}    a herdr workspace that is running now\n     ├ {m}2{r} {o}claude{r}           its tabs, with the agent running in each\n     │   ├ {d}⠿{r} ○ {o}claude{r}     and each tab's splits (enter focuses the tab)\n  {d}\ue615{r} {y}name{r}  {d}saved{r}           a session from sesh/sesh.toml: opens a\n                          workspace at its path + runs its startup command\n  {c}\uf114{r} path  {d}recent{r}          a directory you use a lot (zoxide):\n                          opens a new workspace there\n\n{b}Directories{r}\n  ^a lists frecent folders in paths.dir_roots (~, ~/jira, /tmp) and one level\n  below, not already open (top {max_dirs}). ^x lists every zoxide folder with scores. ^d on a\n  directory forgets it in zoxide for good (also for z / cd).\n\n{b}Moving splits{r}\n  drag a {d}⠿{r} split row, or a whole tab row, with the mouse onto a workspace (→ new tab\n  there) or a tab / another split (→ split into that tab). It moves\n  as soon as you let go (a tab's splits move together and land side by\n  side; moving a tab does not undo). Keys instead: select the row,\n  ^g, ↑/↓ to a workspace or tab, enter.\n\n{b}Agent status{r}\n  {y}●{r} working   {g}○{r} idle   {g}✓{r} done   {red}▲{r} needs input\n\n{b}Keys{r}\n  enter     switch to it (workspace / tab / agent), or create it\n  alt+1-9   open that tab of the selected space (the numbers in the preview);\n            bare digits always type into the search\n  ^s        spaces     only the open herdr workspaces (the start view)\n  ^a        all        open workspaces + saved sessions + your main folders\n  ^m        expand     show every workspace's tabs + splits (drag to move);\n                       again to collapse back to one line per workspace\n                       (^e does the same where the terminal can't tell ^m from enter)\n  ^z        undo       put the last moved split back\n  ^g        move       move the selected split with the keys (↑/↓, enter)\n  ^x        dirs       every zoxide directory, with its score\n  ^r        sort       open workspaces: recent → name → status\n  ^d        close      close workspace / tab, forget a directory or a prefix+n saved session\n  tab ^n    down       shift-tab ^p   up\n  esc       quit       ? this help (move the cursor to go back)\n"
+  "help": "{b}What's in the list{r}\n\n  {y}●{r} {B}name{r}        {b}open{r}    a herdr workspace that is running now\n     ├ {m}2{r} {o}claude{r}           its tabs, with the agent running in each\n     │   ├ {d}⠿{r} ○ {o}claude{r}     and each tab's splits (enter focuses the tab)\n  {d}\ue615{r} {y}name{r}  {d}saved{r}           a session from sesh/sesh.toml: opens a\n                          workspace at its path + runs its startup command\n  {c}\uf114{r} path  {d}recent{r}          a directory you use a lot (zoxide):\n                          opens a new workspace there\n\n{b}Directories{r}\n  ^a lists frecent folders in paths.dir_roots (~, ~/jira, /tmp) and one level\n  below, not already open or saved (top {max_dirs}). ^x lists every zoxide folder with scores. ^d on a\n  directory forgets it in zoxide for good (also for z / cd).\n\n{b}Moving splits{r}\n  drag a {d}⠿{r} split row, or a whole tab row, with the mouse onto a workspace (→ new tab\n  there) or a tab / another split (→ split into that tab). It moves\n  as soon as you let go (a tab's splits move together and land side by\n  side; moving a tab does not undo). Keys instead: select the row,\n  ^g, ↑/↓ to a workspace or tab, enter.\n\n{b}Agent status{r}\n  {y}●{r} working   {g}○{r} idle   {g}✓{r} done   {red}▲{r} needs input\n\n{b}Keys{r}\n  enter     switch to it (workspace / tab / agent), or create it\n  alt+1-9   open that tab of the selected space (the numbers in the preview);\n            bare digits always type into the search\n  ^s        spaces     only the open herdr workspaces (the start view)\n  ^a        all        open workspaces + saved sessions + your main folders\n  ^m        expand     show every workspace's tabs + splits (drag to move);\n                       again to collapse back to one line per workspace\n                       (^e does the same where the terminal can't tell ^m from enter)\n  ^z        undo       put the last moved split back\n  ^g        move       move the selected split with the keys (↑/↓, enter)\n  ^x        dirs       every zoxide directory, with its score\n  ^r        sort       open workspaces: recent → name → status\n  ^d        close      close workspace / tab, forget a directory or a prefix+n saved session\n  tab ^n    down       shift-tab ^p   up\n  esc       quit       ? this help (move the cursor to go back)\n"
 }

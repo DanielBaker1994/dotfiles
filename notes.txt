@@ -17,7 +17,7 @@
 ## Worktrees
 
 ```bash
-worktree                          # asks ticket name, pick repos (tab = several) -> ~/jira/NAME/<repo>, cd there
+worktree                          # asks ticket name, pick repos (all ticked, space untick) -> ~/jira/NAME/<repo>, cd there
 worktree PAY-1234 ~/twigly        # no questions
 ```
 

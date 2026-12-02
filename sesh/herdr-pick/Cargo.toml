@@ -2,7 +2,7 @@
 name = "herdr-pick"
 version = "0.1.0"
 edition = "2021"
-description = "herdr prefix+w picker — Rust port of connect-herdr.sh + herdr-picker.mjs"
+description = "herdr popups: prefix+w spaces, prefix+a agents, prefix+n new space"
 license = "MIT"
 
 [[bin]]

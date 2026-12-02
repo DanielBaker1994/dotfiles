@@ -3,13 +3,15 @@
 #   worktree.sh                                  (asks name, pick repos with fzf: space/tab select several)
 #   worktree.sh PAY-1234 ~/twigly ~/.config/bansho
 #   worktree.sh --hook PAY-1234                  (herdr prefix+n new space; exit 3 = WORKTREE_ON_CREATE off)
-# Settings: `export NAME=value` lines in ~/external/.bashrc (read, not run): WORKTREE_ON_CREATE=true, WORKTREE_BASE, TWIGLY_SCRIPT
+#   worktree.sh --settings                       (prints WORKTREE_ON_CREATE, base, Twigly script; for setup.sh check)
+# Settings: `[export] NAME=value` lines in ~/external/.bash_profile or .bashrc (read, not run), env wins:
+#   WORKTREE_ON_CREATE=true, WORKTREE_BASE, TWIGLY_SCRIPT
 # Log of every run: ~/.cache/herdr-pick/worktree.log   Check: ~/.dotfiles/setup.sh check
 set -euo pipefail
 log="$HOME/.cache/herdr-pick/worktree.log"
 mkdir -p "${log%/*}"
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$log"; }
-# env wins, else a `[export] NAME=...` line in ~/external/.bash_profile or .bashrc (quotes stripped, ~ expanded)
+# setting NAME: env, else the last NAME= line in ~/external (quotes stripped, ~ expanded)
 setting() {
     local v="${!1:-}"
     [[ -n $v ]] || v=$(cat "$HOME/external/.bash_profile" "$HOME/external/.bashrc" 2>/dev/null |
@@ -18,8 +20,10 @@ setting() {
 }
 base=$(setting WORKTREE_BASE); base=${base:-$HOME/jira}
 twigly=$(setting TWIGLY_SCRIPT); twigly=${twigly:-/Applications/Twigly.app/Contents/Resources/twigly-wt.sh}
+[[ ${1:-} == --settings ]] && { printf '%s\n' "$(setting WORKTREE_ON_CREATE)" "$base" "$twigly"; exit; }
 trap 'say "exit $?"' EXIT
 say "---- worktree.sh $* (base=$base twigly=$twigly)"
+hook=0
 if [[ ${1:-} == --hook ]]; then
     hook=1
     shift
@@ -38,7 +42,7 @@ if ((${#repos[@]} == 0)); then
             --prompt="repos for $name > " --header='all selected   space/tab: untick   ctrl-a: none/all   enter: create')
 fi
 say "repos: ${repos[*]:-<none picked>}"
-((${#repos[@]})) || { [[ ${hook:-0} == 1 ]] && exit 3; exit 1; }  # esc in prefix+n = plain folder
+((${#repos[@]})) || { ((hook)) && exit 3; exit 1; }  # esc in prefix+n = plain folder
 [[ -x $twigly ]] || { say "no Twigly script at $twigly"; echo "worktree: no Twigly script at $twigly" >&2; exit 1; }
 
 args=()
