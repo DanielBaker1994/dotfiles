@@ -37,7 +37,7 @@ ff() {
     fi
 }
 
-# funcsearch — fzf over your shell functions; the right side shows what ff prints (definition + vim +N file).
+# funcsearch — fzf over your own shell functions (~/.bashrc, ~/.dotfiles, ~/external, ~/home_server); the right side shows what ff prints (definition + vim +N file).
 #   funcsearch        enter: print it (ff)   ctrl-o: open in nvim at the definition
 funcsearch() {
     local dir fn _ line file sel key had=0
@@ -47,6 +47,10 @@ funcsearch() {
     while read -r _ _ fn; do
         [[ $fn == _* ]] && continue
         read -r _ line file < <(declare -F "$fn")
+        case $file in # only ours: skip library functions (fzf, zoxide, ...)
+            "$HOME"/.bashrc | "$HOME"/.bash_profile | "$HOME"/.dotfiles/* | "$HOME"/external/* | "$HOME"/home_server/*) ;;
+            *) continue ;;
+        esac
         { declare -f "$fn"; echo; echo "vim +$line $file"; } >"$dir/$fn"
     done < <(declare -F)
     ((had)) || shopt -u extdebug
