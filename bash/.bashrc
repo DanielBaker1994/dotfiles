@@ -109,7 +109,7 @@ oil() { nvim -c ":Oil"; }
 
 # worktree NAME [REPO...]: Twigly worktrees in ~/jira/NAME and cd there (settings: sesh/herdr-pick/README.md#worktrees)
 #   worktree PAY-1234 bansho twigly
-worktree() { local d; d=$("$HOME/.dotfiles/sesh/bin/herdr-pick" worktree "$@") && cd "$d"; }
+worktree() { local d; d=$("$HOME/.dotfiles/sesh/connect-herdr.sh" worktree "$@") && cd "$d"; }  # launcher builds the binary if needed
 
 # fzf any AeroSpace window and focus it
 win() {

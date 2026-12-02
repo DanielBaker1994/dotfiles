@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# connect-herdr.sh — herdr prefix+w popup launcher.
+# connect-herdr.sh — herdr-pick launcher (prefix+w/a/n popups, `worktree` in .bashrc): builds the binary if missing/stale.
 #
 # The picker is the Rust binary below (sesh/bin/herdr-pick): one prebuilt
 # binary, every string / command / style token in herdr-pick.json. There is
@@ -25,10 +25,10 @@ is_stale() {
 }
 if [ "${HERDR_PICK_NO_BUILD:-0}" != "1" ]; then
     if [ ! -x "$bin" ]; then
-        printf 'herdr-pick: first run — building the picker, one moment…\n'
+        printf 'herdr-pick: first run — building the picker, one moment…\n' >&2
         rebuilt=1
     elif is_stale; then
-        printf 'herdr-pick: sources changed — rebuilding, one moment…\n'
+        printf 'herdr-pick: sources changed — rebuilding, one moment…\n' >&2
         rebuilt=1
     else
         rebuilt=0
@@ -40,7 +40,7 @@ if [ "${HERDR_PICK_NO_BUILD:-0}" != "1" ]; then
             : >"$log"
         fi
         if [ -x "$bin" ] && is_stale; then
-            printf 'herdr-pick: REBUILD FAILED — running the OLD binary (log: %s)\n' "$log"
+            printf 'herdr-pick: REBUILD FAILED — running the OLD binary (log: %s)\n' "$log" >&2
             sleep 2
         fi
     fi
