@@ -34,7 +34,7 @@ navigate_pane_right = "l"
 next_tab = ""
 previous_tab = ""
 
-new_tab = "prefix+c"
+new_tab = "prefix+t"
 
 # prefix+a = agents picker (keys.command below); sidebar cycling stays on
 # prefix+shift+a.
