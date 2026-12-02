@@ -166,7 +166,16 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
         if cands.is_empty() {
             f += &format!("  {}\r\n", st.dim(&cfg.text("new_none")));
         }
-        f += &format!("\x1b[{};1H{}", h, st.dim(&cfg.text("new_hint")));
+        // hints: "key|label" items, keys coloured like prefix+w
+        let hint: Vec<String> = cfg
+            .text("new_hint")
+            .split("  ")
+            .map(|item| match item.split_once('|') {
+                Some((k, l)) => format!("{} {}", st.fg("hint_key", k), st.fg("hint", l)),
+                None => st.dim(item),
+            })
+            .collect();
+        f += &format!("\x1b[{};1H{}", h, hint.join("  "));
         let mut o = std::io::stdout();
         let _ = o.write_all(f.as_bytes());
         let _ = o.flush();
