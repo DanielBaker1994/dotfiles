@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # setup.sh: the one setup script for this repo.
-#   ./setup.sh          install: symlinks, brew deps, herdr plugins, build herdr-pick, apps, macOS tweaks
+#   ./setup.sh          interactive: runs check, then asks before fixing each thing that's wrong
+#   ./setup.sh install  everything, no questions: symlinks, brew deps, herdr plugins, build, apps, macOS tweaks
 #   ./setup.sh check    read-only: tools, build, symlinks, ~/external toml files, worktree setting, prefix+n flow
 #   ./setup.sh fix      repair symlinks and create missing ~/external toml placeholders
 #   ./setup.sh build    build herdr-pick (sesh/bin/herdr-pick; prefix+w also rebuilds it when stale)
@@ -418,10 +419,34 @@ install() {
     echo "Done. Backups (if any) are under: $BACKUP_PREFIX-*"
 }
 
-case "${1:-install}" in
+# ---- interactive: check, then ask about each fix ----
+ask() { local a; read -rp "$1 [y/N] " a; [[ $a == [yY]* ]]; }
+interactive() {
+    check
+    echo
+    local missing=() t
+    for t in herdr sesh zoxide fzf jq git cargo; do command -v "$t" >/dev/null || missing+=("$t"); done
+    ((${#missing[@]})) && ask "brew install ${missing[*]}?" && brew install "${missing[@]}"
+    validate_sym_links check >/dev/null 2>&1 || { ask "Fix symlinks and ~/external toml files?" && validate_sym_links fix; }
+    local bin="$SL_DIR/sesh/bin/herdr-pick"
+    if [ ! -x "$bin" ] || [ -n "$(find "$SL_DIR/sesh/herdr-pick/src" -newer "$bin" -print -quit)" ]; then
+        ask "Build herdr-pick?" && build
+    fi
+    local ext="$HOME/external/.bashrc"
+    if grep -q '^export WORKTREE_ON_CREATE=true' "$ext" 2>/dev/null; then
+        ask "prefix+n makes worktrees (on). Turn it off?" && sed -i '' '/^export WORKTREE_ON_CREATE=true/d' "$ext"
+    else
+        ask "Make Twigly worktrees when prefix+n creates a space?" && echo 'export WORKTREE_ON_CREATE=true' >>"$ext"
+    fi
+    ask "Run the full install too (brew fonts, herdr plugins, apps, macOS tweaks)?" && install
+    echo "Done. Re-check any time: ./setup.sh check"
+}
+
+case "${1:-}" in
+    "") if [ -t 0 ]; then interactive; else install; fi ;;
     install) install ;;
     check) check ;;
     fix) validate_sym_links fix ;;
     build) build ;;
-    *) sed -n '2,6p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,7p' "$0" >&2; exit 2 ;;
 esac
