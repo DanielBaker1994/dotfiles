@@ -107,7 +107,7 @@ killshellcheck() {
 
 oil() { nvim -c ":Oil"; }
 
-# worktree NAME [REPO...]: Twigly worktrees in ~/jira/NAME and cd there (settings: herdr-pick.json "worktree")
+# worktree NAME [REPO...]: Twigly worktrees in ~/jira/NAME and cd there (settings: sesh/herdr-pick/README.md#worktrees)
 #   worktree PAY-1234 bansho twigly
 worktree() { local d; d=$("$HOME/.dotfiles/sesh/bin/herdr-pick" worktree "$@") && cd "$d"; }
 

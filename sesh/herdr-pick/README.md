@@ -3,6 +3,29 @@
 The herdr popups in one Rust binary: `prefix+w` (spaces), `prefix+a` (agents)
 and `prefix+n` (new space).
 
+## Worktrees (no env vars)
+
+Turn on per machine by creating `~/external/herdr-pick.json`:
+
+```json
+{"worktree": {"on_create": true}}
+```
+
+Then in prefix+n type `PAY-1234 bansho twigly`, or from a shell `worktree PAY-1234 bansho twigly`:
+
+    ~/jira/PAY-1234/
+    ├── bansho/    worktree of ~/.config/bansho, branch PAY-1234
+    └── twigly/    worktree of ~/twigly,         branch PAY-1234
+
+| Setting | Default | What |
+|---|---|---|
+| `on_create` | `false` | prefix+n makes worktrees for a new name (off = plain folder) |
+| `base` | `~/jira` | folder that holds one folder per ticket |
+| `twigly_script` | `/Applications/Twigly.app/Contents/Resources/twigly-wt.sh` | Twigly's worktree script |
+
+Only put what differs in `~/external/herdr-pick.json`; defaults are in `sesh/herdr-pick.json`.
+`worktree` from a shell works whatever `on_create` is.
+
 - **Binary:** `sesh/bin/herdr-pick` (build: `sesh/build-herdr-pick.sh`, run
   automatically by `workspace_setup.sh`)
 - **Entry point:** `sesh/connect-herdr.sh` — a launcher that `exec`s the binary
