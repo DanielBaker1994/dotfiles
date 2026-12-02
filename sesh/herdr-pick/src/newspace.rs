@@ -49,7 +49,7 @@ fn expand(cfg: &Config, s: &str) -> String {
     } else if s.contains('/') {
         format!("{}/{s}", cfg.home())
     } else {
-        format!("/tmp/{s}")
+        format!("{}/{s}", cfg.path("new_space_base"))
     }
 }
 
@@ -254,9 +254,8 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
                 Some(0) if Path::new(&dest).is_dir() => path = dest,
                 Some(3) => {}
                 _ => {
-                    eprintln!("\n(enter to close)");
+                    eprintln!("\nworktrees failed; making the plain folder (enter)");
                     let _ = std::io::stdin().read_line(&mut String::new());
-                    return 1;
                 }
             }
         }
