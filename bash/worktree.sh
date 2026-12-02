@@ -9,10 +9,11 @@ set -euo pipefail
 log="$HOME/.cache/herdr-pick/worktree.log"
 mkdir -p "${log%/*}"
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$log"; }
-# env wins, else the `export NAME=...` line in ~/external/.bashrc (quotes stripped, ~ expanded)
+# env wins, else a `[export] NAME=...` line in ~/external/.bash_profile or .bashrc (quotes stripped, ~ expanded)
 setting() {
     local v="${!1:-}"
-    [[ -n $v ]] || v=$(sed -n "s/^[[:space:]]*export $1=//p" "$HOME/external/.bashrc" 2>/dev/null | tail -1 | tr -d "\"'")
+    [[ -n $v ]] || v=$(cat "$HOME/external/.bash_profile" "$HOME/external/.bashrc" 2>/dev/null |
+        sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1=//p" | tail -1 | tr -d "\"'")
     printf '%s' "${v/#\~/$HOME}"
 }
 base=$(setting WORKTREE_BASE); base=${base:-$HOME/jira}

@@ -301,7 +301,7 @@ check() {
 
     hd "Worktree on new space"
     base="${WORKTREE_BASE:-$HOME/jira}"
-    if grep -q '^[[:space:]]*export WORKTREE_ON_CREATE=["'"'"']\{0,1\}true' "$HOME/external/.bashrc" 2>/dev/null; then
+    if cat "$HOME/external/.bash_profile" "$HOME/external/.bashrc" 2>/dev/null | grep -qE '^[[:space:]]*(export[[:space:]]+)?WORKTREE_ON_CREATE=["'"'"']?true'; then
         ok "WORKTREE_ON_CREATE=true  (prefix+n makes worktrees in ${base/#$HOME/\~})"
     else
         bad "WORKTREE_ON_CREATE is off (prefix+n makes a plain folder)" "echo 'export WORKTREE_ON_CREATE=true' >> ~/external/.bashrc"
