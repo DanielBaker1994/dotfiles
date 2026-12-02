@@ -107,20 +107,8 @@ killshellcheck() {
 
 oil() { nvim -c ":Oil"; }
 
-# worktree: asks for a ticket name, pick repos (tab = several), makes ~/jira/NAME/<repo> worktrees, cds there
-#   worktree            (interactive)    worktree PAY-1234 bansho twigly
-worktree() {
-    local name d repos=()
-    if (($#)); then
-        name=$1 && shift && repos=("$@")
-    else
-        read -rp "ticket name: " name && [[ -n $name ]] || return
-        mapfile -t repos < <(sed -n 's/^path = "\(.*\)"/\1/p' ~/external/twigly.toml |
-            fzf --multi --prompt="repos for $name (tab = several) > ")
-        ((${#repos[@]})) || return
-    fi
-    d=$("$HOME/.dotfiles/sesh/connect-herdr.sh" worktree "$name" "${repos[@]}") && cd "$d"
-}
+# worktree: runs bash/worktree.sh (interactive Twigly worktrees) and cds into the ticket folder
+worktree() { local d; d=$("$HOME/.dotfiles/bash/worktree.sh" "$@") && cd "$d"; }
 
 # fzf any AeroSpace window and focus it
 win() {
