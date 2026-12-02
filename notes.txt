@@ -33,6 +33,12 @@ Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
 | `ctrl-w r` | rotate buffers down |
 | `:wincmd W` / `:wincmd K` | previous window / move window to top |
 
+## Markdown → email
+
+`<leader>mde` in a `.md` buffer: email-safe copy on the clipboard (paste into Outlook) + `<name>.eml`.
+Shell: `EXTERNAL_BUILD_EMAIL note.md note`. Runs the normal mdo build unchanged, then `markdown_generator/email.mjs`
+(inline styles, diagrams → PNG, Outlook table wrappers, caniemail lint warnings).
+
 ## Terminal
 
 ```bash
