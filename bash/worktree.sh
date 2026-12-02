@@ -19,7 +19,7 @@ repos=("${@:2}")
 [[ -n $name ]] || exit 1
 if ((${#repos[@]} == 0)); then
     mapfile -t repos < <(sed -n 's/^path = "\(.*\)"/\1/p' ~/external/twigly.toml |
-        fzf --multi --prompt="repos for $name (tab = several) > ")
+        fzf --multi --no-height --prompt="repos for $name (tab = several) > ")
 fi
 ((${#repos[@]})) || exit 1
 
