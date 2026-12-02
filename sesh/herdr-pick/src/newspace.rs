@@ -230,7 +230,21 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
     }
     drop(_g);
     let Some(path) = chosen else { return 0 };
-    let path = path.trim_end_matches('/').to_string();
+    let mut path = path.trim_end_matches('/').to_string();
+    // New name: the worktree hook may create it and print the folder to open (exit 3 = hook off).
+    if !Path::new(&path).exists() {
+        let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        println!("{}", proc::subst_str(&cfg.text("new_worktree"), &[("name", &name)]));
+        if let Ok(out) = proc::run(&cfg.path("new_space_worktree"), &[name], Duration::from_secs(300)) {
+            let dest = out.stdout.lines().last().unwrap_or("").trim().to_string();
+            if out.status == 0 && Path::new(&dest).is_dir() {
+                path = dest;
+            } else if out.status != 3 {
+                eprintln!("{}", out.stderr.trim_end());
+                return 1;
+            }
+        }
+    }
     if std::fs::create_dir_all(&path).is_err() {
         eprintln!("herdr-pick: can't create {path}");
         return 1;

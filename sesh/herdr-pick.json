@@ -43,6 +43,7 @@
 
   "paths": {
     "sesh_toml": "$HOME/.dotfiles/sesh/sesh.toml",
+    "new_space_worktree": "$HOME/.dotfiles/sesh/worktree.sh",
     "mru_file": "$HOME/.local/state/herdr/plugins/local.last/mru",
     "agent_file": "$HOME/.local/state/herdr/plugins/local.last/agent",
     "agent_mru_file": "$HOME/.local/state/herdr/plugins/local.last/agent-mru",
@@ -185,6 +186,7 @@
     "new_pick": "type a path (~/…) or a name — zoxide dirs below",
     "new_exists": "open",
     "new_create": "create",
+    "new_worktree": "creating {name}…",
     "new_none": "(no matching directory — enter creates what you typed)",
     "new_hint": "tab / ^y complete  ↑/↓ choose  enter open/create  esc cancel",
     "shell": "shell",

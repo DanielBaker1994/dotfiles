@@ -1,39 +1,24 @@
 #!/usr/bin/env bash
 
-# Machine-local overrides kept outside this repo. Sourced first so it can seed
-# PATH and exports before the rest of this file runs. It is expected to be
-# machine-specific and may not exist at all, so guard the source.
+# machine-local overrides (not in this repo), first so they can seed PATH/exports
 if [ -f "$HOME/external/.bashrc" ]; then
     source "$HOME/external/.bashrc"
 fi
 
-# Guard against a stale `f` alias from a previous .bashrc: bash expands aliases
-# at parse time, so an existing alias would corrupt this function definition.
-
+# List every AeroSpace window: id | app | workspace | layout | title
 function aerospacelist() {
     aerospace list-windows --all --format "%{window-id} | %{app-name} | %{workspace} | %{window-parent-container-layout} | %{window-title}"
-    aerospace layout v_accordion
-    aerospace layout h_accordion
-    aerospace layout v_tiles
-    aerospace layout h_tiles
 }
 
-# Kill and relaunch AeroSpace so every window/workspace is re-tiled into place.
+# restart AeroSpace to re-tile everything
 refresh_aerospace() {
     pkill -x AeroSpace
     while pgrep -x AeroSpace >/dev/null; do sleep 0.1; done
     open -a AeroSpace && echo "AeroSpace restarted"
 }
 
-# Close herdr workspaces ("spaces") by label.
-#   close_spaces bansho quickterm      # explicit names
-#   close_spaces                             # uses $CLOSE_SPACES
-# CLOSE_SPACES = space-separated space names to close. NOTE: export it in
-# ~/external/.bashrc (sourced above) so work and home can differ without
-# conflicting; this is only the fallback.
-#   export CLOSE_SPACES="bansho quickterm keepalive"
-# Names that match no workspace are reported and skipped. The focused
-# workspace is skipped too (closing it would kill the shell running this).
+# close herdr spaces by label (default $CLOSE_SPACES, override in ~/external/.bashrc); skips the focused one
+#   close_spaces bansho quickterm
 export CLOSE_SPACES="${CLOSE_SPACES:-bansho quickterm}"
 close_spaces() {
     local -a names=("$@")
@@ -56,29 +41,18 @@ close_spaces() {
     done
 }
 
+# fzf a file: enter opens it in nvim, ctrl-y copies its absolute path (unalias: a stale alias breaks the definition)
 unalias f 2>/dev/null
 f() {
-    # Cancel (ESC) -> no selection -> nothing copied.
-    # Ctrl+Y copies the highlighted entry's ABSOLUTE path ($PWD + the path,
-    # since rg --files outputs paths relative to the current dir) to the
-    # clipboard and exits. {} = the selected line; fzf auto-quotes it, so
-    # keep it unquoted in the printf (wrapping in "..." would break paths
-    # with spaces).
-    # Sync execute (not execute-silent) so pbcopy finishes before abort.
-    # Enter opens the selected file (absolute path) in nvim.
     local sel
     sel=$(fzf --bind 'ctrl-y:execute(printf %s $PWD/{} | command pbcopy)+abort') || return
     nvim "$PWD/$sel"
 }
-# Home-server helpers (notificationsconnect, kitchenconnect, filesmount, ...)
-# live in the private ~/home_server repo, sourced from ~/external/.bashrc above.
 
 alias bashr='source ~/.bash_profile'
 alias bbopen='nvim ~/.bash_profile'
 alias bopen='nvim ~/.bashrc'
 alias ebopen='nvim ~/external/.bashrc'
-alias topen='nvim ~/.tmux.conf'
-alias tsource='tmux source ~/.tmux.conf'
 alias vi='nvim'
 alias vim='nvim'
 alias vopen='nvim ~/.config/nvim/init.lua'
@@ -87,7 +61,7 @@ alias clear="TERM=xterm /usr/bin/clear" #terminals database is inaccessible
 alias cls="clear && printf '\e[3J'"
 alias pbcopy="perl -pe 'chomp if eof' | pbcopy"
 alias cddot="cd ~/.dotfiles"
-# profiling: shell startup (shellprof help) and herdr plugin handlers (herdrprof help)
+# profiling: shellprof help / herdrprof help
 alias shellprof='bash ~/.dotfiles/bash/shellprof.sh'
 alias herdrprof='bash ~/.dotfiles/herdr/herdr-prof.sh'
 [ -f "$HOME/.dotfiles/bash/aliases-backup.sh" ] && source "$HOME/.dotfiles/bash/aliases-backup.sh"
@@ -97,11 +71,8 @@ if [ -f "$HOME/.dotfiles/bash/workflow.sh" ]; then
     source "$HOME/.dotfiles/bash/workflow.sh"
 fi
 
-FILE_LINES=/tmp/files_lines.txt
 alias ga='git add -u'
 alias gs='git status'
-# Prompt: starship (initialised in .bash_profile) owns PS1; the old
-# parse_git_branch/PS1 pair was overridden on every prompt and forked git twice.
 
 # ---- history ----
 HISTSIZE=100000
@@ -131,63 +102,16 @@ function unsetdebug() {
 }
 
 function killshellcheck() {
-    ps -ef | grep -i shellcheck | awk -F ' ' '{print $2}' | xargs kill -9
+    pkill -9 -i shellcheck
 }
 
-filepathsquick() {
-    mapfile files < <(EXTERNAL_PATHS_GLOBAL)
-    file_select=$(printf "%s\n" "${files[@]}" | fzf --reverse --header "Select a file alias or action")
-    [ -z "$file_select" ] && return 0
-    if [[ -f "$file_select" ]]; then
-        tmux new-window -n "${file_select##*/}" "${file_select%/*}; nvim $file_select"
-    fi
-}
+oil() { nvim -c ":Oil"; }
 
-function show_file_lines {
-    true >$FILE_LINES
-    while read -r data; do
-        printf "%s\n" "$data" >>$FILE_LINES
-    done
-    mapfile lines < <(cat $FILE_LINES)
-    i=1
-    for line in "${lines[@]}"; do
-        printf "%s" "$((i)): $line"
-        ((i += 1))
-    done
-}
+# worktree NAME [REPO...]: Twigly worktree + zoxide from the current space's repo (loads sesh/worktree.sh on call)
+#   worktree PAY-1234
+worktree() { source "$HOME/.dotfiles/sesh/worktree.sh" && worktree_create "$@"; }
 
-function of() {
-    [[ -z "$1" ]] && echo "Must provide a number" && return
-    mapfile lines < <(cat $FILE_LINES)
-    vim "$(printf %s "${lines[(($1 - 1))]}")"
-}
-
-function cf() {
-    [[ -z "$1" ]] && echo "Must provide a number" && return
-    mapfile lines < <(cat $FILE_LINES)
-    printf %s "${lines[(($1 - 1))]}" | tr -d '\n' | pbcopy && echo "Line copied" || echo "Did not copy"
-}
-
-function e() {
-    ret=$*
-    ret=${ret^^}
-    ret=${ret// OR /|}
-    ret=${ret// /.*}
-    find "$PWD" -type f \
-        ! -name '*.idx' \
-        ! -name '*.o' \
-        ! -name '*.s' \
-        -print |
-        grep -Ei "$ret" | show_file_lines
-}
-
-function Oil() {
-    nvim -c ":Oil"
-}
-function oil() { Oil; }
-
-# Fuzzy-search and focus any AeroSpace window (id | app | title).
-# Enter focuses, ESC cancels. Works from any terminal.
+# fzf any AeroSpace window and focus it
 win() {
     aerospace list-windows --all |
         fzf --prompt='window> ' \
@@ -196,8 +120,7 @@ win() {
             --bind='esc:abort'
 }
 
-# External commands & config consumed by nvim (EXTERNAL_BUILD_AND_OPEN_PDF,
-# EXTERNAL_PATHS_GLOBAL, NVIM_CD_TARGETS, JIRA_URL). Kept together in one file.
+# commands/config nvim calls (EXTERNAL_*, NVIM_CD_TARGETS, JIRA_URL)
 if [ -f ~/.dotfiles/bash/external.sh ]; then
     source "$HOME/.dotfiles/bash/external.sh"
 fi
@@ -207,15 +130,9 @@ if [ -f "$HOME/.dotfiles/bash/apps.sh" ]; then
     source "$HOME/.dotfiles/bash/apps.sh"
 fi
 
-. "$HOME/.cargo/env"
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
-# source_init NAME ARGS...: source the output of `NAME ARGS...`, cached in
-# ~/.cache/bash-init/NAME.bash. Init scripts only change when the tool is
-# upgraded, and starting the tool on every shell was the slowest part of
-# startup on the work Mac (shellprof). Builtins only on a cache hit: the cache
-# is rebuilt when it is missing, or older than the binary or the directory
-# holding it (`brew upgrade` relinks into a new Cellar version, which touches
-# that directory). Force a rebuild: rm -r ~/.cache/bash-init
+# source_init NAME ARGS...: source `NAME ARGS...` output, cached until the tool is upgraded (rebuild: rm -r ~/.cache/bash-init)
 source_init() {
     local name="$1" bin cache="$HOME/.cache/bash-init/$1.bash"
     hash "$name" 2>/dev/null || return 0
@@ -230,11 +147,9 @@ source_init() {
     source "$cache"
 }
 
-# Skip these for non-interactive shells such as nvim's `bash -lc` prefetches
-# (see nvim/lua/bash_external/init.lua).
+# interactive only (skips nvim's `bash -lc` prefetches)
 if [[ $- == *i* ]]; then
     source_init zoxide init bash
-    # fzf keybindings for bash: Ctrl-R (history search), Ctrl-T (files), Alt-C (cd)
     source_init fzf --bash
 fi
 
@@ -246,9 +161,7 @@ if [ -f "$HOME/.config/bansho/bin/utils.sh" ]; then
     source "$HOME/.config/bansho/bin/utils.sh"
 fi
 
-# Self-heal the aerospace config link on every interactive shell (macOS), so a
-# machine never falls back to AeroSpace's default config. Cheap: only runs
-# symlinks.sh when the link is wrong or ~/.aerospace.toml shadows it.
+# re-link the aerospace config if the symlink is wrong or ~/.aerospace.toml shadows it
 if [[ $- == *i* && "$(uname)" == Darwin && -f "$HOME/.dotfiles/symlinks.sh" ]]; then
     if [ "$(readlink "$HOME/.config/aerospace/aerospace.toml" 2>/dev/null)" != "$HOME/.dotfiles/aerospace/aerospace.toml" ] ||
         [ -e "$HOME/.aerospace.toml" ]; then
