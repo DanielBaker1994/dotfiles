@@ -34,8 +34,8 @@ repos=("${@:2}")
 [[ -n $name ]] || exit 1
 if ((${#repos[@]} == 0)); then
     mapfile -t repos < <(sed -n 's/^path = "\(.*\)"/\1/p' ~/external/twigly.toml |
-        fzf --multi --no-height --marker='✓ ' --bind 'space:toggle+down,tab:toggle+down,ctrl-a:select-all' \
-            --prompt="repos for $name > " --header='space/tab: select more   ctrl-a: all   enter: create')
+        fzf --multi --no-height --marker='✓ ' --bind 'load:select-all,space:toggle+down,tab:toggle+down,ctrl-a:toggle-all' \
+            --prompt="repos for $name > " --header='all selected   space/tab: untick   ctrl-a: none/all   enter: create')
 fi
 say "repos: ${repos[*]:-<none picked>}"
 ((${#repos[@]})) || { [[ ${hook:-0} == 1 ]] && exit 3; exit 1; }  # esc in prefix+n = plain folder
