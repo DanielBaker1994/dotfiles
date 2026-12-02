@@ -5,8 +5,9 @@ and `prefix+n` (new space).
 
 ## Worktrees
 
-prefix+t (herdr) or `worktree` (shell): asks the ticket name, pick repos, makes
-`~/jira/NAME/<repo>` worktrees. Script: `bash/worktree.sh`. Not part of this binary.
+`worktree` (shell) or prefix+n with a new name (when `WORKTREE_ON_CREATE=true` in
+`~/external/.bashrc`): pick repos, makes `~/jira/NAME/<repo>`. Script: `bash/worktree.sh`.
+Check it all: `~/.dotfiles/doctor.sh`.
 
 - **Binary:** `sesh/bin/herdr-pick` (build: `sesh/build-herdr-pick.sh`, run
   automatically by `workspace_setup.sh`)

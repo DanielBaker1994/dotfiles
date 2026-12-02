@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# worktree.sh: Twigly worktrees in ~/jira/NAME/<repo>, asks for anything missing; prints the folder.
-#   worktree.sh                                       (asks name, pick repos with fzf, tab = several)
+# worktree.sh: Twigly worktrees in $WORKTREE_BASE/NAME/<repo> (default ~/jira); prints the folder.
+#   worktree.sh                                  (asks name, pick repos with fzf, tab = several)
 #   worktree.sh PAY-1234 ~/twigly ~/.config/bansho
-#   worktree.sh --space                               (herdr prefix+t: same, then opens a space there)
-# Override: WORKTREE_BASE (default ~/jira), TWIGLY_SCRIPT (default inside /Applications/Twigly.app)
+#   worktree.sh --hook PAY-1234                  (herdr prefix+n new space; exit 3 = WORKTREE_ON_CREATE off)
+# Settings in ~/external/.bashrc: WORKTREE_ON_CREATE=true, WORKTREE_BASE, TWIGLY_SCRIPT. Check: ~/.dotfiles/doctor.sh
 set -euo pipefail
+if [[ ${1:-} == --hook ]]; then
+    shift
+    [ -f "$HOME/external/.bashrc" ] && source "$HOME/external/.bashrc" >/dev/null 2>&1
+    [[ ${WORKTREE_ON_CREATE:-false} == true ]] || exit 3
+fi
 base="${WORKTREE_BASE:-$HOME/jira}"
 twigly="${TWIGLY_SCRIPT:-/Applications/Twigly.app/Contents/Resources/twigly-wt.sh}"
 
-space=0
-[[ ${1:-} == --space ]] && space=1 && shift
 name=${1:-}
 repos=("${@:2}")
 [[ -n $name ]] || read -rp "ticket name: " name
@@ -23,8 +26,4 @@ fi
 args=()
 for r in "${repos[@]}"; do args+=(--root="${r/#\~/$HOME}"); done
 "$twigly" create --name="$name" --dest="$base/$name" "${args[@]}" >&2
-if ((space)); then
-    herdr workspace create --cwd "$base/$name" --label "$name" --focus >/dev/null
-else
-    echo "$base/$name"
-fi
+echo "$base/$name"

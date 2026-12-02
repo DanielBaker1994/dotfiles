@@ -3,12 +3,13 @@
 ## Worktrees
 
 ```bash
-prefix+t                          # herdr: same as worktree, then opens a space there
 worktree                          # asks ticket name, pick repos (tab = several) -> ~/jira/NAME/<repo>, cd there
 worktree PAY-1234 ~/twigly        # no questions
 ```
 
 Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).
+herdr prefix+n makes worktrees too when `export WORKTREE_ON_CREATE=true` is in `~/external/.bashrc`.
+Check setup and see the prefix+n flow: `~/.dotfiles/doctor.sh`
 
 ## Neovim
 

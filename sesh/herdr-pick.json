@@ -44,6 +44,7 @@
   "paths": {
     "sesh_toml": "$HOME/.dotfiles/sesh/sesh.toml",
     "sesh_created": "$HOME/external/sesh-created.toml",
+    "new_space_worktree": "$HOME/.dotfiles/bash/worktree.sh",
     "dir_roots": "~:~/jira:/tmp",
     "mru_file": "$HOME/.local/state/herdr/plugins/local.last/mru",
     "agent_file": "$HOME/.local/state/herdr/plugins/local.last/agent",

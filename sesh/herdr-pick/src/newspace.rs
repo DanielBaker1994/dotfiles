@@ -239,7 +239,28 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
     }
     drop(_g);
     let Some(path) = chosen else { return 0 };
-    let path = path.trim_end_matches('/').to_string();
+    let mut path = path.trim_end_matches('/').to_string();
+    // new name: bash/worktree.sh --hook NAME makes worktrees and prints the folder (exit 3 = turned off)
+    if !Path::new(&path).exists() {
+        let name = crate::model::base_name(&path);
+        let out = std::process::Command::new(cfg.path("new_space_worktree"))
+            .args(["--hook", &name])
+            .stdin(std::process::Stdio::inherit())
+            .stderr(std::process::Stdio::inherit())
+            .output();
+        if let Ok(o) = out {
+            let dest = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            match o.status.code() {
+                Some(0) if Path::new(&dest).is_dir() => path = dest,
+                Some(3) => {}
+                _ => {
+                    eprintln!("\n(enter to close)");
+                    let _ = std::io::stdin().read_line(&mut String::new());
+                    return 1;
+                }
+            }
+        }
+    }
     if std::fs::create_dir_all(&path).is_err() {
         eprintln!("herdr-pick: can't create {path}");
         return 1;
