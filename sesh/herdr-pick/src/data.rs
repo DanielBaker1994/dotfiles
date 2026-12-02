@@ -601,7 +601,7 @@ fn score_tag(score: f64) -> String {
     }
 }
 
-fn list_dir(cfg: &Config, st: &Style, _model: &Model, full: bool) -> Vec<Item> {
+fn list_dir(cfg: &Config, st: &Style, model: &Model, full: bool) -> Vec<Item> {
     let args = cfg.cmd("zoxide_query");
     let out = match proc::run(&cfg.bins.zoxide, &args, timeout_ms(cfg, "list_timeout_ms", 15000)) {
         Ok(o) if o.status == 0 => o,
@@ -638,24 +638,39 @@ fn list_dir(cfg: &Config, st: &Style, _model: &Model, full: bool) -> Vec<Item> {
     } else {
         let min = cfg.num("min_score", 1) as f64;
         let max = cfg.num("max_dirs", 400).max(0) as usize;
+        // all view: only paths.dir_roots and their direct subfolders, minus folders already open
+        // in a pane (^x still lists every zoxide folder)
+        let roots: Vec<String> = cfg
+            .paths
+            .get("dir_roots")
+            .map(|r| r.split(':').filter(|x| !x.is_empty()).map(|x| cfg.expand_path(x)).collect())
+            .unwrap_or_default();
+        let open: Vec<&str> = model.panes.iter().map(|p| p.cwd.as_str()).collect();
+        let in_roots = |p: &str| {
+            let p = p.strip_prefix("/private").filter(|r| r.starts_with("/tmp")).unwrap_or(p);
+            let parent = Path::new(p).parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            roots.is_empty() || roots.iter().any(|r| r == p || *r == parent)
+        };
         let mut top: Vec<(f64, String, String)> = rows
-            .iter()
-            .filter(|(score, _, real)| *score >= min || Path::new(real).join(".git").exists())
-            .cloned()
+            .into_iter()
+            .filter(|(score, path, real)| {
+                (*score >= min || Path::new(real).join(".git").exists()) && in_roots(path) && !open.contains(&path.as_str())
+            })
             .collect();
         top.truncate(max);
-        let rest: Vec<(f64, String, String)> = rows
-            .into_iter()
-            .filter(|r| !top.contains(r))
-            .collect();
-        top.into_iter().chain(rest).collect()
+        top
     };
 
     let mut items = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for (score, path, _real) in ordered {
         let mut shown = home_rel(&path);
         if let Some(rest) = shown.strip_prefix("/private/") {
             shown = format!("/{rest}");
+        }
+        // /tmp and /private/tmp are one folder: list it once (^x keeps both, with scores)
+        if !full && !seen.insert(shown.clone()) {
+            continue;
         }
         let tag = if full {
             score_tag(score)
