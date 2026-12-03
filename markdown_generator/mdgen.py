@@ -6,6 +6,7 @@
   mdgen.py confluence NOTE.md [OUT]                                     → OUT.confluence.html (storage format)
                                                                           + OUT.confluence/ attachments + .json
   mdgen.py test [--update]                                              regression check (./setup.sh test)
+  mdgen.py node | node-check                                            npm install the node helpers / is it done
 
 OUT is a path without extension (default: next to NOTE.md). Exit 0 = done, and anything
 on stderr is a warning worth showing; 1 = setup problem; 3 = a tool failed.
@@ -66,12 +67,18 @@ def with_ext(out, ext):
 
 
 # ── node helpers (render.mjs: mermaid + math; email.mjs) ────────────────────
-def node_setup():
+def node_ok():
+    dst = NODE_DIR / 'package.json'
+    return dst.exists() and dst.read_bytes() == (GEN / 'package.json').read_bytes() and \
+        (NODE_DIR / 'node_modules/@mermaid-js/mermaid-cli').is_dir()
+
+
+def node_setup(show=False):
     """One-time npm install of package.json into NODE_DIR (~500MB, outside the dotfiles so
-    git/rg/lazygit never see it). Reinstalls when package.json changes; uses Chrome.app."""
+    git/rg/lazygit never see it). Reinstalls when package.json changes; uses Chrome.app.
+    show=True (./setup.sh): stream npm's output to the terminal as well as the log."""
     src, dst = GEN / 'package.json', NODE_DIR / 'package.json'
-    if dst.exists() and dst.read_bytes() == src.read_bytes() and \
-            (NODE_DIR / 'node_modules/@mermaid-js/mermaid-cli').is_dir():
+    if node_ok():
         return True
     if not shutil.which('npm'):
         warn('markdown: npm not found (brew install node): mermaid, math and email disabled')
@@ -81,9 +88,15 @@ def node_setup():
     shutil.copy(src, dst)
     env = dict(os.environ, **({'PUPPETEER_SKIP_DOWNLOAD': '1'} if CHROME.exists() else {}))
     log = NODE_DIR / 'npm-install.log'   # full npm output; the nvim popup only shows the summary
-    with open(log, 'w') as f:
-        r = subprocess.run(['npm', 'install', '--no-audit', '--no-fund', '--no-package-lock'],
-                           cwd=NODE_DIR, env=env, stdout=f, stderr=subprocess.STDOUT)
+    cmd = ['npm', 'install', '--no-audit', '--no-fund', '--no-package-lock']
+    if show:
+        print(f'$ cd {NODE_DIR} && {" ".join(cmd)}', file=sys.stderr)
+    with open(log, 'w') as f, subprocess.Popen(cmd, cwd=NODE_DIR, env=env, text=True,
+                                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as r:
+        for line in r.stdout:
+            f.write(line)
+            if show:
+                sys.stderr.write(line)
     if r.returncode:
         dst.unlink(missing_ok=True)   # so the next build retries
         tail = log.read_text(errors='replace').strip().splitlines()[-15:]
@@ -491,6 +504,8 @@ def main(argv=None):
         if name == 'email':
             p.add_argument('--no-clipboard', action='store_true')
     sub.add_parser('test').add_argument('--update', action='store_true', help='record the current output as the baseline')
+    sub.add_parser('node', help='install the node helpers now, npm output on screen (./setup.sh)')
+    sub.add_parser('node-check', help='exit 0 if the node helpers are installed')
     p = sub.add_parser('_png')
     p.add_argument('pdf')
     p.add_argument('png')
@@ -498,6 +513,10 @@ def main(argv=None):
     try:
         if a.cmd == 'test':
             return test(a.update)
+        if a.cmd == 'node':
+            return 0 if node_setup(show=True) else 3
+        if a.cmd == 'node-check':
+            return 0 if node_ok() else 1
         if a.cmd == '_png':
             png(a.pdf, a.png)
             return 0

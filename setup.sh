@@ -5,6 +5,7 @@
 #   ./setup.sh check    read-only: tools, build, symlinks, ~/external files, worktree setting, prefix+n flow
 #   ./setup.sh fix      repair symlinks and create missing ~/external toml placeholders
 #   ./setup.sh build    build herdr-pick (sesh/bin/herdr-pick; prefix+w also rebuilds it when stale)
+#   ./setup.sh node     npm install the markdown node helpers (output on screen, also ~/.local/share/markdown_generator/npm-install.log)
 #   ./setup.sh test     markdown regression check: mdgen.py test (--update records a new baseline)
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,6 +15,7 @@ TOOLS=(herdr sesh zoxide fzf jq git cargo)
 # markdown <leader>mdo/mdp/mde/mdc: command|brew formula (node deps + Chrome: mermaid, math, email)
 MD_TOOLS=("python3|python" "pandoc|pandoc" "weasyprint|weasyprint" "pdftoppm|poppler" "magick|imagemagick" "node|node")
 CHROME="/Applications/Google Chrome.app"
+MDGEN="$DOT/markdown_generator/mdgen.py"
 # ~/TARGET|REPO_SOURCE
 LINKS=(
     ".bash_profile|bash/.bash_profile"
@@ -184,6 +186,7 @@ check() {
         command -v "${t%%|*}" >/dev/null && ok "${t%%|*}" || bad "${t%%|*} missing" "brew install ${t#*|}"
     done
     [ -d "$CHROME" ] && ok "Google Chrome (mermaid, email)" || bad "Google Chrome missing" "brew install --cask google-chrome"
+    python3 "$MDGEN" node-check && ok "node helpers (npm install)" || bad "node helpers not installed (mermaid, math, email)" "$DOT/setup.sh node"
 
     hd "Build"
     if [ ! -x "$BIN" ]; then
@@ -243,6 +246,7 @@ install() {
     echo "==> Ensuring homebrew packages are installed..."
     brew install --cask font-hack-nerd-font
     brew list poppler &>/dev/null || brew install poppler # pdftoppm for the markdown PDF preview
+    python3 "$MDGEN" node   # markdown node helpers (mermaid, math, email)
     # Rosetta 2 for Intel-only apps on Apple silicon (oahd is its daemon)
     if [[ "$(uname -m)" == "arm64" ]] && ! pgrep -q oahd; then
         sudo softwareupdate --install-rosetta --agree-to-license
@@ -300,6 +304,7 @@ interactive() {
     for t in "${MD_TOOLS[@]}"; do command -v "${t%%|*}" >/dev/null || missing+=("${t#*|}"); done
     ((${#missing[@]})) && ask "brew install ${missing[*]}?" && brew install "${missing[@]}"
     [ -d "$CHROME" ] || { ask "Install Google Chrome (markdown mermaid + email)?" && brew install --cask google-chrome; }
+    python3 "$MDGEN" node-check || { ask "npm install the markdown node helpers (mermaid, math, email; ~1 min)?" && python3 "$MDGEN" node; }
     links_check >/dev/null || { ask "Fix symlinks and ~/external toml files?" && links_fix; }
     { [ ! -x "$BIN" ] || stale; } && ask "Build herdr-pick?" && build
     if [[ $(wt_settings | head -1) == true ]]; then
@@ -319,6 +324,7 @@ case "${1:-}" in
     check) check ;;
     fix) links_fix ;;
     build) build ;;
-    test) shift; python3 "$DOT/markdown_generator/mdgen.py" test "$@" ;;
+    test) shift; python3 "$MDGEN" test "$@" ;;
+    node) python3 "$MDGEN" node ;;
     *) sed -n '2,8p' "$0" >&2; exit 2 ;;
 esac
