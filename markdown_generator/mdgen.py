@@ -430,6 +430,7 @@ def test(update=False):
                      all(re.search(r'\swidth="\d+"', t) for t in re.findall(r'<img\b[^>]*>', page))),
                     ('metric tiles are table cells (Outlook drops <li> borders)',
                      '>38%<' in page and not re.search(r'<li[^>]*border-top', page)),
+                    ('tile gap is a % cell (50%+50% squeezed a px gap to 1px)', '<td width="2.0%"' in page),
                     ('720px column is a table (Outlook web drops max-width on a div)',
                      bool(re.search(r'<table[^>]*max-width:720px', page)))]:
                     check(f'email_theme: {what}', ok)

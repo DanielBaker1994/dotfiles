@@ -9,3 +9,5 @@ div.warning > div.title::before, div.caution > div.title::before { content: none
 #TOC, .pagebreak { display: none !important; }
 /* task lists are plain lines in email (email.mjs): Outlook can't hide <ul> bullets */
 .task-item { margin: .25em 0 .25em .2em; }
+/* badges: Outlook drops border/padding on inline spans, so email.mjs pads with &nbsp; on a stronger tint */
+.badge { border: 0 !important; padding: 0 !important; font-size: 11px !important; }

@@ -80,6 +80,12 @@ const html = await page.evaluate((shots) => {
     const w = Math.round(img.getBoundingClientRect().width), h = Math.round(img.getBoundingClientRect().height);
     if (w) { img.width = w; img.height = h; }
   });
+  // badges: &nbsp; inside the tint stands in for padding (Outlook drops it), tint = 16% of the text colour
+  root.querySelectorAll('.badge').forEach((el) => {
+    const [r, g, b] = getComputedStyle(el).color.match(/[\d.]+/g).map(Number);
+    el.style.backgroundColor = `rgb(${[r, g, b].map((v) => Math.round(v * 0.16 + 255 * 0.84)).join(',')})`;
+    el.prepend('\u00a0'); el.append('\u00a0');
+  });
   root.querySelectorAll('.task-box').forEach((b) => b.replaceWith(b.classList.contains('done') ? '☑ ' : '☐ '));
   // task lists → plain lines: Outlook ignores list-style:none and would add bullets
   root.querySelectorAll('.task-list > ul').forEach((ul) => {
@@ -175,10 +181,13 @@ const html = await page.evaluate((shots) => {
     t.setAttribute('width', '100%'); t.setAttribute('cellpadding', '0'); t.setAttribute('cellspacing', '0');
     t.style.cssText = 'border-collapse:collapse;margin:0';
     const tr = t.insertRow(), lis = [...ul.children];
+    // widths in % that leave room for the gaps (tiles at 50%+50% squeezed an 8px gap cell to 1px)
+    const tile = Math.floor((100 - 2 * (lis.length - 1)) / lis.length);
+    const gapW = lis.length > 1 ? `${((100 - tile * lis.length) / (lis.length - 1)).toFixed(1)}%` : '0';
     lis.forEach((li, i) => {
-      if (i) { const gap = tr.insertCell(); gap.setAttribute('width', '8'); gap.style.cssText = 'width:8px;font-size:1px'; gap.innerHTML = '&nbsp;'; }
+      if (i) { const gap = tr.insertCell(); gap.setAttribute('width', gapW); gap.style.cssText = `width:${gapW};font-size:1px`; gap.innerHTML = '&nbsp;'; }
       const td = tr.insertCell();
-      td.setAttribute('width', `${Math.floor(100 / lis.length)}%`); td.setAttribute('valign', 'top');
+      td.setAttribute('width', `${tile}%`); td.setAttribute('valign', 'top');
       td.setAttribute('style', (li.getAttribute('style') || '').replace(/margin-(top|bottom):[^;]*;?/g, ''));
       li.querySelector('strong')?.after(document.createElement('br'));   // number above its label
       td.append(...li.childNodes);
