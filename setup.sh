@@ -1,20 +1,49 @@
 #!/usr/bin/env bash
-# setup.sh: the one setup script for this repo.
-#   ./setup.sh          interactive: runs check, then asks before fixing each thing that's wrong
-#   ./setup.sh install  everything, no questions: symlinks, brew deps, herdr plugins, build, apps, macOS tweaks
-#   ./setup.sh check    read-only: tools, build, symlinks, ~/external files, worktree setting, prefix+n flow
-#   ./setup.sh fix      repair symlinks and create missing ~/external toml placeholders
-#   ./setup.sh build    build herdr-pick (sesh/bin/herdr-pick; prefix+w also rebuilds it when stale)
-#   ./setup.sh node     npm install the markdown node helpers (output on screen, also ~/.local/share/markdown_generator/npm-install.log)
-#   ./setup.sh test     markdown regression check: mdgen.py test (--update records a new baseline)
+# setup.sh: the ONLY setup/install/check script for this repo. Never add another; add a subcommand here.
+#   ./setup.sh               interactive: checks everything, asks before each fix
+#   ./setup.sh check         read-only: dependencies first, then build, symlinks, ~/external, worktrees
+#   ./setup.sh install       everything, no questions: dependencies, symlinks, herdr plugins, build, apps, macOS tweaks
+#   ./setup.sh deps          brew install every missing dependency (the DEPS table below)
+#   ./setup.sh fix           repair symlinks and create missing ~/external toml placeholders
+#   ./setup.sh build         build herdr-pick (sesh/bin/herdr-pick; prefix+w also rebuilds it when stale)
+#   ./setup.sh node          npm install the markdown node helpers (log: ~/.local/share/markdown_generator/npm-install.log)
+#   ./setup.sh apps [NAME|ZIP]  install/update bansho, twigly, murmur from their GitHub release (or a downloaded zip)
+#   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
+#   ./setup.sh test          markdown regression check: mdgen.py test (--update records a new baseline)
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_PREFIX="${BACKUP_PREFIX:-/tmp/backup_configs}"
 BIN="$DOT/sesh/bin/herdr-pick"
-TOOLS=(herdr sesh zoxide fzf jq git cargo)
-# markdown <leader>mdo/mdp/mde/mdc: command|brew formula (node deps + Chrome: mermaid, math, email)
-MD_TOOLS=("python3|python" "pandoc|pandoc" "weasyprint|weasyprint" "pdftoppm|poppler" "magick|imagemagick" "node|node")
-CHROME="/Applications/Google Chrome.app"
+# Every dependency, in one place. A new tool a config/script needs = one line here; nothing else.
+#   WHAT (command, or a path for apps/fonts) | brew formula, "cask:NAME", or "-" (manual) | what needs it
+DEPS=(
+    "git|git|everything"
+    "herdr|-|terminal multiplexer, prefix keys + plugins (https://herdr.dev)"
+    "/Applications/Herdr.app|cask:herdr-app|herdr desktop app"
+    "/Applications/Ghostty.app|cask:ghostty|terminal"
+    "/Applications/AeroSpace.app|cask:nikitabobko/tap/aerospace|window tiling"
+    "borders|felixkratz/formulae/borders|window borders (aerospace)"
+    "$HOME/Library/Fonts/HackNerdFont-Regular.ttf|cask:font-hack-nerd-font|terminal + markdown font"
+    "sesh|sesh|prefix+w session list"
+    "zoxide|zoxide|cd, prefix+w folders"
+    "fzf|fzf|worktree, ff, pickers"
+    "fd|fd|prefix+w folders"
+    "jq|jq|herdr plugins"
+    "bat|bat|ff preview"
+    "rg|ripgrep|nvim search"
+    "nvim|neovim|editor"
+    "lazygit|lazygit|git UI"
+    "starship|starship|prompt"
+    "tmux|tmux|~/.tmux.conf"
+    "cargo|rust|builds herdr-pick"
+    "python3|python|mdgen (markdown)"
+    "pandoc|pandoc|mdgen"
+    "weasyprint|weasyprint|mdgen PDF"
+    "pdftoppm|poppler|mdgen PNG preview"
+    "magick|imagemagick|mdgen PNG preview"
+    "node|node|mdgen mermaid, math, email"
+    "/Applications/Google Chrome.app|cask:google-chrome|mdgen mermaid, email"
+)
 MDGEN="$DOT/markdown_generator/mdgen.py"
 # ~/TARGET|REPO_SOURCE
 LINKS=(
@@ -32,9 +61,8 @@ LINKS=(
     ".config/aerospace/aerospace.toml|aerospace/aerospace.toml"
     ".config/borders/bordersrc|borders/bordersrc"
     "Library/Application Support/com.mitchellh.ghostty/config.ghostty|ghostty/config.ghostty"
-    ".local/bin/apps-update|apps/apps-update.sh"
 )
-STALE_LINKS=(.kitty .config/kitty tmux_connect.sh)
+STALE_LINKS=(.kitty .config/kitty tmux_connect.sh .local/bin/apps-update)
 # sesh/sesh.toml imports these; sesh panics (breaking prefix+w) when one is missing
 SESH_TOMLS=("$HOME/external/sesh.toml" "$HOME/external/sesh-created.toml")
 
@@ -44,6 +72,58 @@ warn() { printf '\033[33m  ! %s\033[0m\n' "$1"; }
 hd() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 ask() { local a; read -rp "$1 [y/N] " a; [[ $a == [yY]* ]]; }
 tl() { printf '%s' "${1/#"$HOME"/\~}"; }
+
+# ---- dependencies (DEPS) ----
+
+have() { case $1 in /*) [ -e "$1" ] ;; *) command -v "$1" >/dev/null ;; esac; }
+how() { case $1 in -) echo "install by hand" ;; cask:*) echo "brew install --cask ${1#cask:}" ;; *) echo "brew install $1" ;; esac; }
+
+# prints a line per dependency; fails if any is missing
+deps_check() {
+    local d w i n=0
+    command -v brew >/dev/null || { bad "Homebrew missing" "https://brew.sh"; n=1; }
+    for d in "${DEPS[@]}"; do
+        IFS='|' read -r w i _ <<<"$d"
+        have "$w" && ok "$(tl "$w")" || { bad "$(tl "$w") missing (${d##*|})" "$(how "$i")"; n=$((n + 1)); }
+    done
+    ((n == 0))
+}
+
+# brew-installs every missing dependency (asks first when ASK=1)
+deps_fix() {
+    local d w i fs=() cs=() ms=()
+    for d in "${DEPS[@]}"; do
+        IFS='|' read -r w i _ <<<"$d"
+        have "$w" && continue
+        case $i in -) ms+=("$(tl "$w"): ${d##*|}") ;; cask:*) cs+=("${i#cask:}") ;; *) fs+=("$i") ;; esac
+    done
+    if ((${#fs[@]} + ${#cs[@]})); then
+        if [ "${ASK:-0}" = 1 ] && ! ask "brew install ${fs[*]} ${cs[*]/#/--cask }?"; then return 0; fi
+        ((${#fs[@]})) && brew install "${fs[@]}"
+        ((${#cs[@]})) && brew install --cask "${cs[@]}"
+    fi
+    ((${#ms[@]})) && printf '  \033[33m! install by hand: %s\033[0m\n' "${ms[@]}"
+    return 0
+}
+
+# ---- rule: setup.sh is the only setup script ----
+
+# any other tracked setup/install/update/bootstrap script, Makefile or brew list breaks the rule
+rogue_scripts() {
+    git -C "$DOT" ls-files | grep -i -E '(^|/)([^/]*(setup|install|update|bootstrap|deps)[^/]*\.(sh|bash|py|txt)|Makefile|Brewfile)$' |
+        grep -v -x -E 'setup\.sh|herdr/plugins/.*'
+}
+
+# sudo once per run; a background loop keeps the timestamp fresh (no password stored)
+sudo_keepalive() {
+    sudo -v || return 1
+    [ -n "${SUDO_KEEPALIVE_PID:-}" ] && return 0
+    local owner=$$
+    ( while kill -0 "$owner" 2>/dev/null; do sudo -n -v 2>/dev/null || exit; sleep 30; done ) &
+    SUDO_KEEPALIVE_PID=$!
+    export SUDO_KEEPALIVE_PID
+    trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null' EXIT
+}
 
 # ---- symlinks + ~/external placeholders ----
 
@@ -175,18 +255,14 @@ wt_settings() { env -u WORKTREE_ON_CREATE -u WORKTREE_BASE -u TWIGLY_SCRIPT "$DO
 check() {
     local t on base twigly n tt="$HOME/external/twigly.toml" log="$HOME/.cache/herdr-pick/worktree.log"
     { read -r on; read -r base; read -r twigly; } < <(wt_settings)
-    hd "Tools"
-    for t in "${TOOLS[@]}"; do
-        command -v "$t" >/dev/null && ok "$t" || bad "$t missing" "brew install $t"
-    done
-    [ -x "$twigly" ] && ok "Twigly script  $(tl "$twigly")" || bad "Twigly script missing: $twigly" "install Twigly.app or set TWIGLY_SCRIPT in ~/external/.bashrc"
+    hd "Dependencies (DEPS in setup.sh)"
+    deps_check || bad "missing dependencies" "$DOT/setup.sh deps"
+    python3 "$MDGEN" node-check 2>/dev/null && ok "mdgen node helpers (npm install)" || bad "mdgen node helpers not installed (mermaid, math, email)" "$DOT/setup.sh node"
+    [ -x "$twigly" ] && ok "Twigly script  $(tl "$twigly")" || bad "Twigly script missing: $twigly" "$DOT/setup.sh apps twigly"
 
-    hd "Markdown (<leader>mdo / mdp / mde / mdc)"
-    for t in "${MD_TOOLS[@]}"; do
-        command -v "${t%%|*}" >/dev/null && ok "${t%%|*}" || bad "${t%%|*} missing" "brew install ${t#*|}"
-    done
-    [ -d "$CHROME" ] && ok "Google Chrome (mermaid, email)" || bad "Google Chrome missing" "brew install --cask google-chrome"
-    python3 "$MDGEN" node-check && ok "node helpers (npm install)" || bad "node helpers not installed (mermaid, math, email)" "$DOT/setup.sh node"
+    hd "One setup script"
+    local rogue; rogue=$(rogue_scripts)
+    [ -z "$rogue" ] && ok "setup.sh is the only setup/install script" || bad "other setup scripts (fold into setup.sh): $(echo $rogue)"
 
     hd "Build"
     if [ ! -x "$BIN" ]; then
@@ -236,17 +312,12 @@ EOF
 
 install() {
     set -e
-    # one sudo password prompt for the whole run (apps-update reuses it)
-    . "$DOT/bash/sudo-keepalive.sh"
-    sudo_keepalive || exit 1
+    sudo_keepalive || exit 1   # one password prompt for the whole run
+    echo "==> Dependencies..."
+    deps_fix
+    python3 "$MDGEN" node-check || python3 "$MDGEN" node   # markdown node helpers (mermaid, math, email)
     sudo ln -sf /Applications/Ghostty.app/Contents/MacOS/ghostty /usr/local/bin/ghostty
     links_fix
-
-    echo
-    echo "==> Ensuring homebrew packages are installed..."
-    brew install --cask font-hack-nerd-font
-    brew list poppler &>/dev/null || brew install poppler # pdftoppm for the markdown PDF preview
-    python3 "$MDGEN" node   # markdown node helpers (mermaid, math, email)
     # Rosetta 2 for Intel-only apps on Apple silicon (oahd is its daemon)
     if [[ "$(uname -m)" == "arm64" ]] && ! pgrep -q oahd; then
         sudo softwareupdate --install-rosetta --agree-to-license
@@ -273,11 +344,11 @@ install() {
 
     # bansho, twigly, murmur: installed from their latest GitHub release, never built here
     if [ ! -t 0 ]; then
-        echo "Non-interactive: skipped the apps. Run: apps-update"
+        echo "Non-interactive: skipped the apps. Run: $DOT/setup.sh apps"
     elif ask "Install/update bansho, twigly and murmur from GitHub releases now?"; then
-        "$DOT/apps/apps-update.sh" || echo "WARNING: apps-update failed; re-run: apps-update" >&2
+        apps || echo "WARNING: apps failed; re-run: $DOT/setup.sh apps" >&2
     else
-        echo "Skipped. Later: apps-update"
+        echo "Skipped. Later: $DOT/setup.sh apps"
     fi
 
     echo
@@ -294,16 +365,146 @@ install() {
     echo "Done. Backups (if any) are under: $BACKUP_PREFIX-*"
 }
 
+# ---- apps: bansho, twigly, murmur from the one GitHub release each repo's `make release` publishes ----
+# Per app: unzip → xattr -cr → stop it → sudo swap /Applications/X.app → launch. All three are signed with
+# one stable cert, so privacy grants survive updates; only on a signature change (first install) are stale
+# grants reset and the System Settings panes opened. Each repo's `make install` calls `setup.sh apps ZIP`.
+
+# name | owner/repo | zip | app | bundle id | privacy panes
+APPS="
+bansho|DanielBaker1994/dotfileApp|bansho.zip|bansho|dev.danielbaker.bansho|AllFiles ScreenCapture Accessibility
+twigly|DanielBaker1994/twigly|Twigly.zip|Twigly|dev.twigly.app|
+murmur|DanielBaker1994/murmur-youtube|dbVoiceAnywhere.zip|dbVoiceAnywhere|ai.pivotstudio.dbvoiceanywhere|Accessibility Microphone
+"
+
+# apps [bansho|twigly|murmur|FILE.zip ...]: none = all three, latest release
+apps() (
+    set -euo pipefail
+    export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    local GUI AGENTS="$HOME/Library/LaunchAgents" PANES=() FAILED=() WANT=() a w e
+    GUI="gui/$(id -u)"
+    die() { printf '\033[31msetup.sh apps: %s\033[0m\n' "$*" >&2; exit 1; }
+    req() { codesign -d -r- "$1" 2>&1 | sed -n 's/^designated => //p' || true; }
+    stop_app() {   # bansho's login agent has KeepAlive: boot it out first or launchd respawns it
+        local pat="/$1.app/Contents/MacOS/" p
+        if [ "$1" = bansho ]; then
+            for p in "$AGENTS"/dev.danielbaker.{bansho,kitchen-sink,workspace-switcher}.*.plist; do
+                [ -f "$p" ] && launchctl bootout "$GUI" "$p" 2>/dev/null || true
+            done
+        fi
+        pkill -f "$pat" || true
+        for _ in $(seq 30); do pgrep -f "$pat" >/dev/null || return 0; sleep 0.1; done
+        pkill -9 -f "$pat" || true; sleep 0.3
+    }
+    install_one() {
+        local name=$1 repo=$2 asset=$3 app=$4 bid=$5 panes=$6 zip=$7
+        local dst="/Applications/$app.app" tmp old new p
+        printf '\n\033[1;36m== %s ==\033[0m\n' "$name"
+        tmp="$(mktemp -d)"
+        if [ -z "$zip" ]; then
+            zip="$tmp/$asset"
+            curl -fsSL --retry 3 --retry-all-errors -o "$zip" "https://github.com/$repo/releases/latest/download/$asset" || {
+                bad "could not download $asset"
+                FAILED+=("https://github.com/$repo/releases/latest/download/$asset"); rm -rf "$tmp"; return 0; }
+        fi
+        ditto -x -k "$zip" "$tmp"
+        [ -d "$tmp/$app.app" ] || die "$zip has no $app.app"
+        xattr -cr "$tmp/$app.app"   # quarantine: the builds are not notarized
+        new="$(req "$tmp/$app.app")"; old="$([ -e "$dst" ] && req "$dst" || true)"
+        stop_app "$app"
+        sudo rm -rf "$dst"
+        sudo mv "$tmp/$app.app" "$dst"
+        rm -rf "$tmp"
+        ok "installed $app $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$dst/Contents/Info.plist" 2>/dev/null)"
+        case "$name" in
+        bansho)
+            for p in kitchen-sink workspace-switcher; do   # the app's earlier names
+                rm -f "$AGENTS/dev.danielbaker.$p".*.plist; sudo rm -rf "/Applications/$p.app"
+            done
+            mkdir -p "$AGENTS"   # login item: the quick agent (Hyper+S / Hyper+X)
+            sed "s|__APP__|$dst|g" "$dst/Contents/Resources/config/launchd/$bid.quick.plist" >"$AGENTS/$bid.quick.plist"
+            launchctl bootstrap "$GUI" "$AGENTS/$bid.quick.plist" 2>/dev/null || launchctl load "$AGENTS/$bid.quick.plist"
+            open -n -g "$dst" ;;   # -n: else LaunchServices just re-activates the quick agent
+        twigly)
+            mkdir -p "$HOME/.local/bin"
+            ln -sfn "$dst/Contents/Resources/twigly-wt.sh" "$HOME/.local/bin/twigly"
+            open -g "$dst" ;;
+        *) open -g "$dst" ;;
+        esac
+        ok "running"
+        if [ "$new" != "$old" ]; then   # grants are keyed to the signature; stale ones fail silently
+            tccutil reset All "$bid" >/dev/null 2>&1 || true
+            for p in $panes; do PANES+=("$app|$p"); done
+        fi
+    }
+
+    for a in "$@"; do
+        case "$a" in
+        bansho|twigly|murmur) WANT+=("$a|") ;;
+        *.zip)
+            [ -f "$a" ] || die "no such file: $a"
+            case "$(basename "$a")" in   # browsers may add " (1)"
+                bansho*) WANT+=("bansho|$a") ;; Twigly*) WANT+=("twigly|$a") ;;
+                dbVoiceAnywhere*) WANT+=("murmur|$a") ;;
+                *) die "$a is not bansho.zip, Twigly.zip or dbVoiceAnywhere.zip" ;;
+            esac ;;
+        *) die "unknown argument: $a (bansho | twigly | murmur | FILE.zip)" ;;
+        esac
+    done
+    [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "murmur|")
+    [ "$(id -u)" != 0 ] || die "run as yourself — it asks for the password itself"
+    sudo_keepalive || die "sudo failed"
+
+    for w in "${WANT[@]}"; do
+        IFS='|' read -r name repo asset app bid panes <<<"$(grep "^${w%%|*}|" <<<"$APPS")"
+        install_one "$name" "$repo" "$asset" "$app" "$bid" "$panes" "${w#*|}"
+    done
+    if [ "${#PANES[@]}" -gt 0 ]; then
+        printf '\n\033[1;36m== permissions (once — they survive updates) ==\033[0m\n'
+        for e in "${PANES[@]}"; do
+            echo "  Turn ON ${e%%|*} in the Privacy & Security pane that just opened (${e#*|})."
+            echo "    Not listed? Drag it in from the Finder window."
+            open "x-apple.systempreferences:com.apple.preference.security?Privacy_${e#*|}"
+            open -R "/Applications/${e%%|*}.app"
+            if [ -t 0 ]; then read -r -p "    Enter when done… " _ || true; fi
+        done
+    fi
+    if [ "${#FAILED[@]}" -gt 0 ]; then
+        printf '\n\033[31mNot installed. Open each link in your browser, then: %s apps ~/Downloads/<file>.zip\033[0m\n' "$DOT/setup.sh"
+        printf '  %s\n' "${FAILED[@]}"
+        exit 1
+    fi
+)
+
+# ---- remote: OSC 52 clipboard for vim on a box you ssh into (vim-tiny is fine; whole lines only) ----
+# Test on the box: echo hello | ~/bin/clip, then Cmd-V on the Mac. Safe to run twice.
+remote_clip() {
+    ssh "$1" 'sh -s' <<'REMOTE'
+mkdir -p ~/bin
+cat > ~/bin/clip <<'CLIP'
+#!/bin/sh
+printf '\033]52;c;%s\a' "$(base64 | tr -d '\n')" > /dev/tty
+CLIP
+chmod +x ~/bin/clip
+grep -q '~/bin/clip' ~/.vimrc 2>/dev/null || cat >> ~/.vimrc <<'VIMRC'
+nnoremap yy  yy:silent '[,']w !~/bin/clip<CR>:redraw!<CR>
+nnoremap Y   yy:silent '[,']w !~/bin/clip<CR>:redraw!<CR>
+nnoremap yip yip:silent '[,']w !~/bin/clip<CR>:redraw!<CR>
+nnoremap yap yap:silent '[,']w !~/bin/clip<CR>:redraw!<CR>
+vnoremap y   y:silent '[,']w !~/bin/clip<CR>:redraw!<CR>
+nnoremap gy  :silent '[,']w !~/bin/clip<CR>:redraw!<CR>
+VIMRC
+echo "clipboard ready: ~/bin/clip + ~/.vimrc yank maps"
+REMOTE
+}
+
 # ---- interactive: check, then ask about each fix ----
 
 interactive() {
     check
     echo
-    local missing=() t ext="$HOME/external/.bashrc"
-    for t in "${TOOLS[@]}"; do command -v "$t" >/dev/null || missing+=("$t"); done
-    for t in "${MD_TOOLS[@]}"; do command -v "${t%%|*}" >/dev/null || missing+=("${t#*|}"); done
-    ((${#missing[@]})) && ask "brew install ${missing[*]}?" && brew install "${missing[@]}"
-    [ -d "$CHROME" ] || { ask "Install Google Chrome (markdown mermaid + email)?" && brew install --cask google-chrome; }
+    local t ext="$HOME/external/.bashrc"
+    deps_check >/dev/null || ASK=1 deps_fix
     python3 "$MDGEN" node-check || { ask "npm install the markdown node helpers (mermaid, math, email; ~1 min)?" && python3 "$MDGEN" node; }
     links_check >/dev/null || { ask "Fix symlinks and ~/external toml files?" && links_fix; }
     { [ ! -x "$BIN" ] || stale; } && ask "Build herdr-pick?" && build
@@ -324,7 +525,10 @@ case "${1:-}" in
     check) check ;;
     fix) links_fix ;;
     build) build ;;
+    deps) deps_fix ;;
+    apps) shift; apps "$@" ;;
+    remote) [ -n "${2:-}" ] || { echo "usage: ./setup.sh remote HOST" >&2; exit 2; }; remote_clip "$2" ;;
     test) shift; python3 "$MDGEN" test "$@" ;;
     node) python3 "$MDGEN" node ;;
-    *) sed -n '2,8p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,13p' "$0" >&2; exit 2 ;;
 esac

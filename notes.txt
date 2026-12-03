@@ -2,9 +2,13 @@
 
 ## Rules for Claude (this repo)
 
-- One setup script: `setup.sh`. Never add another setup/check/build/install script; add a subcommand or step to it.
-- Anything a machine needs (symlink, build, `~/external` file, setting) must be checked by `./setup.sh check`
+- One setup script: `setup.sh`. Never add another setup/check/build/install/update script, Makefile, Brewfile
+  or brew list; add a subcommand to `setup.sh`. `./setup.sh check` fails on one (`rogue_scripts`).
+- Every tool a config/script needs is one line in `DEPS` at the top of `setup.sh`; `check` lists it first,
+  `./setup.sh` offers to brew install it. Add the line in the same change that starts using the tool.
+- Anything else a machine needs (symlink, build, `~/external` file, setting) must be checked by `./setup.sh check`
   and offered as a question by `./setup.sh` (interactive), so the user never has to remember steps.
+- Human version of these rules: `README.md`.
 - When asked how to run something, answer with the command first. Comments: one line + usage.
 
 ## Setup

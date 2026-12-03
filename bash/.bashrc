@@ -64,7 +64,7 @@ alias cddot="cd ~/.dotfiles"
 # profiling: shellprof help / herdrprof help
 alias shellprof='bash ~/.dotfiles/bash/shellprof.sh'
 alias herdrprof='bash ~/.dotfiles/herdr/herdr-prof.sh'
-[ -f "$HOME/.dotfiles/bash/aliases-backup.sh" ] && source "$HOME/.dotfiles/bash/aliases-backup.sh"
+alias jira-doctor='$HOME/.config/bansho/jira/jira-doctor.sh'
 alias ..="cd .."
 
 if [ -f "$HOME/.dotfiles/bash/workflow.sh" ]; then
@@ -122,11 +122,6 @@ win() {
 # commands/config nvim calls (EXTERNAL_*, NVIM_CD_TARGETS, JIRA_URL)
 if [ -f ~/.dotfiles/bash/external.sh ]; then
     source "$HOME/.dotfiles/bash/external.sh"
-fi
-
-# install_apps / install_bansho / install_twigly / install_murmur wrappers
-if [ -f "$HOME/.dotfiles/bash/apps.sh" ]; then
-    source "$HOME/.dotfiles/bash/apps.sh"
 fi
 
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
