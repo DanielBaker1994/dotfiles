@@ -162,6 +162,32 @@ const html = await page.evaluate((shots) => {
     }
     flush();
   }
+  // a block's spacing as a fixed-height spacer: Outlook ignores margins on tables
+  const spacer = (h) => {
+    const d = document.createElement('div');
+    d.setAttribute('style', `height:${h};line-height:${h};font-size:1px;mso-line-height-rule:exactly;margin:0`);
+    d.innerHTML = '&nbsp;';
+    return d;
+  };
+  // metric tiles (::: stats): Outlook drops border/padding on <li> and border-spacing → one row of cells
+  root.querySelectorAll('.stats ul').forEach((ul) => {
+    const t = document.createElement('table');
+    t.setAttribute('width', '100%'); t.setAttribute('cellpadding', '0'); t.setAttribute('cellspacing', '0');
+    t.style.cssText = 'border-collapse:collapse;margin:0';
+    const tr = t.insertRow(), lis = [...ul.children];
+    lis.forEach((li, i) => {
+      if (i) { const gap = tr.insertCell(); gap.setAttribute('width', '8'); gap.style.cssText = 'width:8px;font-size:1px'; gap.innerHTML = '&nbsp;'; }
+      const td = tr.insertCell();
+      td.setAttribute('width', `${Math.floor(100 / lis.length)}%`); td.setAttribute('valign', 'top');
+      td.setAttribute('style', (li.getAttribute('style') || '').replace(/margin-(top|bottom):[^;]*;?/g, ''));
+      li.querySelector('strong')?.after(document.createElement('br'));   // number above its label
+      td.append(...li.childNodes);
+    });
+    const { marginTop: mt, marginBottom: mb } = ul.style;
+    ul.replaceWith(t);
+    if (parseFloat(mt) > 0) t.before(spacer(mt));
+    if (parseFloat(mb) > 0) t.after(spacer(mb));
+  });
   // Word engine ignores padding/background on div/pre: outermost colored block → 1-cell table
   for (const [el, { bg, block, margins }] of styles) {
     if (!el.isConnected || !block || el === root || el.parentElement.closest('[data-wrapped]')) continue;
@@ -177,14 +203,7 @@ const html = await page.evaluate((shots) => {
     el.style.cssText = el.tagName === 'PRE' ? `margin:0;font-family:${MONO};font-size:13px` : 'margin:0';
     el.replaceWith(t);
     td.append(el);
-    // the block's own spacing as fixed-height spacers: Outlook ignores margins on tables
     const [mt, , mb] = margins.split(' ');
-    const spacer = (h) => {
-      const d = document.createElement('div');
-      d.setAttribute('style', `height:${h};line-height:${h};font-size:1px;mso-line-height-rule:exactly;margin:0`);
-      d.innerHTML = '&nbsp;';
-      return d;
-    };
     if (parseFloat(mt) > 0) t.before(spacer(mt));
     if (parseFloat(mb) > 0) t.after(spacer(mb));
   }
@@ -202,7 +221,9 @@ const html = await page.evaluate((shots) => {
   }
   root.style.maxWidth = '720px';
   root.style.padding = '0';
-  return `<div style="${root.getAttribute('style').replace(/"/g, "'")}">${root.innerHTML}</div>`
+  // 720px column: Outlook web drops max-width on a div, keeps it on a table
+  return '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:720px;border-collapse:collapse">' +
+    `<tr><td><div style="${root.getAttribute('style').replace(/"/g, "'")}">${root.innerHTML}</div></td></tr></table>`
     .replace(/(\d+\.\d+)px/g, (_, n) => Math.round(+n) + 'px')
     .replace(/rgba?\([\d., ]+\)/g, hex);
 }, shots);

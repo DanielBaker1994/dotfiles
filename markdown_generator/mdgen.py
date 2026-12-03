@@ -427,7 +427,11 @@ def test(update=False):
                     # Outlook on the web paste (2026-12-03): strips colour/size/font unless the HTML is from Word
                     ('marked as Word HTML (Outlook web keeps pasted colours)', 'content="Word.Document"' in page),
                     ('every <img> has width= (Outlook drops max-width)',
-                     all(re.search(r'\swidth="\d+"', t) for t in re.findall(r'<img\b[^>]*>', page)))]:
+                     all(re.search(r'\swidth="\d+"', t) for t in re.findall(r'<img\b[^>]*>', page))),
+                    ('metric tiles are table cells (Outlook drops <li> borders)',
+                     '>38%<' in page and not re.search(r'<li[^>]*border-top', page)),
+                    ('720px column is a table (Outlook web drops max-width on a div)',
+                     bool(re.search(r'<table[^>]*max-width:720px', page)))]:
                     check(f'email_theme: {what}', ok)
             else:
                 check('email_dark: dark theme falls back to light (no #1a1b26)', '#1a1b26' not in page.lower())

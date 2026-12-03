@@ -27,6 +27,11 @@ ORDER BY o.total DESC;
 We go with the index rather than partitioning.
 :::
 
+::: stats
+- **38%** p95 latency
+- **12** services
+:::
+
 - [x] reproduce on staging
 - [ ] add index
 
