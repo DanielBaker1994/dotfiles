@@ -413,6 +413,17 @@ def test(update=False):
             page = with_ext(out, '.email.html').read_text()
             if name == 'email_theme':
                 check('email_theme: theme kept (executive accent #0b3d91)', '#0b3d91' in page)
+                # what real Outlook 2013 renders (unspam.email, 2026-12-03) taught us about Word
+                pre = re.search(r'<pre[^>]*>(.*?)</pre>', page, re.S)
+                for what, ok in [
+                    ('headings carry colour/size on a <span> (Word drops them on <h1-6>)',
+                     all(re.match(r'\s*<span style="color:', m) for m in re.findall(r'<h[1-6][^>]*>(.{0,40})', page, re.S))),
+                    ('table headers carry white text on a <span>', bool(re.search(r'<th[^>]*>\s*<span style="color:#ffffff', page))),
+                    ('code keeps its lines (<pre> content not span-wrapped)',
+                     bool(pre) and pre.group(1).count('\n') >= 4 and pre.group(1).startswith('<code')),
+                    ('task list has no <li> bullets (Word ignores list-style:none)', not re.search(r'<li[^>]*>[^<]*[☐☑]', page)),
+                    ('coloured blocks spaced by spacer rows (Word ignores table margins)', 'font-size:1px' in page)]:
+                    check(f'email_theme: {what}', ok)
             else:
                 check('email_dark: dark theme falls back to light (no #1a1b26)', '#1a1b26' not in page.lower())
 

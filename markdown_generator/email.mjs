@@ -73,6 +73,17 @@ const html = await page.evaluate((shots) => {
 
   const root = document.body;
   root.querySelectorAll('.task-box').forEach((b) => b.replaceWith(b.classList.contains('done') ? '☑ ' : '☐ '));
+  // task lists → plain lines: Outlook ignores list-style:none and would add bullets
+  root.querySelectorAll('.task-list > ul').forEach((ul) => {
+    const box = document.createElement('div');
+    for (const li of [...ul.children]) {
+      const d = document.createElement('div');
+      d.className = 'task-item';
+      d.append(...li.childNodes);
+      box.append(d);
+    }
+    ul.replaceWith(box);
+  });
   for (const el of [...root.querySelectorAll('*')]) {
     for (const pos of ['::before', '::after']) {
       const cs = getComputedStyle(el, pos);
@@ -124,7 +135,7 @@ const html = await page.evaluate((shots) => {
   }
   // each block's runs of text + inline elements → <span style="its text style"> (see above)
   for (const [el, { text }] of styles) {
-    if (!text || !el.isConnected) continue;
+    if (!text || !el.isConnected || el.closest('pre')) continue;   // <pre>: Word keeps its lines only unwrapped
     let run = [];
     const flush = () => {
       if (run.some((n) => n.nodeType === 1 || n.textContent.trim())) {
@@ -149,7 +160,7 @@ const html = await page.evaluate((shots) => {
     if (!hasBg && !/border-left:[1-9]/.test(el.getAttribute('style') || '')) continue;
     const t = document.createElement('table');
     t.setAttribute('width', '100%'); t.setAttribute('cellpadding', '0'); t.setAttribute('cellspacing', '0');
-    t.style.cssText = `border-collapse:collapse;margin:${margins}`;   // the block's own spacing
+    t.style.cssText = 'border-collapse:collapse;margin:0';
     const td = t.insertRow().insertCell();
     if (hasBg) td.setAttribute('bgcolor', hex(bg));
     td.setAttribute('style', el.getAttribute('style'));
@@ -157,6 +168,16 @@ const html = await page.evaluate((shots) => {
     el.style.cssText = el.tagName === 'PRE' ? `margin:0;font-family:${MONO};font-size:13px` : 'margin:0';
     el.replaceWith(t);
     td.append(el);
+    // the block's own spacing as fixed-height spacers: Outlook ignores margins on tables
+    const [mt, , mb] = margins.split(' ');
+    const spacer = (h) => {
+      const d = document.createElement('div');
+      d.setAttribute('style', `height:${h};line-height:${h};font-size:1px;mso-line-height-rule:exactly;margin:0`);
+      d.innerHTML = '&nbsp;';
+      return d;
+    };
+    if (parseFloat(mt) > 0) t.before(spacer(mt));
+    if (parseFloat(mb) > 0) t.after(spacer(mb));
   }
   // HTML5 tags → div / span (unknown to the Word engine; <details> opens: no JS in mail)
   root.querySelectorAll('figure, figcaption, header, footer, section, article, aside, main, nav, details, summary, mark, time').forEach((e) => {

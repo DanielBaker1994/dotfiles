@@ -7,3 +7,5 @@ div.warning > div.title::before, div.caution > div.title::before { content: none
 /* reading width of an email body; page-only furniture off */
 .doc, body { max-width: 720px; }
 #TOC, .pagebreak { display: none !important; }
+/* task lists are plain lines in email (email.mjs): Outlook can't hide <ul> bullets */
+.task-item { margin: .25em 0 .25em .2em; }
