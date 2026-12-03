@@ -1,7 +1,8 @@
 # dotfiles
 
 ```bash
-./setup.sh          # checks everything, asks before each fix. Run this on any new or broken machine.
+./setup.sh          # checks everything, asks before each fix (answer a = yes to all). Run this on any new or broken machine.
+./setup.sh -y       # same, every question answered yes
 ./setup.sh check    # read-only report
 ```
 
@@ -25,5 +26,6 @@ Brewfile or brew list next to it. `./setup.sh check` fails if one shows up.
 ./setup.sh node              # mdgen node helpers (npm output on screen)
 ./setup.sh apps [twigly|ZIP] # bansho, twigly, murmur from GitHub releases
 ./setup.sh remote HOST       # vim clipboard on an ssh box
+./setup.sh sudo-cache        # one sudo password lasts 60 min in every terminal
 ./setup.sh test              # markdown regression check
 ```

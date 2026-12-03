@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # setup.sh: the ONLY setup/install/check script for this repo. Never add another; add a subcommand here.
-#   ./setup.sh               interactive: checks everything, asks before each fix
+#   ./setup.sh               interactive: checks everything, asks before each fix (answer a = yes to all)
+#   ./setup.sh -y [CMD]      same, every question answered yes
 #   ./setup.sh check         read-only: dependencies first, then build, symlinks, ~/external, worktrees
 #   ./setup.sh install       everything, no questions: dependencies, symlinks, herdr plugins, build, apps, macOS tweaks
 #   ./setup.sh deps          brew install every missing dependency (the DEPS table below)
@@ -9,6 +10,7 @@
 #   ./setup.sh node          npm install the markdown node helpers (log: ~/.local/share/markdown_generator/npm-install.log)
 #   ./setup.sh apps [NAME|ZIP]  install/update bansho, twigly, murmur from their GitHub release (or a downloaded zip)
 #   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
+#   ./setup.sh sudo-cache    one sudo password lasts 60 min in every terminal (off: sudo rm /etc/sudoers.d/dotfiles)
 #   ./setup.sh test          markdown regression check: mdgen.py test (--update records a new baseline)
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -70,7 +72,14 @@ ok() { printf '\033[32m  ✔ %s\033[0m\n' "$1"; }
 bad() { printf '  \033[31m✘\033[0m %s%s\n' "$1" "${2:+$(printf '  \033[2m→ %s\033[0m' "$2")}"; }
 warn() { printf '\033[33m  ! %s\033[0m\n' "$1"; }
 hd() { printf '\n\033[1m%s\033[0m\n' "$1"; }
-ask() { local a; read -rp "$1 [y/N] " a; [[ $a == [yY]* ]]; }
+# y/N question; "a" = yes to this and every later one (YES_ALL, also ./setup.sh -y)
+ask() {
+    local a
+    if [ "${YES_ALL:-0}" = 1 ]; then printf '%s [y/N/a] a\n' "$1"; return 0; fi
+    read -rp "$1 [y/N/a] " a
+    [[ $a == [aA]* ]] && export YES_ALL=1
+    [[ $a == [yYaA]* ]]
+}
 tl() { printf '%s' "${1/#"$HOME"/\~}"; }
 
 # ---- dependencies (DEPS) ----
@@ -112,6 +121,17 @@ deps_fix() {
 rogue_scripts() {
     git -C "$DOT" ls-files | grep -i -E '(^|/)([^/]*(setup|install|update|bootstrap|deps)[^/]*\.(sh|bash|py|txt)|Makefile|Brewfile)$' |
         grep -v -x -E 'setup\.sh|herdr/plugins/.*'
+}
+
+# sudo cache: one password, valid 60 min in every terminal (sudo's default: 5 min, this tab only)
+SUDO_CACHE=/etc/sudoers.d/dotfiles
+sudo_cache_line() { printf 'Defaults:%s timestamp_timeout=60, timestamp_type=global\n' "$(id -un)"; }
+sudo_cache_ok() { [ -e "$SUDO_CACHE" ]; }   # 0440 root: only its existence is visible without sudo
+sudo_cache_fix() {
+    local t; t="$(mktemp)"
+    sudo_cache_line >"$t"
+    /usr/sbin/visudo -cqf "$t" && sudo /usr/bin/install -m 0440 -o root -g wheel "$t" "$SUDO_CACHE" && ok "sudo: one password lasts 60 min in every terminal"
+    rm -f "$t"
 }
 
 # sudo once per run; a background loop keeps the timestamp fresh (no password stored)
@@ -260,6 +280,10 @@ check() {
     python3 "$MDGEN" node-check 2>/dev/null && ok "mdgen node helpers (npm install)" || bad "mdgen node helpers not installed (mermaid, math, email)" "$DOT/setup.sh node"
     [ -x "$twigly" ] && ok "Twigly script  $(tl "$twigly")" || bad "Twigly script missing: $twigly" "$DOT/setup.sh apps twigly"
 
+    hd "Prompts"
+    sudo_cache_ok && ok "sudo password cached 60 min, all terminals ($SUDO_CACHE)" ||
+        bad "sudo asks again every 5 min and in every tab" "$DOT/setup.sh sudo-cache"
+
     hd "One setup script"
     local rogue; rogue=$(rogue_scripts)
     [ -z "$rogue" ] && ok "setup.sh is the only setup/install script" || bad "other setup scripts (fold into setup.sh): $(echo $rogue)"
@@ -313,6 +337,7 @@ EOF
 install() {
     set -e
     sudo_keepalive || exit 1   # one password prompt for the whole run
+    sudo_cache_ok || sudo_cache_fix
     echo "==> Dependencies..."
     deps_fix
     python3 "$MDGEN" node-check || python3 "$MDGEN" node   # markdown node helpers (mermaid, math, email)
@@ -466,7 +491,7 @@ apps() (
             echo "    Not listed? Drag it in from the Finder window."
             open "x-apple.systempreferences:com.apple.preference.security?Privacy_${e#*|}"
             open -R "/Applications/${e%%|*}.app"
-            if [ -t 0 ]; then read -r -p "    Enter when done… " _ || true; fi
+            if [ -t 0 ] && [ "${YES_ALL:-0}" != 1 ]; then read -r -p "    Enter when done… " _ || true; fi
         done
     fi
     if [ "${#FAILED[@]}" -gt 0 ]; then
@@ -505,6 +530,7 @@ interactive() {
     echo
     local t ext="$HOME/external/.bashrc"
     deps_check >/dev/null || ASK=1 deps_fix
+    sudo_cache_ok || { ask "Cache the sudo password for 60 min in every terminal?" && sudo_cache_fix; }
     python3 "$MDGEN" node-check || { ask "npm install the markdown node helpers (mermaid, math, email; ~1 min)?" && python3 "$MDGEN" node; }
     links_check >/dev/null || { ask "Fix symlinks and ~/external toml files?" && links_fix; }
     { [ ! -x "$BIN" ] || stale; } && ask "Build herdr-pick?" && build
@@ -519,6 +545,7 @@ interactive() {
     echo "Done. Re-check any time: ./setup.sh check"
 }
 
+[ "${1:-}" = -y ] && { export YES_ALL=1; shift; }
 case "${1:-}" in
     "") if [ -t 0 ]; then interactive; else install; fi ;;
     install) install ;;
@@ -526,9 +553,10 @@ case "${1:-}" in
     fix) links_fix ;;
     build) build ;;
     deps) deps_fix ;;
+    sudo-cache) sudo_cache_fix ;;
     apps) shift; apps "$@" ;;
     remote) [ -n "${2:-}" ] || { echo "usage: ./setup.sh remote HOST" >&2; exit 2; }; remote_clip "$2" ;;
     test) shift; python3 "$MDGEN" test "$@" ;;
     node) python3 "$MDGEN" node ;;
-    *) sed -n '2,13p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,15p' "$0" >&2; exit 2 ;;
 esac
