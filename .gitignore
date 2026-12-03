@@ -9,3 +9,5 @@ bash/build_deploy.history
 nvim/lua/user/jira_prefix.lua
 sesh/bin/
 sesh/herdr-pick/target/
+*.eml
+doc/Markdown_Examples.png
