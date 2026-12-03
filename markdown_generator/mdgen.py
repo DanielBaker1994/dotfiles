@@ -423,7 +423,11 @@ def test(update=False):
                      bool(pre) and pre.group(1).count('\n') >= 4 and not re.search(r'<span style="[^"]*font-family', pre.group(1))),
                     ('task list has no <li> bullets (Word ignores list-style:none)',
                      not re.search(r'<li[^>]*>(?:(?!</li>).){0,400}?[☐☑]', page, re.S)),
-                    ('coloured blocks spaced by spacer rows (Word ignores table margins)', 'font-size:1px' in page)]:
+                    ('coloured blocks spaced by spacer rows (Word ignores table margins)', 'font-size:1px' in page),
+                    # Outlook on the web paste (2026-12-03): strips colour/size/font unless the HTML is from Word
+                    ('marked as Word HTML (Outlook web keeps pasted colours)', 'content="Word.Document"' in page),
+                    ('every <img> has width= (Outlook drops max-width)',
+                     all(re.search(r'\swidth="\d+"', t) for t in re.findall(r'<img\b[^>]*>', page)))]:
                     check(f'email_theme: {what}', ok)
             else:
                 check('email_dark: dark theme falls back to light (no #1a1b26)', '#1a1b26' not in page.lower())

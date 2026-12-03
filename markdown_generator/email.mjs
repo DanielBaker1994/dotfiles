@@ -35,7 +35,9 @@ const subject = await page.evaluate(() => {
     .forEach((e) => e.remove());
   document.querySelectorAll('.codeblock').forEach((w) => w.replaceWith(...w.childNodes));
   document.querySelectorAll('svg').forEach((s, i) => {
-    if (!s.parentElement.closest('svg')) s.setAttribute('data-shot', i);
+    if (s.parentElement.closest('svg')) return;
+    s.setAttribute('data-shot', i);
+    if (/^inline/.test(getComputedStyle(s.parentElement).display)) s.setAttribute('data-inline', '');   // inline math
   });
   return document.title;
 });
@@ -44,7 +46,8 @@ for (const el of await page.$$('[data-shot]')) {
   const box = await el.boundingBox();
   if (!box || box.width < 1) continue;
   const id = await el.evaluate((e) => e.getAttribute('data-shot'));
-  shots[id] = { b64: await el.screenshot({ encoding: 'base64' }), w: Math.round(box.width), h: Math.round(box.height) };
+  shots[id] = { b64: await el.screenshot({ encoding: 'base64' }), w: Math.round(box.width), h: Math.round(box.height),
+                inline: await el.evaluate((e) => e.hasAttribute('data-inline')) };
 }
 const text = await page.evaluate(() => document.body.innerText);
 
@@ -72,6 +75,11 @@ const html = await page.evaluate((shots) => {
   };
 
   const root = document.body;
+  // photos: their laid-out size as width/height (Outlook drops max-width; a 1400px PNG would overflow)
+  root.querySelectorAll('img').forEach((img) => {
+    const w = Math.round(img.getBoundingClientRect().width), h = Math.round(img.getBoundingClientRect().height);
+    if (w) { img.width = w; img.height = h; }
+  });
   root.querySelectorAll('.task-box').forEach((b) => b.replaceWith(b.classList.contains('done') ? '☑ ' : '☐ '));
   // task lists → plain lines: Outlook ignores list-style:none and would add bullets
   root.querySelectorAll('.task-list > ul').forEach((ul) => {
@@ -130,7 +138,8 @@ const html = await page.evaluate((shots) => {
     const img = document.createElement('img');
     img.src = 'data:image/png;base64,' + s.b64;
     img.width = s.w; img.height = s.h; img.alt = 'diagram';
-    img.style.cssText = `display:block;width:${s.w}px;max-width:100%;height:auto;border:0`;
+    img.style.cssText = s.inline ? `width:${s.w}px;height:auto;border:0;vertical-align:middle`
+      : `display:block;width:${s.w}px;max-width:100%;height:auto;border:0`;
     el.replaceWith(img);
   }
   // each block's runs of text + inline elements → <span style="its text style"> (see above)
@@ -199,7 +208,11 @@ const html = await page.evaluate((shots) => {
 }, shots);
 await browser.close();
 
-const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>' +
+// Word markers: Outlook on the web / new Outlook strip color, size and font from pasted HTML
+// unless it comes from Word (seen 2026-12-03: title band went black-on-navy, all text Calibri 12pt)
+const doc = '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+  'xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8">' +
+  '<meta name="ProgId" content="Word.Document"><meta name="viewport" content="width=device-width"></head>' +
   `<body style="margin:0;padding:16px;background:#ffffff">${html}</body></html>`;
 writeFileSync(OUT + '.email.html', doc);
 
