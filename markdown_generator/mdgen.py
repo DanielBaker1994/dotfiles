@@ -80,11 +80,15 @@ def node_setup():
     NODE_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy(src, dst)
     env = dict(os.environ, **({'PUPPETEER_SKIP_DOWNLOAD': '1'} if CHROME.exists() else {}))
-    r = subprocess.run(['npm', 'install', '--silent', '--no-audit', '--no-fund', '--no-package-lock'],
-                       cwd=NODE_DIR, env=env, stdout=sys.stderr, stderr=sys.stderr)
+    log = NODE_DIR / 'npm-install.log'   # full npm output; the nvim popup only shows the summary
+    with open(log, 'w') as f:
+        r = subprocess.run(['npm', 'install', '--no-audit', '--no-fund', '--no-package-lock'],
+                           cwd=NODE_DIR, env=env, stdout=f, stderr=subprocess.STDOUT)
     if r.returncode:
         dst.unlink(missing_ok=True)   # so the next build retries
-        warn('markdown: npm install failed: mermaid + math disabled for this build')
+        tail = log.read_text(errors='replace').strip().splitlines()[-15:]
+        warn('markdown: npm install failed: mermaid + math disabled for this build\n'
+             + '\n'.join(tail) + f'\nFull log: {log}')
         return False
     return True
 
