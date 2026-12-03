@@ -419,9 +419,10 @@ def test(update=False):
                     ('headings carry colour/size on a <span> (Word drops them on <h1-6>)',
                      all(re.match(r'\s*<span style="color:', m) for m in re.findall(r'<h[1-6][^>]*>(.{0,40})', page, re.S))),
                     ('table headers carry white text on a <span>', bool(re.search(r'<th[^>]*>\s*<span style="color:#ffffff', page))),
-                    ('code keeps its lines (<pre> content not span-wrapped)',
-                     bool(pre) and pre.group(1).count('\n') >= 4 and pre.group(1).startswith('<code')),
-                    ('task list has no <li> bullets (Word ignores list-style:none)', not re.search(r'<li[^>]*>[^<]*[☐☑]', page)),
+                    ('code keeps its lines (no text-style <span> wrapped round <pre> content)',
+                     bool(pre) and pre.group(1).count('\n') >= 4 and not re.search(r'<span style="[^"]*font-family', pre.group(1))),
+                    ('task list has no <li> bullets (Word ignores list-style:none)',
+                     not re.search(r'<li[^>]*>(?:(?!</li>).){0,400}?[☐☑]', page, re.S)),
                     ('coloured blocks spaced by spacer rows (Word ignores table margins)', 'font-size:1px' in page)]:
                     check(f'email_theme: {what}', ok)
             else:
