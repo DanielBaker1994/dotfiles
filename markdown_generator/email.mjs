@@ -88,21 +88,29 @@ const html = await page.evaluate((shots) => {
     }
   }
   // read every computed style before changing anything (mutations shift the cascade)
+  // Outlook (Word) drops color/font/size on block elements (div, p, h1-6, th) and keeps them
+  // on <span>: each block's own text style is recorded here and put on a span (step below).
+  // It also gives an unset paragraph margin ~14pt "auto" spacing: block margins are always written.
+  const BLOCKISH = /^(block|list-item|table-cell|flex|grid|flow-root)$/;
   const styles = new Map();
   for (const el of [root, ...root.querySelectorAll('*')]) {
     if (el.closest('[data-shot]') && !el.hasAttribute('data-shot')) continue;
     const cs = getComputedStyle(el), pcs = el.parentElement && getComputedStyle(el.parentElement);
+    const blockish = BLOCKISH.test(cs.display);
     const decl = [];
     for (const p of PROPS) {
       let v = cs.getPropertyValue(p);
       if (INHERITED.has(p) && pcs && el !== root && pcs.getPropertyValue(p) === v) continue;
-      if (!INHERITED.has(p) && SKIP.test(v)) continue;
+      if (!INHERITED.has(p) && SKIP.test(v) && !(blockish && p.startsWith('margin-'))) continue;
       if (p.startsWith('border-') && / 0px |^0px/.test(v)) continue;
       if (p === 'font-family') v = fontFix(v);
       if (p === 'line-height') decl.push('mso-line-height-rule:exactly');
       decl.push(`${p}:${v.replace(/"/g, "'")}`);
     }
-    styles.set(el, { decl: decl.join(';'), bg: cs.backgroundColor, block: cs.display === 'block' });
+    const text = blockish && `color:${cs.color};font-family:${fontFix(cs.fontFamily).replace(/"/g, "'")};` +
+      `font-size:${cs.fontSize};font-weight:${cs.fontWeight}` + (cs.fontStyle === 'italic' ? ';font-style:italic' : '');
+    styles.set(el, { decl: decl.join(';'), bg: cs.backgroundColor, block: cs.display === 'block', text,
+                     margins: `${cs.marginTop} 0 ${cs.marginBottom}` });
   }
   for (const [el, { decl }] of styles) decl ? el.setAttribute('style', decl) : el.removeAttribute('style');
   for (const el of root.querySelectorAll('[data-shot]')) {
@@ -114,14 +122,34 @@ const html = await page.evaluate((shots) => {
     img.style.cssText = `display:block;width:${s.w}px;max-width:100%;height:auto;border:0`;
     el.replaceWith(img);
   }
+  // each block's runs of text + inline elements → <span style="its text style"> (see above)
+  for (const [el, { text }] of styles) {
+    if (!text || !el.isConnected) continue;
+    let run = [];
+    const flush = () => {
+      if (run.some((n) => n.nodeType === 1 || n.textContent.trim())) {
+        const span = document.createElement('span');
+        span.setAttribute('style', text);
+        run[0].before(span);
+        span.append(...run);
+      }
+      run = [];
+    };
+    for (const n of [...el.childNodes]) {
+      const inline = n.nodeType === 3 || (n.nodeType === 1 && !BLOCKISH.test(getComputedStyle(n).display)
+        && n.tagName !== 'TABLE');
+      if (inline) run.push(n); else flush();
+    }
+    flush();
+  }
   // Word engine ignores padding/background on div/pre: outermost colored block → 1-cell table
-  for (const [el, { bg, block }] of styles) {
+  for (const [el, { bg, block, margins }] of styles) {
     if (!el.isConnected || !block || el === root || el.parentElement.closest('[data-wrapped]')) continue;
     const hasBg = bg && bg !== 'rgba(0, 0, 0, 0)';
     if (!hasBg && !/border-left:[1-9]/.test(el.getAttribute('style') || '')) continue;
     const t = document.createElement('table');
     t.setAttribute('width', '100%'); t.setAttribute('cellpadding', '0'); t.setAttribute('cellspacing', '0');
-    t.style.cssText = 'border-collapse:collapse;margin:12px 0';
+    t.style.cssText = `border-collapse:collapse;margin:${margins}`;   // the block's own spacing
     const td = t.insertRow().insertCell();
     if (hasBg) td.setAttribute('bgcolor', hex(bg));
     td.setAttribute('style', el.getAttribute('style'));
@@ -160,7 +188,7 @@ const cidHtml = doc.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, 'cid:img@
 
 // 4. self-check: anything clients drop, then caniemail data (doiuse-email) per client
 const warn = (m) => process.stderr.write(`email: ${m}\n`);
-for (const [re, why] of [[/<svg/g, 'SVG'], [/<style/g, '<style>'], [/\bclass=/g, 'class='], [/<script/g, '<script>'],
+for (const [re, why] of [[/<svg/g, 'SVG'], [/<style/g, '<style>'], [/<[^>]*\sclass=/g, 'class='], [/<script/g, '<script>'],
   [/rgba?\(/g, 'rgb() color'], [/var\(--/g, 'CSS variable']]) {
   const n = (cidHtml.match(re) || []).length;
   if (n) warn(`${n}x ${why} left in the output`);

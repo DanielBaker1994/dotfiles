@@ -228,7 +228,7 @@ def eml_problems(data):
     for p in msg.walk():
         if p.get_content_maintype() == 'image' and not p.get_content().startswith(b'\x89PNG'):
             problems.append(f'{p["Content-ID"]} is not a PNG')
-    for pat, why in [(r'<svg', 'SVG'), (r'<style', '<style>'), (r'\bclass=', 'class='), (r'<script', 'script'),
+    for pat, why in [(r'<svg', 'SVG'), (r'<style', '<style>'), (r'<[^>]*\sclass=', 'class='), (r'<script', 'script'),
                      (r'data:image', 'data: image'), (r'rgba?\(', 'rgb() color'), (r'var\(--', 'CSS variable')]:
         if re.search(pat, page):
             problems.append(f'{why} left in the HTML')
