@@ -816,10 +816,13 @@ vim.keymap.set('n', '<leader>pi', function()
         return
     end
     asset_path = asset_path:gsub("[\n\r]", "")
+    -- no name prompt: yyyy_mm_dd_HHMMSS_<4 hex>, e.g. 2026_12_03_171305_a3f9 (img-clip expands the %-codes)
     require('img-clip').paste_image({
         use_absolute_path = true,
         dir_path = asset_path,
         copy_images = true,
+        prompt_for_file_name = false,
+        file_name = '%Y_%m_%d_%H%M%S_' .. string.format('%04x', math.random(0, 0xffff)),
     })
 end, { desc = 'Paste Images Markdown' })
 
