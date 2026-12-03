@@ -437,12 +437,24 @@ apps() (
         xattr -cr "$tmp/$app.app"   # quarantine: the builds are not notarized
         new="$(req "$tmp/$app.app")"; old="$([ -e "$dst" ] && req "$dst" || true)"
         stop_app "$app"
-        sudo rm -rf "$dst"
+        pgrep -f "/$app.app/Contents/MacOS/" >/dev/null && die "$app is still running; quit it and re-run"
+        # flush the old bundle completely, and prove it is gone before the new one goes in
+        if [ -e "$dst" ]; then
+            sudo rm -rf "$dst"
+            [ ! -e "$dst" ] || die "could not remove $dst"
+            ok "removed old $dst"
+        fi
+        local want; want="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$tmp/$app.app/Contents/Info.plist" 2>/dev/null)"
         sudo mv "$tmp/$app.app" "$dst"
         rm -rf "$tmp"
-        ok "installed $app $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$dst/Contents/Info.plist" 2>/dev/null)"
+        local got; got="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$dst/Contents/Info.plist" 2>/dev/null)"
+        [ -n "$got" ] && [ "$got" = "$want" ] || die "$dst is not the new build (want $want, got ${got:-nothing})"
+        ok "installed $app $got"
         case "$name" in
         bansho)
+            # its config: ~/.config/bansho/commands.toml rebuilt from the new app + ~/.config/bansho-local
+            "$dst/Contents/Resources/bin/setup-home.sh" app "$dst" 2>/dev/null |
+                sed -n 's/^config=/  /p; s/^detail=/  /p; s/^result=repo/  config: ~\/.config\/bansho is the git checkout (read as-is)/p' || true
             for p in kitchen-sink workspace-switcher; do   # the app's earlier names
                 rm -f "$AGENTS/dev.danielbaker.$p".*.plist; sudo rm -rf "/Applications/$p.app"
             done
