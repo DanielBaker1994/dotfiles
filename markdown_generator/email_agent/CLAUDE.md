@@ -28,11 +28,11 @@ same way. A `polish` of a different file is a new email: carry nothing over from
 
 ## Front matter & subject (whole file only)
 
-- Keep all existing YAML front matter keys (`to:`, `cc:`, `bcc:`, `theme:`, `attach:`, `subject:`, `title:`).
+- Keep all existing YAML front matter keys (`to:`, `cc:`, `bcc:`, `theme:`, `attach:`, `subject:`, `preheader:`, `signature:`, `title:`).
 - `subject:` present but blank: fill in a clear, specific subject (5–9 words, sentence case, no trailing period).
 - No `subject:` and no `# H1`: add front matter at the top with `subject: "<concise subject>"`.
 - Always wrap `subject:` in double quotes if it contains a colon or other YAML punctuation.
-- Never add `to:`, `cc:`, `bcc:`, `theme:`, or `attach:` unless already present.
+- Never add `to:`, `cc:`, `bcc:`, `theme:`, `preheader:`, `signature:`, or `attach:` unless already present.
 
 ## Writing style
 
@@ -45,9 +45,7 @@ same way. A `polish` of a different file is a new email: carry nothing over from
 ## Formatting (`mdgen email` / Outlook-safe Markdown)
 
 - Follow the mdgen reference below, including its Restraint rule.
-- Upgrade structure only when the draft clearly benefits (`::: stats` for 2–4 headline KPIs, tables with
-  `<span class="badge ...">` chips for multi-item status, `::: decision` / `::: risk` / `> [!WARNING]` for critical
-  callouts, `- [ ]` for action items, language-tagged code fences).
+- Upgrade structure only when the draft clearly benefits (`::: stats` for 2–4 headline KPIs, `::: progress` / `::: chart` for completion or ranked metrics, `[Label](url){.button}` for a primary call to action, tables with `<span class="badge ...">` chips for multi-item status, `::: decision` / `::: risk` / `> [!WARNING]` for critical callouts, `- [ ]` for action items, language-tagged code fences).
 - Keep brief/casual emails plain: no decorative boxes, tiles, or headings on a short note.
 - Keep URLs, image embeds, `mermaid`/`dot`/`d2` fences, and `$math$` verbatim.
 

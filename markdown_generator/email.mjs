@@ -80,13 +80,137 @@ async function renderEmail(browser, src, out, lint) {
 
     // 2. inline computed styles, ::before/::after → real text, colored blocks → tables,
     //    Nerd Font language/alert/callout icons → 2× retina PNGs (recipients don't need the font)
-    const { html, text } = await page.evaluate(async (shots) => {
+    const { html, text, evalStats } = await page.evaluate(async (shots) => {
       await document.fonts.ready;
       await Promise.all([
         document.fonts.load('26px "Hack Nerd Font"').catch(() => {}),
         document.fonts.load('26px "Hack Nerd Font Mono"').catch(() => {}),
       ]);
-      const text = document.body.innerText;
+
+      // Build clean, structured text/plain BEFORE DOM mutations (preserves URLs, tables, lists, charts)
+      const buildPlainText = (rootEl) => {
+        const inlineText = (node) => {
+          if (node.nodeType === 3) return node.nodeValue.replace(/\s+/g, ' ');
+          if (node.nodeType !== 1) return '';
+          const tag = node.tagName;
+          if (tag === 'BR') return '\n';
+          if (tag === 'SCRIPT' || tag === 'STYLE') return '';
+          if (node.classList.contains('task-box')) return node.classList.contains('done') ? '[x] ' : '[ ] ';
+          if (tag === 'A') {
+            const label = [...node.childNodes].map(inlineText).join('').trim();
+            const href = node.getAttribute('href') || '';
+            if (/^(https?:|mailto:)/i.test(href) && label !== href) {
+              return node.classList.contains('button') ? `[${label}] (${href})` : `${label} (${href})`;
+            }
+            return label;
+          }
+          if (tag === 'IMG') {
+            const alt = (node.getAttribute('alt') || '').trim();
+            return alt ? `[Image: ${alt}]` : '';
+          }
+          if (node.hasAttribute('data-shot')) {
+            return node.closest('.math') ? '[formula]' : '[diagram]';
+          }
+          return [...node.childNodes].map(inlineText).join('');
+        };
+        const bar = (pct) => {
+          const filled = Math.round((Math.max(0, Math.min(100, pct)) / 100) * 10);
+          return '[' + '#'.repeat(filled) + '-'.repeat(10 - filled) + ']';
+        };
+        const renderTable = (tbl) => {
+          const rows = [...tbl.querySelectorAll('tr')].map((tr) =>
+            [...tr.children].map((c) => inlineText(c).trim().replace(/\n+/g, ' ')));
+          if (!rows.length) return '';
+          const cols = Math.max(...rows.map((r) => r.length));
+          const widths = Array.from({ length: cols }, (_, i) => Math.max(3, ...rows.map((r) => (r[i] || '').length)));
+          const fmt = (r) => r.map((v, i) => (v || '').padEnd(widths[i])).join(' | ').trimEnd();
+          const lines = [fmt(rows[0])];
+          if (tbl.querySelector('thead') || rows.length > 1) {
+            lines.push(widths.map((w) => '-'.repeat(w)).join('-+-'));
+            for (const r of rows.slice(1)) lines.push(fmt(r));
+          }
+          return lines.join('\n') + '\n\n';
+        };
+        const renderList = (list, depth = 0) => {
+          const ordered = list.tagName === 'OL';
+          const pad = '  '.repeat(depth);
+          const out = [];
+          let idx = 1;
+          for (const li of [...list.children]) {
+            if (li.tagName !== 'LI') continue;
+            const nested = [];
+            const ownParts = [];
+            for (const ch of [...li.childNodes]) {
+              if (ch.nodeType === 1 && (ch.tagName === 'UL' || ch.tagName === 'OL')) {
+                nested.push(renderList(ch, depth + 1));
+              } else {
+                ownParts.push(inlineText(ch));
+              }
+            }
+            const line = ownParts.join('').trim();
+            const isTask = /^\[[ x]\] /.test(line);
+            const prefix = isTask ? '' : (ordered ? `${idx++}. ` : '- ');
+            if (line) out.push(pad + prefix + line);
+            for (const n of nested) out.push(n);
+          }
+          return out.join('\n');
+        };
+        const walk = (node) => {
+          if (node.nodeType === 3) return node.nodeValue.trim() ? node.nodeValue.replace(/\s+/g, ' ') : '';
+          if (node.nodeType !== 1) return '';
+          const tag = node.tagName;
+          if (tag === 'SCRIPT' || tag === 'STYLE' || node.classList.contains('doc')) return '';
+          if (/^H[1-6]$/.test(tag)) {
+            const hashes = '#'.repeat(Number(tag[1]));
+            const t = inlineText(node).trim();
+            return t ? `${hashes} ${t}\n\n` : '';
+          }
+          if (tag === 'HR') return '---\n\n';
+          if (node.classList.contains('progress')) {
+            const lines = [...node.querySelectorAll('.progress-row')].map((r) =>
+              `- ${r.getAttribute('data-label')}: ${r.getAttribute('data-val')} ${bar(Number(r.getAttribute('data-pct')) || 0)}`);
+            return lines.join('\n') + '\n\n';
+          }
+          if (node.classList.contains('chart')) {
+            const lines = [...node.querySelectorAll('.chart-row')].map((r) =>
+              `- ${r.getAttribute('data-label')}: ${r.getAttribute('data-val')} ${bar(Number(r.getAttribute('data-pct')) || 0)}`);
+            return lines.join('\n') + '\n\n';
+          }
+          if (node.classList.contains('stats')) {
+            const lines = [...node.querySelectorAll('li')].map((li) => {
+              const num = li.querySelector('strong')?.textContent.trim() || '';
+              const rest = inlineText(li).replace(num, '').trim();
+              return `- ${num}${rest ? ' — ' + rest : ''}`;
+            });
+            return lines.join('\n') + '\n\n';
+          }
+          if (node.classList.contains('code')) {
+            const lang = node.getAttribute('data-lang') || '';
+            const code = (node.querySelector('pre')?.textContent || '').replace(/\n$/, '');
+            return `\`\`\`${lang}\n${code}\n\`\`\`\n\n`;
+          }
+          if (tag === 'PRE') {
+            return '```\n' + (node.textContent || '').replace(/\n$/, '') + '\n```\n\n';
+          }
+          if (tag === 'TABLE') return renderTable(node);
+          if (tag === 'UL' || tag === 'OL') return renderList(node) + '\n\n';
+          if (tag === 'BLOCKQUOTE') {
+            const body = [...node.childNodes].map(walk).join('').trim();
+            return body.split('\n').map((l) => `> ${l}`).join('\n') + '\n\n';
+          }
+          if (tag === 'P') {
+            const t = inlineText(node).trim();
+            return t ? `${t}\n\n` : '';
+          }
+          if (tag === 'DT') return `${inlineText(node).trim()}\n`;
+          if (tag === 'DD') return `  ${inlineText(node).trim()}\n\n`;
+          if (node.hasAttribute('data-shot')) return node.closest('.math') ? '[formula]\n\n' : '[diagram]\n\n';
+          return [...node.childNodes].map(walk).join('');
+        };
+        return walk(rootEl).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+      };
+
+      const text = buildPlainText(document.body);
       const PROPS = ['color', 'background-color', 'font-family', 'font-size', 'font-weight', 'font-style',
         'text-decoration-line', 'list-style-type', 'line-height', 'text-align', 'vertical-align',
         'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'margin-top', 'margin-bottom',
@@ -243,11 +367,39 @@ async function renderEmail(browser, src, out, lint) {
       };
 
       const root = document.body;
-      // photos: their laid-out size as width/height (Outlook drops max-width; a 1400px PNG would overflow)
-      root.querySelectorAll('img').forEach((img) => {
+      // photos: laid-out size as width/height (Outlook drops max-width) + downscale/compress oversized photos
+      let imagesOptimized = 0, bytesSaved = 0;
+      for (const img of [...root.querySelectorAll('img')]) {
+        if (!img.complete) await img.decode().catch(() => {});
         const w = Math.round(img.getBoundingClientRect().width), h = Math.round(img.getBoundingClientRect().height);
         if (w) { img.width = w; img.height = h; }
-      });
+        if (!img.src.startsWith('data:image/') || !img.naturalWidth || !img.naturalHeight) continue;
+        const targetW = Math.min(1440, Math.max((w || img.naturalWidth) * 2, 1));
+        if (img.naturalWidth <= targetW && img.src.length < 100000) continue;
+        try {
+          const scale = Math.min(1, targetW / img.naturalWidth);
+          const dw = Math.max(1, Math.round(img.naturalWidth * scale));
+          const dh = Math.max(1, Math.round(img.naturalHeight * scale));
+          const c = document.createElement('canvas');
+          c.width = dw; c.height = dh;
+          const cx = c.getContext('2d', { willReadFrequently: true });
+          cx.imageSmoothingEnabled = true;
+          cx.imageSmoothingQuality = 'high';
+          cx.drawImage(img, 0, 0, dw, dh);
+          const px = cx.getImageData(0, 0, dw, dh).data;
+          let hasAlpha = false;
+          const step = Math.max(4, Math.floor(px.length / 4 / 4000) * 4);
+          for (let i = 3; i < px.length; i += step) {
+            if (px[i] < 250) { hasAlpha = true; break; }
+          }
+          const candidate = hasAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.85);
+          if (candidate.length < img.src.length * 0.92) {
+            bytesSaved += Math.round((img.src.length - candidate.length) * 0.75);
+            img.src = candidate;
+            imagesOptimized++;
+          }
+        } catch {}
+      }
       // badges: &nbsp; inside the tint stands in for padding (Outlook drops it), tint = 16% of the text colour
       root.querySelectorAll('.badge').forEach((el) => {
         const [r, g, b] = getComputedStyle(el).color.match(/[\d.]+/g).map(Number);
@@ -335,6 +487,17 @@ async function renderEmail(browser, src, out, lint) {
           glyph: kind ? CALLOUT_ICONS[kind] : null, color: hex(cs.color),
           font: fontFix(cs.fontFamily).replace(/"/g, "'"), size: cs.fontSize,
           text: titleEl.textContent.trim().toUpperCase(),
+        });
+      });
+      // Snapshot CTA button styles before inline mutation (Outlook drops padding/bg on bare <a>)
+      const buttonMeta = new Map();
+      root.querySelectorAll('a.button').forEach((a) => {
+        const cs = getComputedStyle(a);
+        buttonMeta.set(a, {
+          bg: hex(cs.backgroundColor), fg: hex(cs.color), bd: hex(cs.borderTopColor),
+          font: fontFix(cs.fontFamily).replace(/"/g, "'"),
+          href: a.getAttribute('href') || '#',
+          label: a.textContent.replace(/\s+/g, ' ').trim(),
         });
       });
       // read every computed style before changing anything (mutations shift the cascade)
@@ -457,6 +620,154 @@ async function renderEmail(browser, src, out, lint) {
         t.before(spacer('10px'));
         t.after(spacer('12px'));
       });
+      // CTA buttons ([Label](url){.button}): bulletproof 1-cell table buttons for Outlook Web + Word
+      const makeButtonCell = (m) => {
+        const td = document.createElement('td');
+        td.setAttribute('bgcolor', m.bg);
+        td.setAttribute('data-wrapped', '');
+        td.setAttribute('style',
+          `background-color:${m.bg};border:1px solid ${m.bd};padding:8px 18px;text-align:center`);
+        const a = document.createElement('a');
+        a.setAttribute('href', m.href);
+        a.setAttribute('style', `color:${m.fg};font-family:${m.font};font-size:14px;font-weight:700;text-decoration:none`);
+        const sp = document.createElement('span');
+        sp.setAttribute('style', `color:${m.fg};font-family:${m.font};font-size:14px;font-weight:700;text-decoration:none`);
+        sp.textContent = m.label;
+        a.append(sp);
+        td.append(a);
+        return td;
+      };
+      // Paragraph containing only button links → clean horizontal button row table
+      for (const p of [...root.querySelectorAll('p')]) {
+        const btns = [...p.querySelectorAll('a')].filter((a) => buttonMeta.has(a));
+        if (!btns.length) continue;
+        const clone = p.cloneNode(true);
+        clone.querySelectorAll('a').forEach((a) => a.remove());
+        if (!clone.textContent.trim()) {
+          const t = document.createElement('table');
+          t.setAttribute('cellpadding', '0'); t.setAttribute('cellspacing', '0');
+          t.setAttribute('style', 'border-collapse:collapse;margin:0');
+          const tr = t.insertRow();
+          btns.forEach((b, i) => {
+            if (i) {
+              const gap = tr.insertCell();
+              gap.setAttribute('width', '10');
+              gap.setAttribute('style', 'width:10px;font-size:1px');
+              gap.innerHTML = '&nbsp;';
+            }
+            tr.append(makeButtonCell(buttonMeta.get(b)));
+          });
+          p.replaceWith(t);
+          t.before(spacer('8px'));
+          t.after(spacer('10px'));
+        } else {
+          // Inline button mixed with prose → compact padded tint link
+          for (const b of btns) {
+            const m = buttonMeta.get(b);
+            b.setAttribute('style', `background-color:${m.bg};color:${m.fg};font-weight:700;text-decoration:none`);
+            b.textContent = `\u00a0${m.label}\u00a0`;
+          }
+        }
+      }
+      // Progress meters (::: progress): zero-image percentage-width table bars (Dark Mode + Word safe)
+      const makePctBar = (pct, fillHex, trackHex, heightPx) => {
+        const p = Math.max(0, Math.min(100, Math.round(pct)));
+        const bt = document.createElement('table');
+        bt.setAttribute('width', '100%'); bt.setAttribute('cellpadding', '0'); bt.setAttribute('cellspacing', '0');
+        bt.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+        const tr = bt.insertRow();
+        if (p > 0) {
+          const tdF = tr.insertCell();
+          tdF.setAttribute('width', `${p}%`);
+          tdF.setAttribute('bgcolor', fillHex);
+          tdF.setAttribute('style', `width:${p}%;background-color:${fillHex};height:${heightPx}px;line-height:${heightPx}px;font-size:1px;mso-line-height-rule:exactly;padding:0`);
+          tdF.innerHTML = '&nbsp;';
+        }
+        if (p < 100) {
+          const tdR = tr.insertCell();
+          tdR.setAttribute('width', `${100 - p}%`);
+          tdR.setAttribute('bgcolor', trackHex);
+          tdR.setAttribute('style', `width:${100 - p}%;background-color:${trackHex};height:${heightPx}px;line-height:${heightPx}px;font-size:1px;mso-line-height-rule:exactly;padding:0`);
+          tdR.innerHTML = '&nbsp;';
+        }
+        return bt;
+      };
+      const bodyFont = fontFix(getComputedStyle(root).fontFamily).replace(/"/g, "'");
+      root.querySelectorAll('.progress').forEach((box) => {
+        const rows = [...box.querySelectorAll('.progress-row')];
+        if (!rows.length) return;
+        const barHex = box.classList.contains('ok') ? PAL.success
+          : box.classList.contains('warn') ? PAL.warning
+          : box.classList.contains('bad') ? PAL.danger
+          : box.classList.contains('info') ? PAL.info : PAL.accent;
+        const card = document.createElement('table');
+        card.setAttribute('width', '100%'); card.setAttribute('cellpadding', '0'); card.setAttribute('cellspacing', '0');
+        card.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+        const cell = card.insertRow().insertCell();
+        cell.setAttribute('bgcolor', PAL.s0);
+        cell.setAttribute('data-wrapped', '');
+        cell.setAttribute('style', `background-color:${PAL.s0};border:1px solid ${PAL.rule};padding:12px 14px`);
+        rows.forEach((r, idx) => {
+          if (idx) cell.append(spacer('10px'));
+          const pct = Number(r.getAttribute('data-pct')) || 0;
+          const lbl = r.getAttribute('data-label') || '';
+          const val = r.getAttribute('data-val') || `${pct}%`;
+          const hdr = document.createElement('table');
+          hdr.setAttribute('width', '100%'); hdr.setAttribute('cellpadding', '0'); hdr.setAttribute('cellspacing', '0');
+          hdr.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+          const htr = hdr.insertRow();
+          const tdL = htr.insertCell();
+          tdL.setAttribute('width', '75%'); tdL.setAttribute('align', 'left');
+          tdL.setAttribute('style', 'padding:0 0 4px 0');
+          tdL.innerHTML = `<span style="color:${PAL.text};font-family:${bodyFont};font-size:13px;font-weight:600">${lbl.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`;
+          const tdV = htr.insertCell();
+          tdV.setAttribute('width', '25%'); tdV.setAttribute('align', 'right');
+          tdV.setAttribute('style', 'padding:0 0 4px 0;text-align:right');
+          tdV.innerHTML = `<span style="color:${barHex};font-family:${bodyFont};font-size:13px;font-weight:700">${val.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`;
+          cell.append(hdr, makePctBar(pct, barHex, PAL.s1, 8));
+        });
+        box.replaceWith(card);
+        card.before(spacer('10px'));
+        card.after(spacer('12px'));
+      });
+      // Horizontal bar charts (::: chart): zero-image 3-column table (label | bar | value)
+      root.querySelectorAll('.chart').forEach((box) => {
+        const rows = [...box.querySelectorAll('.chart-row')];
+        if (!rows.length) return;
+        const card = document.createElement('table');
+        card.setAttribute('width', '100%'); card.setAttribute('cellpadding', '0'); card.setAttribute('cellspacing', '0');
+        card.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+        const cell = card.insertRow().insertCell();
+        cell.setAttribute('bgcolor', PAL.s0);
+        cell.setAttribute('data-wrapped', '');
+        cell.setAttribute('style', `background-color:${PAL.s0};border:1px solid ${PAL.rule};padding:12px 14px`);
+        const tbl = document.createElement('table');
+        tbl.setAttribute('width', '100%'); tbl.setAttribute('cellpadding', '0'); tbl.setAttribute('cellspacing', '0');
+        tbl.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+        rows.forEach((r, idx) => {
+          const pct = Number(r.getAttribute('data-pct')) || 0;
+          const lbl = r.getAttribute('data-label') || '';
+          const val = r.getAttribute('data-val') || '';
+          const tr = tbl.insertRow();
+          const padB = idx < rows.length - 1 ? '8px' : '0';
+          const tdL = tr.insertCell();
+          tdL.setAttribute('width', '32%'); tdL.setAttribute('valign', 'middle');
+          tdL.setAttribute('style', `width:32%;padding:0 10px ${padB} 0;vertical-align:middle`);
+          tdL.innerHTML = `<span style="color:${PAL.text};font-family:${bodyFont};font-size:13px;font-weight:600">${lbl.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`;
+          const tdB = tr.insertCell();
+          tdB.setAttribute('width', '52%'); tdB.setAttribute('valign', 'middle');
+          tdB.setAttribute('style', `width:52%;padding:0 10px ${padB} 0;vertical-align:middle`);
+          tdB.append(makePctBar(pct, PAL.accent, PAL.s1, 12));
+          const tdV = tr.insertCell();
+          tdV.setAttribute('width', '16%'); tdV.setAttribute('valign', 'middle'); tdV.setAttribute('align', 'right');
+          tdV.setAttribute('style', `width:16%;padding:0 0 ${padB} 0;text-align:right;vertical-align:middle`);
+          tdV.innerHTML = `<span style="color:${PAL.accent};font-family:${bodyFont};font-size:13px;font-weight:700">${val.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`;
+        });
+        cell.append(tbl);
+        box.replaceWith(card);
+        card.before(spacer('10px'));
+        card.after(spacer('12px'));
+      });
       // metric tiles (::: stats): Outlook drops border/padding on <li> and border-spacing → one row of cells
       root.querySelectorAll('.stats ul').forEach((ul) => {
         const t = document.createElement('table');
@@ -498,6 +809,34 @@ async function renderEmail(browser, src, out, lint) {
         if (parseFloat(mt) > 0) t.before(spacer(mt));
         if (parseFloat(mb) > 0) t.after(spacer(mb));
       }
+      // Multi-column layout (:::: columns / ::: column): percentage-width table row (works in OWA + Word)
+      root.querySelectorAll('.columns').forEach((wrap) => {
+        const cols = [...wrap.children].filter((c) => c.classList.contains('column'));
+        if (cols.length < 2) return;
+        const t = document.createElement('table');
+        t.setAttribute('width', '100%'); t.setAttribute('cellpadding', '0'); t.setAttribute('cellspacing', '0');
+        t.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+        const tr = t.insertRow();
+        const colW = Math.floor((100 - 3 * (cols.length - 1)) / cols.length);
+        const gapW = `${((100 - colW * cols.length) / (cols.length - 1)).toFixed(1)}%`;
+        cols.forEach((col, i) => {
+          if (i) {
+            const gap = tr.insertCell();
+            gap.setAttribute('width', gapW);
+            gap.setAttribute('style', `width:${gapW};font-size:1px`);
+            gap.innerHTML = '&nbsp;';
+          }
+          const td = tr.insertCell();
+          td.setAttribute('width', `${colW}%`); td.setAttribute('valign', 'top');
+          td.setAttribute('style', `width:${colW}%;vertical-align:top;padding:0`);
+          td.append(...col.childNodes);
+        });
+        wrap.replaceWith(t);
+        t.before(spacer('8px'));
+        t.after(spacer('10px'));
+      });
+      const maxPreLineLen = Math.max(0, ...[...root.querySelectorAll('pre')].flatMap((p) =>
+        (p.textContent || '').split('\n').map((l) => l.length)));
       // HTML5 tags → div / span (unknown to the Word engine; <details> opens: no JS in mail)
       root.querySelectorAll('figure, figcaption, header, footer, section, article, aside, main, nav, details, summary, mark, time').forEach((e) => {
         const d = document.createElement(/^(MARK|TIME)$/.test(e.tagName) ? 'span' : 'div');
@@ -517,7 +856,7 @@ async function renderEmail(browser, src, out, lint) {
         `<tr><td><div style="${root.getAttribute('style').replace(/"/g, "'")}">${root.innerHTML}</div></td></tr></table>`
         .replace(/(\d+\.\d+)px/g, (_, n) => Math.round(+n) + 'px')
         .replace(/rgba?\([\d., ]+\)/g, hex);
-      return { html, text };
+      return { html, text, evalStats: { imagesOptimized, bytesSaved, maxPreLineLen } };
     }, shots);
 
     // Word markers: Outlook on the web / new Outlook strip color, size and font from pasted HTML
@@ -529,13 +868,17 @@ async function renderEmail(browser, src, out, lint) {
     writeFileSync(out + '.email.html', doc);
 
     // 3. self-check: anything clients drop; caniemail lint (doiuse-email) when --lint is set
-    const cidHtml = doc.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, 'cid:img@mdo');   // as the .eml has it
+    const cidHtml = doc.replace(/data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+/g, 'cid:img@mdo');   // as the .eml has it
+    const htmlCidBytes = Buffer.byteLength(cidHtml, 'utf8');
     for (const [re, why] of [[/<svg/g, 'SVG'], [/<style/g, '<style>'], [/<[^>]*\sclass=/g, 'class='], [/<script/g, '<script>'],
       [/rgba?\(/g, 'rgb() color'], [/var\(--/g, 'CSS variable']]) {
       const n = (cidHtml.match(re) || []).length;
       if (n) warn(`${n}x ${why} left in the output`);
     }
     if (lint) {
+      if (htmlCidBytes > 102400) {
+        warn(`HTML is ${(htmlCidBytes / 1024).toFixed(1)} KB (> 102 KB Gmail clip threshold)`);
+      }
       try {
         const doIUseEmail = await getDoIUseEmail();
         for (const c of ['outlook.windows', 'outlook.macos', 'gmail.desktop-webmail']) {
@@ -545,7 +888,7 @@ async function renderEmail(browser, src, out, lint) {
         warn(`caniemail lint skipped (${e.code || e.message})`);
       }
     }
-    return { subject, text, warnings };
+    return { subject, text, warnings, stats: { ...evalStats, htmlCidBytes } };
   } finally {
     await page.close();
   }

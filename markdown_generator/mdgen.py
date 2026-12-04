@@ -121,9 +121,10 @@ def maybe_node(src):
 
 
 # ── pandoc ───────────────────────────────────────────────────────────────────
-def pandoc(src, out, target):
+def pandoc(src, out, target, resource_dir=None):
     """target: screen (html/pdf), email (light palette), confluence (body only, + confluence.lua)."""
-    args = ['pandoc', '-f', READER, '-t', 'html5', f'--resource-path={src.parent}:{ASSETS}:{GEN}',
+    rdir = resource_dir or src.parent
+    args = ['pandoc', '-f', READER, '-t', 'html5', f'--resource-path={rdir}:{ASSETS}:{GEN}',
             '--syntax-highlighting=tango', '-M', f'mdgen-target={target}',
             '--lua-filter', str(GEN / 'document.lua'), '--lua-filter', str(GEN / 'render.lua')]
     if target == 'confluence':
@@ -200,8 +201,9 @@ def _unquote(s):
 
 
 def email_front_matter(src):
-    """Parse optional YAML front matter mail headers: to, cc, bcc, subject, attach."""
-    meta = {'to': [], 'cc': [], 'bcc': [], 'subject': '', 'attach': []}
+    """Parse optional YAML front matter mail headers: to, cc, bcc, subject, preheader, signature, attach."""
+    meta = {'to': [], 'cc': [], 'bcc': [], 'subject': '', 'preheader': '', 'signature': '', 'attach': []}
+    SCALARS = ('subject', 'preheader', 'signature')
     lines = src.read_text(errors='replace').splitlines()
     if not lines or lines[0].strip() != '---':
         return meta
@@ -219,8 +221,8 @@ def email_front_matter(src):
             cur = 'attach' if key == 'attachments' else (key if key in meta else None)
             if cur is None or not val:
                 continue
-            if cur == 'subject':
-                meta['subject'] = _unquote(val)
+            if cur in SCALARS:
+                meta[cur] = _unquote(val)
             else:
                 if val.startswith('[') and val.endswith(']'):
                     items = [_unquote(x) for x in val[1:-1].split(',') if x.strip()]
@@ -230,7 +232,7 @@ def email_front_matter(src):
                     items = [_unquote(val)]
                 meta[cur].extend(items)
             cur = None
-        elif cur and cur != 'subject':
+        elif cur and cur not in SCALARS:
             li = re.match(r'^\s+-\s+(.+)$', raw)
             if li:
                 meta[cur].append(_unquote(li.group(1)))
@@ -245,6 +247,25 @@ def email_front_matter(src):
             warn(f'email: attachment not found: {a}')
     meta['attach'] = resolved
     return meta
+
+
+def resolve_signature(name):
+    """Look up a reusable Markdown signature preset in ~/.config/markdown_generator/signatures/<name>.md."""
+    if not name or name.lower() in ('false', 'none', 'off'):
+        return None
+    sig_dir = Path(os.environ.get('MDGEN_SIGNATURES_DIR')
+                   or Path(os.environ.get('XDG_CONFIG_HOME', HOME / '.config')) / 'markdown_generator/signatures')
+    candidates = [
+        Path(name).expanduser(),
+        sig_dir / f'{name}.md',
+        sig_dir / name,
+        GEN / 'signatures' / f'{name}.md',
+    ]
+    for p in candidates:
+        if p.is_file():
+            return p.read_text(errors='replace').strip()
+    warn(f'email: signature "{name}" not found (create {sig_dir / (name + ".md")})')
+    return None
 
 
 def _email_sig():
@@ -324,9 +345,14 @@ def email(src, out, clipboard=True, open_app=False, lint=False):
     if not node_setup():
         raise Fail('node helpers missing (see above)', 1)
     meta = email_front_matter(src)
+    sig_md = resolve_signature(meta.get('signature'))
     with tempfile.TemporaryDirectory() as d:   # a private .html: never clobbers mdo's OUT.html
+        md_in = src
+        if sig_md:
+            md_in = Path(d) / src.name
+            md_in.write_text(src.read_text(errors='replace').rstrip() + '\n\n---\n\n::: signature\n' + sig_md + '\n:::\n')
         page = Path(d) / 'page.html'
-        pandoc(src, page, 'email')
+        pandoc(md_in, page, 'email', resource_dir=src.parent)
         info = run_email_js(page, out, lint=lint)
         for line in info.get('warnings', ()):
             if line.strip():
@@ -334,7 +360,10 @@ def email(src, out, clipboard=True, open_app=False, lint=False):
         doc = with_ext(out, '.email.html').read_text()
         subject = meta['subject'] or ('' if info['subject'] in (src.stem, 'page') else info['subject'])
         eml_path = with_ext(out, '.eml')
-        eml_path.write_bytes(eml(doc, info['text'], subject, headers=meta, attachments=meta['attach']))
+        eml_bytes = eml(doc, info['text'], subject, headers=meta, attachments=meta['attach'])
+        eml_path.write_bytes(eml_bytes)
+        if lint and len(eml_bytes) > 2_000_000:
+            warn(f'email: .eml is {len(eml_bytes) / 1_000_000:.1f} MB (> 2 MB); check large images or attachments')
         if clipboard:
             plain_path = Path(d) / 'plain.txt'
             plain_path.write_text(info['text'])
@@ -352,7 +381,7 @@ def email(src, out, clipboard=True, open_app=False, lint=False):
 
 
 def eml(doc, text, subject, headers=None, attachments=None):
-    """alternative(text/plain, related(html, PNGs as cid: parts: what Outlook itself sends)).
+    """alternative(text/plain, related(html, PNG/JPEG images as deduplicated cid: parts)).
     X-Unsent: 1 opens it as a draft in classic/legacy Outlook for Mac."""
     msg = EmailMessage()
     msg['X-Unsent'] = '1'
@@ -362,19 +391,28 @@ def eml(doc, text, subject, headers=None, attachments=None):
                 msg[hdr] = ', '.join(headers[key])
     msg['Subject'] = subject
     msg.set_content(text)
+    preheader = (headers or {}).get('preheader', '').strip()
+    if preheader:
+        # Hidden inbox preview snippet (only in .eml — never in clipboard HTML where RoosterJS could unhide it)
+        pad = '&#847;&zwnj;&nbsp;' * 24
+        ph = (f'<div style="display:none;font-size:1px;color:#ffffff;line-height:1px;'
+              f'max-height:0px;max-width:0px;overflow:hidden;mso-hide:all">{html.escape(preheader)}{pad}</div>')
+        doc = re.sub(r'(<body\b[^>]*>)', r'\1' + ph, doc, count=1)
     images = []
     seen = {}
 
     def cid(m):
-        b64 = m.group(1)
-        if b64 not in seen:
-            images.append(base64.b64decode(b64))
-            seen[b64] = f'cid:img{len(images)}@mdo'
-        return seen[b64]
-    msg.add_alternative(re.sub(r'data:image/png;base64,([A-Za-z0-9+/=]+)', cid, doc), subtype='html')
+        subtype, b64 = m.group(1).lower(), m.group(2)
+        key = (subtype, b64)
+        if key not in seen:
+            images.append((subtype, base64.b64decode(b64)))
+            seen[key] = f'cid:img{len(images)}@mdo'
+        return seen[key]
+    msg.add_alternative(re.sub(r'data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)', cid, doc), subtype='html')
     part = next(p for p in msg.iter_parts() if p.get_content_type() == 'text/html')
-    for i, data in enumerate(images, 1):
-        part.add_related(data, 'image', 'png', cid=f'<img{i}@mdo>', disposition='inline', filename=f'img{i}.png')
+    for i, (subtype, data) in enumerate(images, 1):
+        ext = 'jpg' if subtype == 'jpeg' else subtype
+        part.add_related(data, 'image', subtype, cid=f'<img{i}@mdo>', disposition='inline', filename=f'img{i}.{ext}')
     for path in (attachments or ()):
         ctype, _ = mimetypes.guess_type(str(path))
         maintype, subtype = ctype.split('/', 1) if ctype and '/' in ctype else ('application', 'octet-stream')
@@ -395,8 +433,14 @@ def eml_problems(data):
     if refs != cids:
         problems.append(f'cid refs {sorted(refs)} != image parts {sorted(cids)}')
     for p in msg.walk():
-        if p.get_content_maintype() == 'image' and p['Content-ID'] and not p.get_content().startswith(b'\x89PNG'):
-            problems.append(f'{p["Content-ID"]} is not a PNG')
+        if p.get_content_maintype() == 'image' and p['Content-ID']:
+            sub, raw = p.get_content_subtype(), p.get_content()
+            if sub == 'png' and not raw.startswith(b'\x89PNG'):
+                problems.append(f'{p["Content-ID"]} is not a PNG')
+            elif sub == 'jpeg' and not raw.startswith(b'\xff\xd8\xff'):
+                problems.append(f'{p["Content-ID"]} is not a JPEG')
+            elif sub not in ('png', 'jpeg'):
+                problems.append(f'{p["Content-ID"]} has unsupported image/{sub}')
     for pat, why in [(r'<svg', 'SVG'), (r'<style', '<style>'), (r'<[^>]*\sclass=', 'class='), (r'<script', 'script'),
                      (r'data:image', 'data: image'), (r'rgba?\(', 'rgb() color'), (r'var\(--', 'CSS variable')]:
         if re.search(pat, page):
@@ -448,14 +492,19 @@ def preview(src, out_dir=None, slice_h=1100, open_app=False, silent=False):
         audit['eml'] = {'bytes': len(raw_eml), 'cidImages': len(cid_map), 'problems': problems}
         (out_dir / 'audit.json').write_text(json.dumps(audit, indent=2) + '\n')
     rooster = audit['rooster']
+    metrics = audit.get('metrics') or {}
     if not silent:
         print(f'Preview written to: {out_dir}')
-        print(f'  .eml: {audit["eml"]["bytes"]:,} bytes, {audit["eml"]["cidImages"]} CID PNGs, '
-              f'problems={len(problems)}' + (f' ({"; ".join(problems)})' if problems else ''))
+        print(f'  .eml: {audit["eml"]["bytes"]:,} bytes, {audit["eml"]["cidImages"]} CID images, '
+              f'HTML(cid)={metrics.get("htmlCidBytes", 0) / 1024:.1f} KB'
+              + (' [>102 KB Gmail clip!]' if metrics.get('gmailClipRisk') else '')
+              + f', problems={len(problems)}' + (f' ({"; ".join(problems)})' if problems else ''))
         print(f'  RoosterJS paste: source={rooster.get("pasteSource")} imgs={rooster["imgCount"]}/{audit["input"]["imgCount"]} '
               f'(broken={rooster["brokenImgs"]}, zeroW={rooster["zeroSizeImgs"]}) '
               f'pre={rooster["preCount"]}/{audit["input"]["preCount"]} '
-              f'newlines_ok={rooster["preNewlinesPreserved"]}')
+              f'newlines_ok={rooster["preNewlinesPreserved"]} '
+              f'max_pre_col={metrics.get("maxPreLineLen", 0)} '
+              f'plain_urls={metrics.get("plainTextUrls", 0)}')
         for client, errs in (audit.get('caniemail') or {}).items():
             if isinstance(errs, list) and errs:
                 print(f'  caniemail[{client}]: {len(errs)} issues ({errs[0]})')
@@ -708,6 +757,70 @@ def test(update=False):
                 ('subject: does not inject <h1> into body', '<h1' not in with_ext(hdr_out, '.email.html').read_text()),
             ]:
                 check(f'email_headers: {what}', ok)
+
+        # New Tier 1-3 email enrichments: buttons, progress, chart, columns, preheader, signature, structured plain text
+        sig_dir = work / 'sigs'
+        sig_dir.mkdir()
+        (sig_dir / 'work.md').write_text('**Dan Baker** · Platform Engineering\n\n[Status page](https://status.example.com)\n')
+        rich_md = work / 'rich.md'
+        rich_md.write_text(
+            '---\n'
+            'theme: executive\n'
+            'subject: "Rollout check-in"\n'
+            'preheader: "80% migrated, zero errors"\n'
+            'signature: work\n'
+            '---\n\n'
+            'Status update with [Open Runbook](https://example.com/runbook){.button} '
+            '[Rollback](https://example.com/rollback){.button .bad}\n\n'
+            '[Approve release](https://example.com/approve){.button .ok} '
+            '[View diff](https://example.com/diff){.button .secondary}\n\n'
+            '::: progress\n'
+            '- Database migration: 80%\n'
+            '- API cutover: 3/5\n'
+            ':::\n\n'
+            '::: chart\n'
+            '- Direct: 4,200\n'
+            '- Organic: 3,100\n'
+            ':::\n\n'
+            ':::: columns\n'
+            '::: column\n'
+            'Left column details.\n'
+            ':::\n'
+            '::: column\n'
+            'Right column details.\n'
+            ':::\n'
+            '::::\n'
+        )
+        rich_out = work / 'mail_rich'
+        old_sig_env = os.environ.get('MDGEN_SIGNATURES_DIR')
+        os.environ['MDGEN_SIGNATURES_DIR'] = str(sig_dir)
+        try:
+            err, warns = quiet(email, rich_md, rich_out, clipboard=False, lint=True)
+        finally:
+            if old_sig_env is None:
+                os.environ.pop('MDGEN_SIGNATURES_DIR', None)
+            else:
+                os.environ['MDGEN_SIGNATURES_DIR'] = old_sig_env
+        check('email_rich: builds, lint clean', not err and not warns, str(err) if err else '; '.join(warns))
+        if not err:
+            raw = with_ext(rich_out, '.eml').read_bytes()
+            check('email_rich: .eml structure', not eml_problems(raw), '; '.join(eml_problems(raw)))
+            m = message_from_bytes(raw, policy=policy.default)
+            eml_html_txt = m.get_body(('html',)).get_content()
+            plain_txt = m.get_body(('plain',)).get_content()
+            clip_html_txt = with_ext(rich_out, '.email.html').read_text()
+            for what, ok in [
+                ('preheader present in .eml HTML', '80% migrated, zero errors' in eml_html_txt),
+                ('preheader omitted from clipboard .email.html', '80% migrated, zero errors' not in clip_html_txt),
+                ('signature preset appended', 'Platform Engineering' in clip_html_txt and 'Platform Engineering' in plain_txt),
+                ('structured text/plain preserves link URLs', 'https://example.com/approve' in plain_txt and 'https://status.example.com' in plain_txt),
+                ('structured text/plain includes ASCII progress/chart bars', '[########--]' in plain_txt and '[##########]' in plain_txt),
+                ('buttons rendered as table cells', 'Approve release' in clip_html_txt and 'padding:8px 18px' in clip_html_txt),
+                ('progress bar rendered as % table cells', 'width="80%"' in clip_html_txt and 'width="60%"' in clip_html_txt),
+                ('chart rendered as 3-col table', 'width="52%"' in clip_html_txt and '4,200' in clip_html_txt),
+                ('columns rendered as side-by-side table', 'Left column details.' in clip_html_txt and 'width="48%"' in clip_html_txt),
+            ]:
+                check(f'email_rich: {what}', ok)
 
         print('confluence (storage format)')
         for name in ('confluence', 'examples'):

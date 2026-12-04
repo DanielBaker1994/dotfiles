@@ -37,7 +37,7 @@ async function runCaniemail(html) {
   try {
     const m = await load('doiuse-email');
     const doIUseEmail = m.doIUseEmail || m.default.doIUseEmail;
-    const cidHtml = html.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/g, 'cid:img@mdo');
+    const cidHtml = html.replace(/data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+/g, 'cid:img@mdo');
     for (const client of ['outlook.windows', 'outlook.macos', 'outlook.ios', 'gmail.desktop-webmail']) {
       try {
         const res = doIUseEmail(cidHtml, { emailClients: [client] });
@@ -315,8 +315,20 @@ try {
   );
 
   const caniemail = await runCaniemail(emailHtml);
+  const cidStripped = emailHtml.replace(/data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+/g, 'cid:img@mdo');
+  const htmlCidBytes = Buffer.byteLength(cidStripped, 'utf8');
+  const maxPreLineLen = Math.max(0, ...[...emailHtml.matchAll(/<pre[^>]*>([\s\S]*?)<\/pre>/gi)].flatMap((m) =>
+    m[1].replace(/<[^>]+>/g, '').split('\n').map((l) => l.length)));
   const audit = {
     input: inputStats,
+    metrics: {
+      htmlCidBytes,
+      gmailClipRisk: htmlCidBytes > 102400,
+      maxPreLineLen,
+      wideCodeRisk: maxPreLineLen > 95,
+      plainTextLen: plainText.length,
+      plainTextUrls: (plainText.match(/https?:\/\/\S+/g) || []).length,
+    },
     rooster: {
       pasteSource: roosterResult.beforePasteInfo?.pasteSource,
       pasteType: roosterResult.beforePasteInfo?.pasteType,

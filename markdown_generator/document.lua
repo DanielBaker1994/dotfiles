@@ -140,9 +140,95 @@ local function bullet_list(el)
   return pandoc.Div({ el }, pandoc.Attr('', { 'task-list' }))
 end
 
--- ── fenced divs: callouts, alerts, page breaks ─────────────────────────────
+local function html_escape(s)
+  return (s:gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;'):gsub('"', '&quot;'))
+end
+
+-- Parse a bullet list inside ::: progress or ::: chart into clean data-driven HTML
+local function parse_metric_rows(el)
+  local list
+  for _, b in ipairs(el.content) do
+    if b.t == 'BulletList' then list = b break end
+  end
+  if not list then return nil end
+  local rows = {}
+  for _, item in ipairs(list.content) do
+    local line = stringify(item):gsub('^%s+', ''):gsub('%s+$', '')
+    local label, val = line:match('^(.-)%s*:%s*(.+)$')
+    if label and val and label ~= '' then
+      rows[#rows + 1] = { label = label, val = val }
+    end
+  end
+  return #rows > 0 and rows or nil
+end
+
+local function parse_number(s)
+  local clean = s:gsub(',', '')
+  local num, suf = clean:match('([%d%.]+)%s*([kKmMbB]?)')
+  if not num then return nil end
+  local n = tonumber(num)
+  if not n then return nil end
+  local mult = ({ k = 1e3, K = 1e3, m = 1e6, M = 1e6, b = 1e9, B = 1e9 })[suf] or 1
+  return n * mult
+end
+
+local function build_progress(el)
+  local rows = parse_metric_rows(el)
+  if not rows then return nil end
+  local variant = ''
+  for _, c in ipairs(el.classes) do
+    if c == 'ok' or c == 'warn' or c == 'bad' or c == 'info' then variant = ' ' .. c break end
+  end
+  local out = { '<div class="progress' .. variant .. '">' }
+  for _, r in ipairs(rows) do
+    local a, b = r.val:match('([%d%.]+)%s*/%s*([%d%.]+)')
+    local pct
+    if a and b and tonumber(b) and tonumber(b) > 0 then
+      pct = math.floor(tonumber(a) / tonumber(b) * 100 + 0.5)
+    else
+      local n = tonumber((r.val:gsub(',', ''):match('([%d%.]+)')))
+      pct = n and math.floor(n + 0.5) or 0
+    end
+    pct = math.max(0, math.min(100, pct))
+    local lbl, val = html_escape(r.label), html_escape(r.val)
+    out[#out + 1] = string.format(
+      '<div class="progress-row" data-pct="%d" data-label="%s" data-val="%s">' ..
+      '<div class="progress-head"><span class="progress-label">%s</span><span class="progress-val">%s</span></div>' ..
+      '<div class="progress-track"><div class="progress-fill" style="width:%d%%"></div></div></div>',
+      pct, lbl, val, lbl, val, pct)
+  end
+  out[#out + 1] = '</div>'
+  return pandoc.RawBlock('html', table.concat(out))
+end
+
+local function build_chart(el)
+  local rows = parse_metric_rows(el)
+  if not rows then return nil end
+  local maxv = 0
+  for _, r in ipairs(rows) do
+    r.num = parse_number(r.val) or 0
+    if r.num > maxv then maxv = r.num end
+  end
+  local out = { '<div class="chart">' }
+  for _, r in ipairs(rows) do
+    local pct = maxv > 0 and math.max(2, math.floor(r.num / maxv * 100 + 0.5)) or 0
+    local lbl, val = html_escape(r.label), html_escape(r.val)
+    out[#out + 1] = string.format(
+      '<div class="chart-row" data-pct="%d" data-label="%s" data-val="%s">' ..
+      '<span class="chart-label">%s</span>' ..
+      '<span class="chart-track"><span class="chart-fill" style="width:%d%%"></span></span>' ..
+      '<span class="chart-val">%s</span></div>',
+      pct, lbl, val, lbl, pct, val)
+  end
+  out[#out + 1] = '</div>'
+  return pandoc.RawBlock('html', table.concat(out))
+end
+
+-- ── fenced divs: callouts, alerts, page breaks, progress, charts ───────────
 local function div(el)
   if has_class(el, 'pagebreak') and #el.content == 0 then return PAGEBREAK end
+  if has_class(el, 'progress') then return build_progress(el) end
+  if has_class(el, 'chart') then return build_chart(el) end
   local title = el.attributes.title
   for _, c in ipairs(el.classes) do
     if ALERTS[c] then

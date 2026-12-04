@@ -19,13 +19,15 @@ to: priya@company.com, ops@company.com   # string or YAML list (email)
 cc: lead@company.com                     # string or YAML list (email)
 bcc:                                     # string or YAML list (email)
 subject: "Orders backfill: hold prod run" # email Subject header (quote if it has ':'; does NOT add <h1>)
+preheader: "Hold prod run until index lands" # hidden inbox preview snippet (.eml only; omitted from clipboard paste)
+signature: work                          # appends ~/.config/markdown_generator/signatures/<name>.md (email)
 theme: executive                         # light email themes: executive, paper, catppuccin-latte, gruvbox-light, solarized-light, rose-pine-dawn
 attach:                                  # file path(s), ~ or relative to .md (email)
   - ./query-plan.csv
 ---
 ```
 - **Email note:** Dark themes (`tokyo-night`, `dracula`, `nord`, `terminal`, `catppuccin-mocha`, `gruvbox-dark`, `solarized-dark`, `rose-pine`) automatically fall back to default light in email — omit `theme:` or use a light theme (`executive` is the crisp business default).
-- **PDF/HTML-only front matter** (ignored/stripped in email): `toc: true`, `numbered: true`, `footer: ...`, `paper: a4`, `clean: true`, `::: pagebreak`, `:::: columns`.
+- **PDF/HTML-only front matter** (ignored/stripped in email): `toc: true`, `numbered: true`, `footer: ...`, `paper: a4`, `clean: true`, `::: pagebreak`.
 
 ## Outlook-safe Markdown building blocks
 All blocks below are tested against Legacy Outlook (Word engine), Outlook Web, and Gmail:
@@ -67,7 +69,27 @@ All blocks below are tested against Legacy Outlook (Word engine), Outlook Web, a
    - ```` ```mermaid ```` (flowchart, sequence, state, gantt, etc.), ```` ```dot ```` / ```` ```graphviz ````, ```` ```d2 ```` — **write nodes & edges only; never hardcode colors** (auto-themed from `theme:`).
    - `$inline$` and `$$display$$` TeX math (currency like `$5` stays plain text).
 
-9. **Images** — `![](~/path/to/img.png)` or relative paths (resolved from `.md` folder or `$ASSET_PICTURES_DIRECTORY_GLOBAL`, auto-sized for Outlook).
+9. **Images** — `![](~/path/to/img.png)` or relative paths (resolved from `.md` folder or `$ASSET_PICTURES_DIRECTORY_GLOBAL`, auto-sized for Outlook, oversized opaque photos automatically downscaled & JPEG-compressed to keep `.eml` and clipboard payloads small).
+
+10. **CTA buttons** — `[Open Runbook](https://...){.button}` (variants: `.secondary`, `.ok`, `.warn`, `.bad`). Multiple buttons on one line render side-by-side as bulletproof Outlook table cells.
+
+11. **Zero-image progress bars (`::: progress`) & bar charts (`::: chart`)** — pure percentage-width table cells (work even when images are blocked, Dark Mode native, ASCII fallback in `text/plain`):
+    ```markdown
+    ::: progress
+    - Database migration: 80%
+    - API cutover: 3/5
+    :::
+
+    ::: chart
+    - Direct traffic: 4,200
+    - Organic search: 3,100
+    :::
+    ```
+    (`::: progress` accepts optional `.ok`, `.warn`, `.bad`, `.info` color variants.)
+
+12. **Side-by-side columns (`:::: columns` / `::: column`)** — renders as a percentage-width 1-row table in Outlook and flexbox in HTML/PDF.
+
+13. **Structured `text/plain`** — automatically generated with preserved link URLs (`label (url)`), aligned tables, `[x]`/`[ ]` tasks, and ASCII bars for progress/charts.
 
 ## Restraint rule (match format to weight)
 - **Quick / routine email (1–5 sentences):** Plain prose + optional short bullet list. Do NOT add `theme:`, callout boxes, stats tiles, or badges to a casual note.
