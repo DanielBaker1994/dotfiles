@@ -8,6 +8,7 @@ auto_switch = false
 sidebar_bg = "#121212"
 panel_bg = "#1e1e2e"
 text = "#cdd6f4"
+accent = "#73daca"
 
 [terminal]
 default_shell = ""
