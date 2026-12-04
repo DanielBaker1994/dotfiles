@@ -11,7 +11,8 @@
   mdgen.py node | node-check                                            npm install the node helpers / is it done
 
 OUT is a path without extension (default: next to NOTE.md). Exit 0 = done, and anything
-on stderr is a warning worth showing; 1 = setup problem; 3 = a tool failed.
+on stderr is a warning worth showing; 1 = setup problem; 3 = a tool failed; 4 = polish: the agent
+left the file unchanged (its reply on stdout says why).
 Standard library only. The markdown work is in the pandoc filters (document.lua,
 render.lua, confluence.lua) and the node helpers (render.mjs, email.mjs).
 """
@@ -749,7 +750,7 @@ def polish(src, lines=None, selection=False, note=None):
     if reply:
         print(reply)
     if src.stat().st_mtime_ns == before:
-        raise Fail('email agent left the file unchanged: herdr prefix+a → email', 3)
+        raise Fail('email agent left the file unchanged: herdr prefix+a → email', 4)
 
 
 # ── cli ──────────────────────────────────────────────────────────────────────
