@@ -437,11 +437,18 @@ fix_plugins() {
     done < <(herdr plugin list 2>/dev/null | sed -n 's/^- \([^ ]*\).*\[local:\([^];]*\).*/\1 \2/p')
     return 0
 }
+# latest_tag owner/repo: the newest release tag (rN-sha), empty when offline
+latest_tag() { { curl -fsSL -m 5 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null || true; } | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1; }
 st_app() {
-    local app dst h; app="$(grep "^$1|" <<<"$APPS" | cut -d'|' -f4)"; dst="/Applications/$app.app"; h="$dst/Contents/Resources/setup.sh"
+    local app dst h v tag repo; repo="$(grep "^$1|" <<<"$APPS" | cut -d'|' -f2)"; app="$(grep "^$1|" <<<"$APPS" | cut -d'|' -f4)"
+    dst="/Applications/$app.app"; h="$dst/Contents/Resources/setup.sh"
     [ -e "$dst" ] || { echo "bad|not installed"; return; }
-    [ -x "$h" ] || { echo "bad|$(plist_v "$dst"): older build without its own setup.sh"; return; }
-    "$h" check >/dev/null 2>&1 && echo "ok|$(plist_v "$dst")" || echo "bad|$(plist_v "$dst"): its check fails (./setup.sh check)"
+    v="$(plist_v "$dst")"; tag="$(latest_tag "$repo")"
+    # version 1.0.N and tag rN-sha share N (commit count): older install = update available
+    local n=""; [[ $tag =~ ^r([0-9]+)- ]] && n="${BASH_REMATCH[1]}"
+    if [ -n "$n" ] && [[ ${v##*.} =~ ^[0-9]+$ ]] && ((${v##*.} < n)); then echo "bad|$v installed, $tag released"; return; fi
+    [ -x "$h" ] || { echo "bad|$v: older build without its own setup.sh"; return; }
+    "$h" check >/dev/null 2>&1 && echo "ok|$v${tag:+ (latest $tag)}" || echo "bad|$v: its check fails (./setup.sh check)"
 }
 st_bansho() { st_app bansho; }
 st_twigly() { st_app twigly; }
