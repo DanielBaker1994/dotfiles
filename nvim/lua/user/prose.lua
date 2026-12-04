@@ -4,7 +4,7 @@
 --                                      paper, …). Edits front matter `theme:`
 --                                      when the file has front matter, else the
 --                                      `<div class="doc NAME">` marker on line 1.
---   <leader>mdo / mdp / mde / mdc      HTML / PDF / email (clipboard) / Confluence, via mdgen.py (core.lua).
+--   <leader>mdo / mde / mdc            HTML (+ PDF/PNG) / email (clipboard) / Confluence, via mdgen.py (core.lua).
 --   <leader>mdw                        toggle rebuild on save (core.lua).
 --
 -- Markdown buffers get a clickable winbar: `≡ Prose` (= <leader>mdo),

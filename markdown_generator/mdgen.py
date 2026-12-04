@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mdgen.py: the markdown tool behind nvim <leader>mdo/mdp/mdw/mde/mdc and the EXTERNAL_BUILD_* shell wrappers.
+"""mdgen.py: the markdown tool behind nvim <leader>mdo/mdw/mde/mdc and the EXTERNAL_BUILD_* shell wrappers.
 
   mdgen.py build NOTE.md [OUT] [--open html|pdf|none] [--html-only]   → OUT.html (+ OUT.pdf, OUT.png)
   mdgen.py email NOTE.md [OUT] [--open] [--no-clipboard] [--lint]     → OUT.email.html + OUT.eml, clipboard (+ Outlook draft)
@@ -690,10 +690,36 @@ def herdr(*args):
     return False, f"{err['code']}: {err['message']}" if err else raw.strip(), err and err.get('code')
 
 
+def claude_trust(folder):
+    """Pre-trust folder in ~/.claude.json so Claude doesn't block on the workspace trust dialog."""
+    cfg = Path(os.environ['CLAUDE_CONFIG_DIR']) / '.claude.json' if os.environ.get('CLAUDE_CONFIG_DIR') else HOME / '.claude.json'
+    try:
+        exists = cfg.exists()
+        mode = cfg.stat().st_mode & 0o777 if exists else 0o600
+        data = json.loads(cfg.read_text()) if exists else {}
+    except (OSError, ValueError):
+        return
+    if not isinstance(data, dict):
+        return
+    key = str(Path(folder).resolve())
+    proj = data.setdefault('projects', {}).setdefault(key, {})
+    if proj.get('hasTrustDialogAccepted') is True:
+        return
+    proj['hasTrustDialogAccepted'] = True
+    tmp = cfg.with_name(f'.{cfg.name}.{os.getpid()}.tmp')
+    try:
+        tmp.write_text(json.dumps(data, indent=2) + '\n')
+        os.chmod(tmp, mode)
+        os.replace(tmp, cfg)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+
+
 def agent_ensure():
     """Start the agent in the herdr workspace "email" (created if missing)."""
     if herdr('agent', 'get', AGENT)[0]:
         return
+    claude_trust(AGENT_DIR)
     ok, ws, _ = herdr('workspace', 'list')
     if not ok:
         raise Fail(f'herdr not reachable, is it running? {ws}', 1)
@@ -710,7 +736,8 @@ def agent_ensure():
             raise Fail(f'could not create the herdr workspace "{AGENT}": {c}', 1)
         pane = c['result']['root_pane']['pane_id']
     ok, s, _ = herdr('agent', 'start', AGENT, '--kind', 'claude', '--pane', pane, '--timeout', '90000',
-                     '--', '--tools', 'Read,Edit', '--strict-mcp-config')
+                     '--', '--permission-mode', 'auto', '--tools', 'Read,Edit',
+                     '--strict-mcp-config', '--disable-slash-commands', '--no-chrome')
     if not ok:
         raise Fail(f'email agent did not start: {s}\nIf claude is stuck there: prefix+a → email, ctrl+c twice, retry', 1)
     time.sleep(1.5)  # the TUI drops input sent the instant it is ready

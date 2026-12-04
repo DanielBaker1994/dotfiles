@@ -1,7 +1,7 @@
 local M = {}
 
 -- Markdown: markdown_generator/mdgen.py (python3, standard library), called directly.
---   build      <leader>mdo / mdp / mdw   → <name>.html (+ .pdf, .png)
+--   build      <leader>mdo / mdw         → <name>.html (+ .pdf, .png)
 --   polish     <leader>mdr / :EmailPolish → herdr agent `email` polishes the file in place (email_agent/CLAUDE.md)
 --              <leader>mde               → <name>.email.html + .eml, clipboard + open draft in Outlook
 --   confluence <leader>mdc               → <name>.confluence.html + attachments
@@ -117,7 +117,6 @@ function M.markdown_confluence()
 end
 
 function M.markdown_open() M.markdown_build(0, { open = 'html' }) end
-function M.markdown_open_pdf() M.markdown_build(0, { open = 'pdf' }) end
 
 -- Rebuild on every :w (nothing is opened, so the browser tab just needs a
 -- Cmd+R). Buffer-local; toggled by <leader>mdw or the winbar's live segment.
@@ -138,7 +137,7 @@ function M.markdown_watch_toggle()
             buffer = buf,
             callback = function(ev) M.markdown_build(ev.buf, { open = 'none', quiet = true }) end,
         })
-        vim.notify('Markdown: rebuild on save ON, HTML only (refresh the browser after :w; mdp for the PDF)', vim.log.levels.INFO)
+        vim.notify('Markdown: rebuild on save ON, HTML only (refresh the browser after :w; mdo for the PDF)', vim.log.levels.INFO)
         M.markdown_build(buf, { open = 'html' })
     end
     vim.cmd('redrawstatus!')   -- also repaints the winbar's live segment

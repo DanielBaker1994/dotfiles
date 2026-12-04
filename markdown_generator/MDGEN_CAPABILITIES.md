@@ -7,7 +7,7 @@ Single tool (`~/.dotfiles/markdown_generator/mdgen.py`, shell wrapper `mdgen` in
   - Builds `OUT.email.html` + `OUT.eml` (`X-Unsent: 1`, inline CID PNGs, attachments) and copies rich HTML to the macOS clipboard.
   - `--open` launches `OUT.eml` directly as an editable draft in Legacy Outlook for Mac.
   - Neovim: `<leader>mdr` / `:EmailPolish [note]` (herdr agent `email` polishes the file in place; rules in `email_agent/CLAUDE.md`), `<leader>mde` (build + open Outlook draft, also on the clipboard for replies).
-- `mdgen build NOTE.md [OUT] [--open html|pdf|none] [--html-only]` — `OUT.html` + `.pdf` + `.png` (`<leader>mdo` / `<leader>mdp` / `<leader>mdw`).
+- `mdgen build NOTE.md [OUT] [--open html|pdf|none] [--html-only]` — `OUT.html` + `.pdf` + `.png` (`<leader>mdo` / `<leader>mdw`).
 - `mdgen confluence NOTE.md [OUT]` — `OUT.confluence.html` + `.confluence/` attachments + `.json` (`<leader>mdc`).
 - Legacy shell aliases: `EXTERNAL_BUILD_EMAIL`, `EXTERNAL_BUILD_AND_OPEN_PDF`, `EXTERNAL_BUILD_CONFLUENCE`.
 

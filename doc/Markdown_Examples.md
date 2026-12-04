@@ -194,7 +194,7 @@ pandoc -f gfm+definition_lists+fenced_divs+attributes+implicit_figures
   → weasyprint .pdf → pdftoppm .png (background)
 ```
 
-nvim: `<leader>mdo` build + open HTML · `<leader>mdp` build + open PDF ·
+nvim: `<leader>mdo` build + open HTML ·
 `<leader>mdw` rebuild on every `:w` (winbar `○ live` / `● live`; Cmd+R the
 browser) · `<leader>mds` pick a style · `<leader>mdi` insert a snippet.
 Warnings (missing image, bad mermaid / math) arrive as a WARN notification

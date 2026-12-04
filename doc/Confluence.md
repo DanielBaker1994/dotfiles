@@ -30,7 +30,7 @@ All markdown targets, one tool (`markdown_generator/mdgen.py`):
 
 | Key | Command | Output |
 |---|---|---|
-| `<leader>mdo` / `mdp` | `mdgen build` | `.html` `.pdf` `.png` |
+| `<leader>mdo` | `mdgen build` | `.html` `.pdf` `.png` |
 | `<leader>mdw` | `mdgen build --html-only` on every `:w` | `.html` |
 | `<leader>mde` | `mdgen email` | `.email.html` `.eml` + clipboard (Outlook) |
 | `<leader>mdc` | `mdgen confluence` | `.confluence.html` + `.confluence/` + `.json` |

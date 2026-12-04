@@ -3,7 +3,7 @@
   "effortLevel": "low",
   "claudeMdExcludes": ["**/.dotfiles/CLAUDE.md", "**/.dotfiles/notes.txt", "**/.claude/CLAUDE.md"],
   "permissions": {
-    "defaultMode": "acceptEdits",
+    "defaultMode": "auto",
     "allow": ["Read(~/**)", "Edit(~/**/*.md)"]
   }
 }
