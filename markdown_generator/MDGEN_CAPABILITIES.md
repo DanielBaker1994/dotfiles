@@ -1,0 +1,73 @@
+# mdgen Capabilities & Authoring Reference
+
+Single tool (`~/.dotfiles/markdown_generator/mdgen.py`, shell wrapper `mdgen` in `bash/external.sh`) turns Markdown into **HTML/PDF/PNG**, **Outlook-safe email**, or **Confluence storage format**.
+
+## Commands & Neovim keys
+- `mdgen email NOTE.md [OUT] [--open] [--no-clipboard] [--lint]`
+  - Builds `OUT.email.html` + `OUT.eml` (`X-Unsent: 1`, inline CID PNGs, attachments) and copies rich HTML to the macOS clipboard.
+  - `--open` launches `OUT.eml` directly as an editable draft in Legacy Outlook for Mac.
+  - Neovim: `<leader>mdr` (polish open buffer in-place, Claude sonnet/low), `:EmailPolish [note]`, `<leader>mde` (build + open Outlook draft), `<leader>mdy` (clipboard only, for replies).
+- `mdgen build NOTE.md [OUT] [--open html|pdf|none] [--html-only]` — `OUT.html` + `.pdf` + `.png` (`<leader>mdo` / `<leader>mdp` / `<leader>mdw`).
+- `mdgen confluence NOTE.md [OUT]` — `OUT.confluence.html` + `.confluence/` attachments + `.json` (`<leader>mdc`).
+- Legacy shell aliases: `EXTERNAL_BUILD_EMAIL`, `EXTERNAL_BUILD_AND_OPEN_PDF`, `EXTERNAL_BUILD_CONFLUENCE`.
+
+## YAML front matter
+```yaml
+---
+to: priya@company.com, ops@company.com   # string or YAML list (email)
+cc: lead@company.com                     # string or YAML list (email)
+bcc:                                     # string or YAML list (email)
+subject: "Orders backfill: hold prod run" # email Subject header (quote if it has ':'; does NOT add <h1>)
+theme: executive                         # light email themes: executive, paper, catppuccin-latte, gruvbox-light, solarized-light, rose-pine-dawn
+attach:                                  # file path(s), ~ or relative to .md (email)
+  - ./query-plan.csv
+---
+```
+- **Email note:** Dark themes (`tokyo-night`, `dracula`, `nord`, `terminal`, `catppuccin-mocha`, `gruvbox-dark`, `solarized-dark`, `rose-pine`) automatically fall back to default light in email — omit `theme:` or use a light theme (`executive` is the crisp business default).
+- **PDF/HTML-only front matter** (ignored/stripped in email): `toc: true`, `numbered: true`, `footer: ...`, `paper: a4`, `clean: true`, `::: pagebreak`, `:::: columns`.
+
+## Outlook-safe Markdown building blocks
+All blocks below are tested against Legacy Outlook (Word engine), Outlook Web, and Gmail:
+
+1. **Metric tiles (`::: stats`)** — horizontal KPI cards (great for 2–4 headline numbers in status updates):
+   ```markdown
+   ::: stats
+   - **38%** p95 latency
+   - **99.97%** uptime
+   - **12** services
+   :::
+   ```
+
+2. **Semantic callouts (`::: KIND` or `::: {.KIND title="Custom Title"}`)** — tinted box with colored left accent bar. The label is generated automatically; **do not repeat the label inside the text**.
+   - Kinds: `tldr`, `summary`, `decision`, `action`, `risk`, `breaking`, `deprecated`, `rollback`, `perf`, `question`, `example`.
+   ```markdown
+   ::: decision
+   Ship the index on Thursday rather than partitioning the table.
+   :::
+   ```
+
+3. **GitHub alerts (5 exact types)** — `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]` (or `::: warning` / `::: {.warning title="..."}`).
+
+4. **Status badges (inline pill chips)** — ideal in status tables or next to milestone lines:
+   - `<span class="badge ok">Shipped</span>` (green)
+   - `<span class="badge warn">At risk</span>` (amber)
+   - `<span class="badge bad">Blocked</span>` (red)
+   - `<span class="badge info">In review</span>` (blue)
+   - `<span class="badge muted">Deferred</span>` (grey)
+   - `<span class="badge accent">New</span>` (purple)
+
+5. **Tables & CSV fences** — standard GFM pipe tables, or a ```` ```csv ```` / ```` ```tsv ```` fence (auto-converted to a styled table; first row = header).
+
+6. **Task lists** — `- [x] done` / `- [ ] todo` (rendered as clean `☑` / `☐` lines with no stray bullets).
+
+7. **Code & diff blocks** — fenced with language tag (```` ```sql ````, ```` ```bash ````, ```` ```python ````, ```` ```diff ````, ```` ```log ````, ```` ```json ````, ```` ```yaml ````). Auto-labeled with language name; `diff` highlights `+`/`-`/hunks. Use inline `` `code` `` for identifiers, tables, paths, flags.
+
+8. **Diagrams & math (auto-rendered to 2× inline PNGs in email)**:
+   - ```` ```mermaid ```` (flowchart, sequence, state, gantt, etc.), ```` ```dot ```` / ```` ```graphviz ````, ```` ```d2 ```` — **write nodes & edges only; never hardcode colors** (auto-themed from `theme:`).
+   - `$inline$` and `$$display$$` TeX math (currency like `$5` stays plain text).
+
+9. **Images** — `![](~/path/to/img.png)` or relative paths (resolved from `.md` folder or `$ASSET_PICTURES_DIRECTORY_GLOBAL`, auto-sized for Outlook).
+
+## Restraint rule (match format to weight)
+- **Quick / routine email (1–5 sentences):** Plain prose + optional short bullet list. Do NOT add `theme:`, callout boxes, stats tiles, or badges to a casual note.
+- **Status update / technical writeup / exec summary:** Use `::: tldr` or `::: stats` for headline metrics, tables + `<span class="badge ...">` for status rows, `::: decision` / `::: risk` / `> [!WARNING]` for critical callouts, and `- [ ]` for action items — only where the draft's content genuinely calls for them.

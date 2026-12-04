@@ -85,6 +85,18 @@ vim.keymap.set('n', '<leader>sp', db.search_parent_from_buffer, { desc = 'Grep P
 vim.keymap.set('n', '<leader>mdo', db.markdown_open, { desc = 'Markdown: build HTML/PDF/PNG and open the HTML' })
 vim.keymap.set('n', '<leader>mdp', db.markdown_open_pdf, { desc = 'Markdown: build and open the PDF' })
 vim.keymap.set('n', '<leader>mdw', db.markdown_watch_toggle, { desc = 'Markdown: toggle rebuild on save' })
+vim.api.nvim_create_user_command('EmailPolish', function(o)
+    local opts = { instruction = o.args }
+    if o.range == 2 then
+        opts.line1, opts.line2 = o.line1, o.line2
+    end
+    db.markdown_email_polish(opts)
+end, { nargs = '?', range = true, desc = 'Polish email draft in-place (Claude sonnet/low)' })
+
+vim.keymap.set('n', '<leader>mdr', function() db.markdown_email_polish() end,
+    { desc = 'Markdown: polish email buffer in-place (Claude sonnet/low)' })
+vim.keymap.set('x', '<leader>mdr', ":<C-u>'<,'>EmailPolish<CR>",
+    { desc = 'Markdown: polish selected email lines (Claude sonnet/low)' })
 vim.keymap.set('n', '<leader>mde', db.markdown_email, { desc = 'Markdown: open email draft in Outlook (+ clipboard & .eml)' })
 vim.keymap.set('n', '<leader>mdy', db.markdown_email_yank, { desc = 'Markdown: yank email to clipboard (+ .eml, for replies)' })
 vim.keymap.set('n', '<leader>mdc', db.markdown_confluence, { desc = 'Markdown: Confluence storage format (+ attachments)' })

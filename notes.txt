@@ -42,13 +42,14 @@ Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
 
 ```bash
 mdgen build note.md            # nvim <leader>mdo / mdp: note.html .pdf .png  (mdw = html only on every :w)
-mdgen email note.md --open     # nvim <leader>mde: open draft in Legacy Outlook (+ clipboard); <leader>mdy = clipboard only (replies)
+mdgen email note.md --open     # nvim <leader>mdr: polish in-place (sonnet/low); <leader>mde: Outlook draft; <leader>mdy: clipboard only
 mdgen confluence note.md       # nvim <leader>mdc: note.confluence.html + attachments, for the Confluence skill
 ./setup.sh test                # regression check (--update after an intended look change)
 ```
 
 One tool: `markdown_generator/mdgen.py` (python3, standard library) runs pandoc + the Lua filters + the node
-helpers. Confluence details: `doc/Confluence.md`.
+helpers. Capabilities & email/doc syntax reference (also wired into `<leader>mdr`): `markdown_generator/MDGEN_CAPABILITIES.md`.
+Confluence details: `doc/Confluence.md`.
 
 ## Terminal
 
