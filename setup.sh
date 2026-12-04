@@ -598,9 +598,12 @@ apps() (
     plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
     install_one() {
         local name=$1 repo=$2 asset=$3 app=$4 zip=$5
-        local dst="/Applications/$app.app" tmp old="" new="" want="" got
-        local url="https://github.com/$repo/releases/latest/download/$asset"
-        printf '\n\033[1;36m== %s ==\033[0m\n' "$name"
+        local dst="/Applications/$app.app" tmp old="" new="" want="" got tag url
+        # the exact latest tag from the API: the releases/latest redirect can lag minutes behind a new release
+        tag="$({ curl -fsSL "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null || true; } | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+        if [ -n "$tag" ]; then url="https://github.com/$repo/releases/download/$tag/$asset"
+        else url="https://github.com/$repo/releases/latest/download/$asset"; fi
+        printf '\n\033[1;36m== %s %s ==\033[0m\n' "$name" "${zip:+(from $zip)}${zip:-${tag:-latest}}"
         tmp="$(mktemp -d)"
         if [ -z "$zip" ]; then
             zip="$tmp/$asset"
