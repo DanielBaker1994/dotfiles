@@ -27,7 +27,7 @@ worktree PAY-1234 ~/src/twigly        # no questions
 ```
 
 Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).
-herdr prefix+n makes worktrees too when `export WORKTREE_ON_CREATE=true` is in `~/external/.bashrc`.
+herdr prefix+n makes worktrees too when `worktree_on_create = true` is in `~/external/dotfiles.toml`.
 Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
 
 ## Neovim

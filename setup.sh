@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # setup.sh: the ONLY setup/install/check script for this repo. Never add another; add a subcommand here.
-#   ./setup.sh               interactive: checks everything, asks before each fix (answer a = yes to all)
-#   ./setup.sh -y [CMD]      same, every question answered yes
+#   ./setup.sh               menu: every item ✔/✘; pick (enter = every ✘), see the commands, confirm
+#   ./setup.sh -y [CMD]      same, every question answered yes (menu: fixes every ✘)
 #   ./setup.sh check         read-only: dependencies first, then build, symlinks, ~/external, worktrees
 #   ./setup.sh install       everything, no questions: dependencies, symlinks, herdr plugins, build, apps, macOS tweaks
 #   ./setup.sh plan          print every command `install` would run, change nothing (also: ./setup.sh plan apps)
 #   ./setup.sh deps          brew install every missing dependency (the DEPS table below)
-#   ./setup.sh fix           repair symlinks and create missing ~/external toml placeholders
+#   ./setup.sh fix           repair symlinks, create missing ~/external files (dotfiles.toml from dotfiles.example.toml)
 #   ./setup.sh build         build herdr-pick (sesh/bin/herdr-pick; prefix+w also rebuilds it when stale)
 #   ./setup.sh node          npm install the markdown node helpers (log: ~/.local/share/markdown_generator/npm-install.log)
 #   ./setup.sh apps [NAME|ZIP]  install/update bansho, twigly, murmur from their GitHub release (or a downloaded zip)
 #   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
 #   ./setup.sh sudo-cache    one sudo password lasts 60 min in every terminal (off: sudo rm /etc/sudoers.d/dotfiles)
+#   ./setup.sh logs [NAME]   every log file (dotfiles, mdgen, bansho, twigly, murmur); NAME: its last 40 lines
 #   ./setup.sh test          markdown regression check: mdgen.py test (--update records a new baseline)
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -295,22 +296,61 @@ repos_check() {
     ((n)) || ok "$(find "$HOME/src" -mindepth 2 -maxdepth 2 -name .git | wc -l | tr -d ' ') repos in ~/src, none left in ~ or ~/.config"
 }
 
+# ---- settings: ~/external/dotfiles.toml (this Mac's choices, never in the repo) ----
+
+SETTINGS="$HOME/external/dotfiles.toml"
+SETTING_KEYS="worktree_on_create sudo_cache"
+LEGACY_WT='^[[:space:]]*(export[[:space:]]+)?WORKTREE_ON_CREATE='
+# setting KEY: its value (quotes + trailing comment stripped); empty when unset
+setting() {
+    { sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SETTINGS" 2>/dev/null || true; } | tail -1 |
+        sed -E 's/[[:space:]]*#.*$//; s/^"(.*)"$/\1/'
+}
+legacy_wt_files() { local f; for f in "$HOME/external/.bash_profile" "$HOME/external/.bashrc"; do grep -qsE "$LEGACY_WT" "$f" && echo "$f"; done; return 0; }
+
+settings_check() {
+    local k n=0
+    [ -f "$SETTINGS" ] || { bad "~/external/dotfiles.toml missing (this Mac's settings)" "$DOT/setup.sh fix"; return 1; }
+    ok "~/external/dotfiles.toml: worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache)"
+    while IFS= read -r k; do
+        [[ " $SETTING_KEYS " == *" $k "* ]] || { bad "~/external/dotfiles.toml: unknown key $k" "keys: $SETTING_KEYS"; n=1; }
+    done < <(sed -nE 's/^[[:space:]]*([a-z_]+)[[:space:]]*=.*/\1/p' "$SETTINGS")
+    for k in $(legacy_wt_files); do bad "$(tl "$k"): old WORKTREE_ON_CREATE export (now worktree_on_create in dotfiles.toml)" "$DOT/setup.sh fix"; n=1; done
+    return "$n"
+}
+
+# create dotfiles.toml from the template; an old WORKTREE_ON_CREATE=true export becomes worktree_on_create = true
+settings_fix() {
+    local f v
+    [ -f "$SETTINGS" ] || run cp "$DOT/dotfiles.example.toml" "$SETTINGS"
+    for f in $(legacy_wt_files); do
+        v="$(sed -nE "s/$LEGACY_WT//p" "$f" | tail -1 | tr -d "\"'")"
+        [ "$v" = true ] && run sed -i '' -E 's/^worktree_on_create[[:space:]]*=.*/worktree_on_create = true/' "$SETTINGS"
+        run sed -i '' -E "/$LEGACY_WT/d" "$f"
+    done
+}
+
+# set KEY VALUE in dotfiles.toml
+setting_set() { run sed -i '' -E "s/^$1[[:space:]]*=.*/$1 = $2/" "$SETTINGS"; }
+
 # ---- check: read-only, prints the fix for each ✘ ----
 
-# WORKTREE_ON_CREATE, base, Twigly script as bash/worktree.sh reads them from ~/external (shell env ignored)
+# worktree_on_create, base, Twigly script exactly as bash/worktree.sh reads them (shell env ignored)
 wt_settings() { env -u WORKTREE_ON_CREATE -u WORKTREE_BASE -u TWIGLY_SCRIPT "$DOT/bash/worktree.sh" --settings; }
 
 check() {
-    local t on base twigly n tt="$HOME/external/twigly.toml" log="$HOME/.cache/herdr-pick/worktree.log"
+    local t on base twigly n tt="$HOME/external/twigly.toml" log="$HOME/Library/Logs/dotfiles/worktree.log"
     { read -r on; read -r base; read -r twigly; } < <(wt_settings)
     hd "Dependencies (DEPS in setup.sh)"
     deps_check || bad "missing dependencies" "$DOT/setup.sh deps"
     python3 "$MDGEN" node-check 2>/dev/null && ok "mdgen node helpers (npm install)" || bad "mdgen node helpers not installed (mermaid, math, email)" "$DOT/setup.sh node"
     [ -x "$twigly" ] && ok "Twigly script  $(tl "$twigly")" || bad "Twigly script missing: $twigly" "$DOT/setup.sh apps twigly"
 
-    hd "Prompts"
-    sudo_cache_ok && ok "sudo password cached 60 min, all terminals ($SUDO_CACHE)" ||
-        bad "sudo asks again every 5 min and in every tab" "$DOT/setup.sh sudo-cache"
+    hd "Settings (~/external/dotfiles.toml)"
+    settings_check
+    if [ "$(setting sudo_cache)" = false ]; then ok "sudo cache off (sudo_cache = false)"
+    elif sudo_cache_ok; then ok "sudo password cached 60 min, all terminals ($SUDO_CACHE)"
+    else bad "sudo asks again every 5 min and in every tab (sudo_cache = true)" "$DOT/setup.sh sudo-cache"; fi
 
     hd "Repos (~/src/<repo>, CONVENTIONS.md)"
     repos_check
@@ -343,11 +383,8 @@ check() {
     else
         bad "~/external/twigly.toml missing (worktree repo list)" "open Twigly.app once, add repos"
     fi
-    if [[ $on == true ]]; then
-        ok "WORKTREE_ON_CREATE=true  (prefix+n makes worktrees in $(tl "$base"))"
-    else
-        bad "WORKTREE_ON_CREATE is off (prefix+n makes a plain folder)" "echo 'export WORKTREE_ON_CREATE=true' >> ~/external/.bashrc"
-    fi
+    if [[ $on == true ]]; then ok "worktree_on_create = true  (prefix+n makes worktrees in $(tl "$base"))"
+    else ok "worktree_on_create = ${on:-false}  (prefix+n makes a plain folder; turn on in ~/external/dotfiles.toml)"; fi
     grep -q 'connect-herdr.sh new' "$DOT/herdr/config.toml" && ok "prefix+n bound in herdr/config.toml" || bad "prefix+n not bound" "check herdr/config.toml"
 
     if [ -f "$log" ]; then
@@ -359,54 +396,77 @@ check() {
     cat <<EOF
   prefix+n                        herdr/config.toml  -> sesh/connect-herdr.sh new
   type a new name, enter          sesh/bin/herdr-pick new (newspace.rs)
-  bash/worktree.sh --hook NAME    exits 3 if WORKTREE_ON_CREATE != true -> plain folder
+  bash/worktree.sh --hook NAME    exits 3 unless worktree_on_create = true -> plain folder
   pick repos (fzf)                list from ~/external/twigly.toml
   Twigly twigly-wt.sh create      -> $(tl "$base")/NAME/<repo>, branch NAME
   space opens there               saved to ~/external/sesh-created.toml
 EOF
 }
 
-# ---- install: everything ----
+# ---- items: one status + one fix each; the menu, install and plan all use these ----
+# st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
+ITEMS="deps node links settings build plugins bansho twigly murmur sudo macos"
 
-install() {
-    set -e
-    dry || sudo_keepalive || exit 1   # one password prompt for the whole run
-    hd "Dependencies"
-    sudo_cache_ok || sudo_cache_fix
-    deps_fix
-    python3 "$MDGEN" node-check || run python3 "$MDGEN" node   # markdown node helpers (mermaid, math, email)
-    run sudo ln -sf /Applications/Ghostty.app/Contents/MacOS/ghostty /usr/local/bin/ghostty
-    hd "Symlinks"
-    links_fix
+st_deps() {
+    local d w m=()
+    for d in "${DEPS[@]}"; do w="${d%%|*}"; have "$w" || m+=("$(basename "$w")"); done
+    ((${#m[@]})) && echo "bad|missing: ${m[*]}" || echo "ok|${#DEPS[@]} tools (DEPS)"
+}
+fix_deps() { deps_fix; }
+st_node() { python3 "$MDGEN" node-check >/dev/null 2>&1 && echo "ok|mdgen node helpers" || echo "bad|mdgen node helpers not installed"; }
+fix_node() { python3 "$MDGEN" node-check >/dev/null 2>&1 || run python3 "$MDGEN" node; }
+st_links() { links_check >/dev/null 2>&1 && echo "ok|${#LINKS[@]} symlinks + sesh tomls" || echo "bad|$(links_check 2>&1 | grep -c '✘') to fix"; }
+fix_links() { links_fix; }
+st_settings() { settings_check >/dev/null 2>&1 && echo "ok|worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache)" || echo "bad|dotfiles.toml missing or has an old/unknown key"; }
+fix_settings() { settings_fix; }
+st_build() { [ -x "$BIN" ] && ! stale && echo "ok|herdr-pick" || echo "bad|herdr-pick not built or older than its source"; }
+fix_build() { { [ -x "$BIN" ] && ! stale; } || { build && try herdr server reload-config; }; }
+st_plugins() {
+    command -v herdr >/dev/null || { echo "ok|herdr not installed: skipped"; return; }
+    local p l m=(); l="$(herdr plugin list 2>/dev/null)"
+    for p in "$DOT"/herdr/plugins/*/; do p="${p%/}"; [[ $l == *"local:$p"* ]] || m+=("${p##*/}"); done
+    ((${#m[@]})) && echo "bad|not linked: ${m[*]}" || echo "ok|herdr plugins linked"
+}
+fix_plugins() {
+    local p id path
+    command -v herdr >/dev/null || return 0
+    for p in "$DOT"/herdr/plugins/*/; do try herdr plugin link "${p%/}"; done
+    # unlink registered plugins whose folder is gone (they warn in `herdr plugin list`)
+    while read -r id path; do
+        [ -n "$id" ] && [ ! -d "$path" ] && try herdr plugin unlink "$id"
+    done < <(herdr plugin list 2>/dev/null | sed -n 's/^- \([^ ]*\).*\[local:\([^];]*\).*/\1 \2/p')
+    return 0
+}
+st_app() {
+    local app dst h; app="$(grep "^$1|" <<<"$APPS" | cut -d'|' -f4)"; dst="/Applications/$app.app"; h="$dst/Contents/Resources/setup.sh"
+    [ -e "$dst" ] || { echo "bad|not installed"; return; }
+    [ -x "$h" ] || { echo "bad|$(plist_v "$dst"): older build without its own setup.sh"; return; }
+    "$h" check >/dev/null 2>&1 && echo "ok|$(plist_v "$dst")" || echo "bad|$(plist_v "$dst"): its check fails (./setup.sh check)"
+}
+st_bansho() { st_app bansho; }
+st_twigly() { st_app twigly; }
+st_murmur() { st_app murmur; }
+fix_bansho() { apps bansho; }
+fix_twigly() { apps twigly; }
+fix_murmur() { apps murmur; }
+st_sudo() {
+    [ "$(setting sudo_cache)" = false ] && { echo "ok|off (sudo_cache = false)"; return; }
+    sudo_cache_ok && echo "ok|one password, 60 min, every terminal" || echo "bad|sudo asks every 5 min in every tab"
+}
+fix_sudo() { [ "$(setting sudo_cache)" = false ] || sudo_cache_ok || sudo_cache_fix; }
+macos_gaps() {
+    local g=()
+    [ "$(defaults read com.apple.controlcenter AutoHideMenuBarOption 2>/dev/null)" = 3 ] || g+=("menu bar hides")
+    [ "$(defaults read com.apple.spaces spans-displays 2>/dev/null)" = 1 ] || g+=("separate Spaces per display")
+    [ -L /usr/local/bin/ghostty ] || g+=("no ghostty CLI link")
+    [[ "$(uname -m)" != arm64 ]] || pgrep -q oahd || g+=("no Rosetta")
+    echo "${g[*]}"
+}
+st_macos() { local g; g="$(macos_gaps)"; [ -z "$g" ] && echo "ok|menu bar, Spaces, ghostty CLI, Rosetta" || echo "bad|$g"; }
+fix_macos() {
+    [ -L /usr/local/bin/ghostty ] || run sudo ln -sf /Applications/Ghostty.app/Contents/MacOS/ghostty /usr/local/bin/ghostty
     # Rosetta 2 for Intel-only apps on Apple silicon (oahd is its daemon)
-    if [[ "$(uname -m)" == "arm64" ]] && ! pgrep -q oahd; then
-        run sudo softwareupdate --install-rosetta --agree-to-license
-    fi
-
-    if command -v herdr >/dev/null; then
-        hd "herdr plugins"
-        for plugin in "$DOT"/herdr/plugins/*/; do try herdr plugin link "${plugin%/}"; done
-        # unlink registered plugins whose folder is gone (they warn in `herdr plugin list`)
-        while read -r id path; do
-            [ -n "$id" ] && [ ! -d "$path" ] && try herdr plugin unlink "$id"
-        done < <(herdr plugin list 2>/dev/null | sed -n 's/^- \([^ ]*\).*\[local:\([^];]*\).*/\1 \2/p')
-
-        hd "herdr prefix+w picker (herdr-pick)"
-        build || warn "herdr-pick did not build (needs cargo: brew install rust). Retry: $DOT/setup.sh build"
-        try herdr server reload-config
-    fi
-
-    # bansho, twigly, murmur: installed from their latest GitHub release, never built here
-    hd "Apps"
-    if ! dry && [ ! -t 0 ]; then
-        echo "Non-interactive: skipped the apps. Run: $DOT/setup.sh apps"
-    elif ask "Install/update bansho, twigly and murmur from GitHub releases now?"; then
-        apps || warn "apps failed; re-run: $DOT/setup.sh apps"
-    else
-        echo "Skipped. Later: $DOT/setup.sh apps"
-    fi
-
-    hd "macOS settings"
+    [[ "$(uname -m)" != arm64 ]] || pgrep -q oahd || run sudo softwareupdate --install-rosetta --agree-to-license
     # menu bar never auto-hides (macOS 26+: AutoHideMenuBarOption 3 = Never overrides _HIHideMenuBar)
     run defaults write NSGlobalDomain _HIHideMenuBar -bool false
     run defaults write com.apple.controlcenter AutoHideMenuBarOption -int 3
@@ -414,10 +474,84 @@ install() {
     try killall ControlCenter Finder
     # "Displays have separate Spaces" off (needs logout/login)
     run defaults write com.apple.spaces spans-displays -bool true
+}
+title() { case $1 in deps) echo "Dependencies" ;; node) echo "mdgen node helpers" ;; links) echo "Symlinks + ~/external files" ;;
+    settings) echo "Settings (~/external/dotfiles.toml)" ;; build) echo "herdr prefix+w picker" ;; plugins) echo "herdr plugins" ;;
+    sudo) echo "sudo cache" ;; macos) echo "macOS settings" ;; *) echo "$1 (app)" ;; esac; }
 
+# run_items NAME...: each fix under a heading; a failure is reported and the rest still run
+run_items() {
+    local i f=()
+    for i in "$@"; do hd "$(title "$i")"; "fix_$i" || { warn "$i failed: retry the ✘ command above"; f+=("$i"); }; done
+    ((${#f[@]} == 0))
+}
+
+# ---- install: every item, no questions (the apps ask once unless -y) ----
+
+install() {
+    local todo; read -ra todo <<<"$ITEMS"
+    dry || sudo_keepalive || exit 1   # one password prompt for the whole run
+    if ! dry && [ ! -t 0 ]; then   # the apps need a person for the privacy panes
+        todo=(deps node links settings build plugins sudo macos); echo "Non-interactive: skipping the apps. Run: $DOT/setup.sh apps"
+    elif ! ask "Install/update bansho, twigly and murmur from GitHub releases too?"; then
+        todo=(deps node links settings build plugins sudo macos)
+    fi
+    run_items "${todo[@]}" || true
     dry && { echo; echo "Plan only: nothing was changed. Run it: $DOT/setup.sh install"; return 0; }
+    echo; echo "Done. Backups (if any) are under: $BACKUP_PREFIX-*   Re-check: $DOT/setup.sh check"
+}
+
+# ---- menu: plain ./setup.sh ----
+
+menu() {
+    local i n=0 st d all=() bads=() pick=() a w
+    hd "dotfiles: this Mac   (./setup.sh check = full report, plan = every install command)"
+    for i in $ITEMS; do
+        n=$((n + 1)); all+=("$i"); IFS='|' read -r st d <<<"$("st_$i")"
+        if [ "$st" = ok ]; then printf '  %2d \033[32m✔\033[0m %-9s \033[2m%s\033[0m\n' "$n" "$i" "$d"
+        else printf '  %2d \033[31m✘\033[0m %-9s %s\n' "$n" "$i" "$d"; bads+=("$i"); fi
+    done
+    printf '   e   edit ~/external/dotfiles.toml (settings)    l   logs    q   quit\n'
+    if [ "${YES_ALL:-0}" = 1 ]; then a=""; else
+        read -rp "Fix which? [enter = every ✘ (${#bads[@]}), numbers like 1 7, a = all] " a || a=q; fi
+    case "$a" in
+        q*) return 0 ;;
+        e) [ -f "$SETTINGS" ] || settings_fix; "${EDITOR:-nvim}" "$SETTINGS"; return 0 ;;
+        l) logs_cmd; return 0 ;;
+        a) pick=("${all[@]}") ;;
+        "") pick=("${bads[@]}") ;;
+        *) for w in $a; do [[ $w =~ ^[0-9]+$ ]] && ((w >= 1 && w <= ${#all[@]})) && pick+=("${all[w - 1]}") || { warn "skipping '$w'"; }; done ;;
+    esac
+    ((${#pick[@]})) || { echo "Nothing to fix."; return 0; }
+    hd "Plan: ${pick[*]}"
+    (export DRY=1; run_items "${pick[@]}") || true
     echo
-    echo "Done. Backups (if any) are under: $BACKUP_PREFIX-*"
+    ask "Run these commands?" || { echo "Nothing changed."; return 0; }
+    sudo_keepalive || exit 1
+    run_items "${pick[@]}" && ok "done: ${pick[*]}" || warn "some items failed (above); ./setup.sh check for details"
+}
+
+# ---- logs: every log the dotfiles and the apps write ----
+
+# logs [NAME]: list them; with NAME (dotfiles, mdgen, bansho, twigly, murmur), the last 40 lines of each
+logs_cmd() {
+    local name app h f
+    {
+        printf 'dotfiles|%s\n' "$HOME/Library/Logs/dotfiles/worktree.log"
+        printf 'mdgen|%s\n' "$HOME/.local/share/markdown_generator/npm-install.log"
+        while IFS='|' read -r name _ _ app; do
+            h="/Applications/$app.app/Contents/Resources/setup.sh"
+            [ -n "$name" ] && [ -x "$h" ] && "$h" logs 2>/dev/null | sed "s|^|$name\||"
+        done <<<"$APPS"
+    } | while IFS='|' read -r name f; do
+        [ -n "${1:-}" ] && [ "$name" != "$1" ] && continue
+        if [ -z "${1:-}" ]; then
+            [ -e "$f" ] && printf '  %-9s %s  \033[2m%s, %s\033[0m\n' "$name" "$(tl "$f")" "$(du -h "$f" | cut -f1 | tr -d ' ')" "$(stat -f '%Sm' -t '%F %R' "$f")" ||
+                printf '  %-9s %s  \033[2m(not written yet)\033[0m\n' "$name" "$(tl "$f")"
+        elif [ -f "$f" ]; then
+            hd "$(tl "$f")"; show tail -n 40 "$f"; tail -n 40 "$f"
+        fi
+    done
 }
 
 # ---- apps: bansho, twigly, murmur from the one GitHub release each repo's `make release` publishes ----
@@ -568,41 +702,20 @@ echo "clipboard ready: ~/bin/clip + ~/.vimrc yank maps"
 REMOTE
 }
 
-# ---- interactive: check, then ask about each fix ----
-
-interactive() {
-    check
-    echo
-    local t ext="$HOME/external/.bashrc"
-    deps_check >/dev/null || ASK=1 deps_fix
-    sudo_cache_ok || { ask "Cache the sudo password for 60 min in every terminal?" && sudo_cache_fix; }
-    python3 "$MDGEN" node-check || { ask "npm install the markdown node helpers (mermaid, math, email; ~1 min)?" && python3 "$MDGEN" node; }
-    links_check >/dev/null || { ask "Fix symlinks and ~/external toml files?" && links_fix; }
-    { [ ! -x "$BIN" ] || stale; } && ask "Build herdr-pick?" && build
-    if [[ $(wt_settings | head -1) == true ]]; then
-        ask "prefix+n makes worktrees (on). Turn it off?" && for t in "$HOME/external/.bash_profile" "$ext"; do
-            [ -f "$t" ] && sed -i '' -E '/^[[:space:]]*(export[[:space:]]+)?WORKTREE_ON_CREATE=/d' "$t"
-        done
-    else
-        ask "Make Twigly worktrees when prefix+n creates a space?" && echo 'export WORKTREE_ON_CREATE=true' >>"$ext"
-    fi
-    ask "Run the full install too (brew fonts, herdr plugins, apps, macOS tweaks)?" && install
-    echo "Done. Re-check any time: ./setup.sh check"
-}
-
 [ "${1:-}" = -y ] && { export YES_ALL=1; shift; }
 case "${1:-}" in
-    "") if [ -t 0 ]; then interactive; else install; fi ;;
+    "") if [ -t 0 ]; then menu; else install; fi ;;
     install) install ;;
     plan) shift; export DRY=1; if [ "${1:-}" = apps ]; then shift; apps "$@"; else install; fi ;;
     check) check ;;
-    fix) links_fix ;;
+    fix) links_fix; settings_fix ;;
+    logs) shift; logs_cmd "$@" ;;
     build) build ;;
     deps) deps_fix ;;
-    sudo-cache) sudo_cache_fix ;;
+    sudo-cache) sudo_cache_fix && { [ "$(setting sudo_cache)" != false ] || setting_set sudo_cache true; } ;;
     apps) shift; apps "$@" ;;
     remote) [ -n "${2:-}" ] || { echo "usage: ./setup.sh remote HOST" >&2; exit 2; }; remote_clip "$2" ;;
     test) shift; python3 "$MDGEN" test "$@" ;;
     node) python3 "$MDGEN" node ;;
-    *) sed -n '2,16p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,17p' "$0" >&2; exit 2 ;;
 esac

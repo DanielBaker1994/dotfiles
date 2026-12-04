@@ -5,7 +5,7 @@ and `prefix+n` (new space).
 
 ## Worktrees
 
-`worktree` (shell) or prefix+n with a new name (when `WORKTREE_ON_CREATE=true` in
+`worktree` (shell) or prefix+n with a new name (when `worktree_on_create = true` in
 `~/external/.bashrc`): pick repos, makes `~/jira/NAME/<repo>`; a plain name without
 worktrees makes `~/jira/NAME`. Script: `bash/worktree.sh`.
 Check it all: `~/.dotfiles/setup.sh check`.

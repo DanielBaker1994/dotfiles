@@ -1,13 +1,14 @@
 # dotfiles
 
 ```bash
-./setup.sh          # checks everything, asks before each fix (answer a = yes to all). Run this on any new or broken machine.
+./setup.sh          # menu: every item ✔/✘, pick (enter = every ✘), see the commands, confirm. Any new or broken Mac.
 ./setup.sh -y       # same, every question answered yes
 ./setup.sh check    # read-only report
 ./setup.sh plan     # every command install would run, nothing changed
 ```
 
-Repos live at `~/src/<repo>` (dotfiles is the exception). Rules shared with bansho, twigly and murmur:
+This Mac's choices (worktrees on prefix+n, sudo cache) live in `~/external/dotfiles.toml`, made from
+`dotfiles.example.toml`. Repos live at `~/src/<repo>` (dotfiles is the exception). Rules shared with bansho, twigly and murmur:
 [`CONVENTIONS.md`](CONVENTIONS.md).
 
 ## The rule
@@ -30,8 +31,9 @@ Brewfile or brew list next to it. `./setup.sh check` fails if one shows up.
 ./setup.sh fix               # symlinks + ~/external placeholders
 ./setup.sh build             # herdr-pick
 ./setup.sh node              # mdgen node helpers (npm output on screen)
-./setup.sh apps [twigly|ZIP] # bansho, twigly, murmur from GitHub releases
+./setup.sh apps [twigly|ZIP] # bansho, twigly, murmur from GitHub releases (each app's own setup.sh does its steps)
 ./setup.sh remote HOST       # vim clipboard on an ssh box
 ./setup.sh sudo-cache        # one sudo password lasts 60 min in every terminal
+./setup.sh logs [NAME]       # every log file; NAME (dotfiles, mdgen, bansho, twigly, murmur): its last 40 lines
 ./setup.sh test              # markdown regression check
 ```

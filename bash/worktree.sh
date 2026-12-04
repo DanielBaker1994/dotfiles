@@ -2,33 +2,31 @@
 # worktree.sh: Twigly worktrees in $WORKTREE_BASE/NAME/<repo> (default ~/jira); prints the folder.
 #   worktree.sh                                  (asks name, pick repos with fzf: space/tab select several)
 #   worktree.sh PAY-1234 ~/src/twigly ~/src/bansho
-#   worktree.sh --hook PAY-1234                  (herdr prefix+n new space; exit 3 = WORKTREE_ON_CREATE off)
-#   worktree.sh --settings                       (prints WORKTREE_ON_CREATE, base, Twigly script; for setup.sh check)
-# Settings: `[export] NAME=value` lines in ~/external/.bash_profile or .bashrc (read, not run), env wins:
-#   WORKTREE_ON_CREATE=true, WORKTREE_BASE, TWIGLY_SCRIPT
-# Log of every run: ~/.cache/herdr-pick/worktree.log   Check: ~/.dotfiles/setup.sh check
+#   worktree.sh --hook PAY-1234                  (herdr prefix+n new space; exit 3 = worktree_on_create off)
+#   worktree.sh --settings                       (prints worktree_on_create, base, Twigly script; for setup.sh check)
+# Settings (env wins): worktree_on_create in ~/external/dotfiles.toml (WORKTREE_ON_CREATE), base = Twigly's
+#   worktree_base in ~/external/twigly.toml (WORKTREE_BASE), TWIGLY_SCRIPT. An old `export WORKTREE_ON_CREATE=`
+#   line in ~/external/.bashrc still counts until ./setup.sh fix moves it.
+# Log of every run: ~/Library/Logs/dotfiles/worktree.log   Check: ~/.dotfiles/setup.sh check
 set -euo pipefail
-log="$HOME/.cache/herdr-pick/worktree.log"
+log="$HOME/Library/Logs/dotfiles/worktree.log"
 mkdir -p "${log%/*}"
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$log"; }
-# setting NAME: env, else the last NAME= line in ~/external (quotes stripped, ~ expanded)
-setting() {
-    local v="${!1:-}"
-    [[ -n $v ]] || v=$(cat "$HOME/external/.bash_profile" "$HOME/external/.bashrc" 2>/dev/null |
-        sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1=//p" | tail -1 | tr -d "\"'")
-    printf '%s' "${v/#\~/$HOME}"
-}
-base=$(setting WORKTREE_BASE); base=${base:-$HOME/jira}
-twigly=$(setting TWIGLY_SCRIPT); twigly=${twigly:-/Applications/Twigly.app/Contents/Resources/twigly-wt.sh}
-[[ ${1:-} == --settings ]] && { printf '%s\n' "$(setting WORKTREE_ON_CREATE)" "$base" "$twigly"; exit; }
+# toml FILE KEY: KEY's value (quotes + trailing comment stripped)
+toml() { { sed -nE "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null || true; } | tail -1 | sed -E 's/[[:space:]]*#.*$//; s/^"(.*)"$/\1/'; }
+on=${WORKTREE_ON_CREATE:-$(toml "$HOME/external/dotfiles.toml" worktree_on_create)}
+[[ -n $on ]] || on=$({ cat "$HOME/external/.bash_profile" "$HOME/external/.bashrc" 2>/dev/null || true; } |
+    sed -nE 's/^[[:space:]]*(export[[:space:]]+)?WORKTREE_ON_CREATE=//p' | tail -1 | tr -d "\"'")
+base=${WORKTREE_BASE:-$(toml "$HOME/external/twigly.toml" worktree_base)}; base=${base:-~/jira}; base=${base/#\~/$HOME}
+twigly=${TWIGLY_SCRIPT:-/Applications/Twigly.app/Contents/Resources/twigly-wt.sh}
+[[ ${1:-} == --settings ]] && { printf '%s\n' "$on" "$base" "$twigly"; exit; }
 trap 'say "exit $?"' EXIT
 say "---- worktree.sh $* (base=$base twigly=$twigly)"
 hook=0
 if [[ ${1:-} == --hook ]]; then
     hook=1
     shift
-    on=$(setting WORKTREE_ON_CREATE)
-    say "WORKTREE_ON_CREATE=${on:-<not set>}"
+    say "worktree_on_create=${on:-<not set>}"
     [[ $on == true ]] || exit 3
 fi
 

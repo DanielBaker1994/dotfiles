@@ -13,7 +13,8 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 |---|---|
 | Repos | `~/src/<repo>`, folder named after the app (`~/src/bansho`). `~/.dotfiles` is the only exception |
 | Ticket worktrees | `~/jira/<TICKET>/<repo>` (`worktree`, Twigly) |
-| Settings a person edits, per machine | `~/external/<app>.toml`: never in a repo, never overwritten by an install |
+| Settings a person edits by hand, per machine | `~/external/<app>.toml` (or `~/external/<app>/` for several files): never in a repo, never overwritten by an install |
+| Settings changed only in the app's own window | UserDefaults (`defaults read <bundle id>`), listed in the README's Paths |
 | App-made state | `~/Library/Application Support/<app>/`: rebuilt by the app, never edited by hand |
 | Logs | `~/Library/Logs/<app>/<app>.log` |
 | Cache | `~/Library/Caches/<app>/`: safe to delete any time |
@@ -26,8 +27,9 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 
 - `make` = developer verbs only: `make`, `make test`, `make install`, `make release`.
 - Anything that changes a Mac goes through `~/.dotfiles/setup.sh` (one menu, one `check`).
-- An app ships its own machine steps as `Contents/Resources/setup.sh` with five verbs: `install` (links,
-  login items, launch), `check`, `permissions` (privacy panes, one at a time), `stop`, `uninstall`.
+- An app ships its own machine steps as `Contents/Resources/setup.sh` with six verbs: `install` (links,
+  login items, launch, one-time moves), `check`, `permissions` (privacy panes, one at a time), `stop`,
+  `logs` (prints its log file paths; `./setup.sh logs` lists them all), `uninstall`.
   `setup.sh apps` downloads, stops the app (any LaunchAgent that names it, then pkill), swaps
   `/Applications/<App>.app`, runs `install`, and on a signature change resets grants and runs `permissions`.
   Dotfiles holds one line per app (name, repo, zip, App) and changes when an app is added, not when one changes.
@@ -46,17 +48,14 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 
 ## Logs
 
-- One file per app: `~/Library/Logs/<app>/<app>.log`, line format
-  `2026-12-03T21:14:02 INFO component: message`. Keep 7 days.
+- `~/Library/Logs/<app>/`: one `<app>.log` (line format `2026-12-03T21:14:02 INFO component: message`,
+  size-capped), or `YYYY_MM_DD/<component>.log` folders when there are many writers (bansho). Keep about 7 days.
 - Errors name the file and the command to rerun.
 
 ## Known gaps (fix when touching the code; delete the line when done)
 
-- bansho: settings in `~/.config/bansho-local/` (target `~/external/bansho/`); app home is
-  `~/.config/bansho`; logs in `~/.config/bansho/logs/DATE` and `~/.cache/{ws-*,jira,confluence}*.log`;
-  `~/.cache/bansho/config-<hash>.json` never pruned.
-- bansho, murmur: no "Paths" section in the README yet.
-- twigly: config lookup has 4 fallbacks (`src/config.rs`); target is `~/external/twigly.toml` only. No log file.
-- murmur: settings in UserDefaults (not `~/external/murmur.toml`).
-- dotfiles: `WORKTREE_ON_CREATE` is a bashrc export in `~/external/.bashrc` (target `~/external/dotfiles.toml`);
-  worktree log in `~/.cache/herdr-pick/worktree.log`.
+- bansho, twigly: caches in `~/.cache/<app>` (target `~/Library/Caches/<app>`); bansho's app home is
+  `~/.config/bansho` (target `~/Library/Application Support/bansho`).
+- bansho: logs use `YYYY_MM_DD/<component>.log` lines without the `INFO component:` prefix.
+- dotfiles: `bash/worktree.sh` still reads an old `export WORKTREE_ON_CREATE=` line from `~/external/.bashrc`;
+  delete that fallback once every Mac has run `./setup.sh fix` (it moves the value to `~/external/dotfiles.toml`).

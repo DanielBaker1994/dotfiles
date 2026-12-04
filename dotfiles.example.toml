@@ -1,0 +1,9 @@
+# ~/external/dotfiles.toml: this Mac's settings for ~/.dotfiles (made from ~/.dotfiles/dotfiles.example.toml).
+# Never in a repo. ./setup.sh check shows them; edit by hand or with `e` in the ./setup.sh menu.
+
+# herdr prefix+n also makes Twigly worktrees for a new space (bash/worktree.sh --hook).
+# Where they go is Twigly's worktree_base in ~/external/twigly.toml.
+worktree_on_create = false
+
+# one sudo password lasts 60 min in every terminal (/etc/sudoers.d/dotfiles, ./setup.sh sudo-cache)
+sudo_cache = true
