@@ -162,6 +162,7 @@ try {
       if (tag === 'IMG') {
         if (st.maxWidth) { st.removeProperty('max-width'); bump('img:max-width'); }
         if (st.verticalAlign) { st.removeProperty('vertical-align'); bump('img:vertical-align'); }
+        st.backgroundColor = '#ffffff';   // Outlook flattens transparent PNGs onto white on paste/Word
         if (el.hasAttribute('width')) {
           st.width = el.getAttribute('width') + 'px';
           if (el.hasAttribute('height')) st.height = el.getAttribute('height') + 'px';

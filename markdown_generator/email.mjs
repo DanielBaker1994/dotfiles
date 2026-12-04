@@ -294,11 +294,13 @@ async function renderEmail(browser, src, out, lint) {
       };
 
       // Render a Nerd Font glyph to a tightly cropped, auto-centered 2× retina PNG (cached).
+      // Matte-fills with bgHex when provided: Outlook flattens transparent PNGs onto #ffffff on paste/Word render.
       const glyphCache = new Map();
-      const renderGlyphPng = (glyph, colorHex, cssSize) => {
+      const renderGlyphPng = (glyph, colorHex, cssSize, bgHex = null) => {
         if (!glyph) return null;
         const safeColor = dualModeColor(colorHex);
-        const key = `${glyph}|${safeColor}|${cssSize}`;
+        const matte = bgHex ? hex(bgHex) : '';
+        const key = `${glyph}|${safeColor}|${cssSize}|${matte}`;
         if (glyphCache.has(key)) return glyphCache.get(key);
         const S = 72;
         const scratch = document.createElement('canvas');
@@ -336,6 +338,10 @@ async function renderEmail(browser, src, out, lint) {
         const out = document.createElement('canvas');
         out.width = outW; out.height = outH;
         const octx = out.getContext('2d');
+        if (matte) {
+          octx.fillStyle = matte;
+          octx.fillRect(0, 0, outW, outH);
+        }
         octx.imageSmoothingEnabled = true;
         octx.imageSmoothingQuality = 'high';
         octx.drawImage(scratch, minX, minY, bw, bh, (outW - drawW) / 2, (outH - drawH) / 2, drawW, drawH);
@@ -345,23 +351,26 @@ async function renderEmail(browser, src, out, lint) {
       };
 
       // Build a tight 1-row borderless table aligning an icon PNG and label text in both OWA and Word
-      const iconLabelRow = (icon, labelHtml, gapPx = 6, marginBottom = '0') => {
+      const iconLabelRow = (icon, labelHtml, gapPx = 6, marginBottom = '0', bgHex = null) => {
+        const bgCss = bgHex ? `background-color:${bgHex};` : '';
         const t = document.createElement('table');
         t.setAttribute('cellpadding', '0'); t.setAttribute('cellspacing', '0');
-        t.setAttribute('style', `border-collapse:collapse;margin:0 0 ${marginBottom} 0`);
+        t.setAttribute('style', `${bgCss}border-collapse:collapse;margin:0 0 ${marginBottom} 0`);
         const tr = t.insertRow();
         if (icon) {
           const tdI = tr.insertCell();
+          if (bgHex) tdI.setAttribute('bgcolor', bgHex);
           tdI.setAttribute('valign', 'middle');
-          tdI.setAttribute('style', `padding:0 ${gapPx}px 0 0;line-height:1;vertical-align:middle`);
+          tdI.setAttribute('style', `${bgCss}padding:0 ${gapPx}px 0 0;line-height:1;vertical-align:middle`);
           const img = document.createElement('img');
           img.src = icon.src; img.width = icon.w; img.height = icon.h; img.alt = '';
           img.setAttribute('style', `display:block;width:${icon.w}px;height:${icon.h}px;border:0`);
           tdI.append(img);
         }
         const tdT = tr.insertCell();
+        if (bgHex) tdT.setAttribute('bgcolor', bgHex);
         tdT.setAttribute('valign', 'middle');
-        tdT.setAttribute('style', 'padding:0;line-height:1.25;vertical-align:middle');
+        tdT.setAttribute('style', `${bgCss}padding:0;line-height:1.25;vertical-align:middle`);
         tdT.innerHTML = labelHtml;
         return t;
       };
@@ -471,8 +480,9 @@ async function renderEmail(browser, src, out, lint) {
       for (const kind of Object.keys(ALERT_ICONS)) {
         root.querySelectorAll(`div.${kind} > div.title`).forEach((titleEl) => {
           const cs = getComputedStyle(titleEl);
+          const bg = hex(getComputedStyle(titleEl.parentElement).backgroundColor);
           alertMeta.set(titleEl, {
-            glyph: ALERT_ICONS[kind], color: hex(cs.color),
+            glyph: ALERT_ICONS[kind], color: hex(cs.color), bg,
             font: fontFix(cs.fontFamily).replace(/"/g, "'"), size: cs.fontSize,
             text: titleEl.textContent.trim(),
           });
@@ -483,8 +493,9 @@ async function renderEmail(browser, src, out, lint) {
         const parent = titleEl.parentElement;
         const kind = Object.keys(CALLOUT_ICONS).find((k) => parent.classList.contains(k));
         const cs = getComputedStyle(titleEl);
+        const bg = hex(getComputedStyle(parent).backgroundColor);
         calloutMeta.set(titleEl, {
-          glyph: kind ? CALLOUT_ICONS[kind] : null, color: hex(cs.color),
+          glyph: kind ? CALLOUT_ICONS[kind] : null, color: hex(cs.color), bg,
           font: fontFix(cs.fontFamily).replace(/"/g, "'"), size: cs.fontSize,
           text: titleEl.textContent.trim().toUpperCase(),
         });
@@ -566,20 +577,20 @@ async function renderEmail(browser, src, out, lint) {
       // Replace alert & callout titles with crisp 2× icon + label rows
       for (const [titleEl, m] of alertMeta) {
         if (!titleEl.isConnected) continue;
-        const icon = renderGlyphPng(m.glyph, m.color, 16);
+        const icon = renderGlyphPng(m.glyph, m.color, 16, m.bg);
         const safeText = m.text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
         const row = iconLabelRow(icon,
           `<span style="color:${m.color};font-family:${m.font};font-size:${m.size};font-weight:700">${safeText}</span>`,
-          7, '6px');
+          7, '6px', m.bg);
         titleEl.replaceWith(row);
       }
       for (const [titleEl, m] of calloutMeta) {
         if (!titleEl.isConnected) continue;
-        const icon = renderGlyphPng(m.glyph, m.color, 14);
+        const icon = renderGlyphPng(m.glyph, m.color, 14, m.bg);
         const safeText = m.text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
         const row = iconLabelRow(icon,
           `<span style="color:${m.color};font-family:${m.font};font-size:${m.size};font-weight:700;letter-spacing:0.06em">${safeText}</span>`,
-          6, '6px');
+          6, '6px', m.bg);
         titleEl.replaceWith(row);
       }
       // Code blocks (<div class="code" data-lang="...">): unified 2-row table card with 2× language icon
@@ -590,7 +601,7 @@ async function renderEmail(browser, src, out, lint) {
         const lang = (codeDiv.getAttribute('data-lang') || labelEl.textContent || '').trim().toLowerCase();
         const glyph = (labelEl.getAttribute('data-icon') || '').trim() || EXTRA_LANG_ICONS[lang] || '';
         const iconColor = LANG_COLORS[lang] || PAL.accent;
-        const icon = renderGlyphPng(glyph, iconColor, 15);
+        const icon = renderGlyphPng(glyph, iconColor, 15, PAL.s1);
         const safeLang = (lang || labelEl.textContent.trim()).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
         const t = document.createElement('table');
@@ -605,7 +616,7 @@ async function renderEmail(browser, src, out, lint) {
           `border-right:1px solid ${PAL.rule};border-bottom:1px solid ${PAL.rule};padding:6px 12px`);
         tdHead.append(iconLabelRow(icon,
           `<span style="color:${PAL.dim};font-family:${MONO};font-size:12px;font-weight:700;letter-spacing:0.03em">${safeLang}</span>`,
-          7, '0'));
+          7, '0', PAL.s1));
 
         const tdBody = t.insertRow().insertCell();
         tdBody.setAttribute('bgcolor', PAL.well);
