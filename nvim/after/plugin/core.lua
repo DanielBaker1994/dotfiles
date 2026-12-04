@@ -91,12 +91,12 @@ vim.api.nvim_create_user_command('EmailPolish', function(o)
         opts.line1, opts.line2 = o.line1, o.line2
     end
     db.markdown_email_polish(opts)
-end, { nargs = '?', range = true, desc = 'Polish email draft in-place (Claude sonnet/low)' })
+end, { nargs = '?', range = true, desc = 'Polish email draft in place (herdr agent "email")' })
 
 vim.keymap.set('n', '<leader>mdr', function() db.markdown_email_polish() end,
-    { desc = 'Markdown: polish email buffer in-place (Claude sonnet/low)' })
+    { desc = 'Markdown: polish email file in place (herdr agent "email")' })
 vim.keymap.set('x', '<leader>mdr', ":<C-u>'<,'>EmailPolish<CR>",
-    { desc = 'Markdown: polish selected email lines (Claude sonnet/low)' })
+    { desc = 'Markdown: polish selected email lines (herdr agent "email")' })
 vim.keymap.set('n', '<leader>mde', db.markdown_email, { desc = 'Markdown: open email draft in Outlook (+ clipboard & .eml)' })
 vim.keymap.set('n', '<leader>mdc', db.markdown_confluence, { desc = 'Markdown: Confluence storage format (+ attachments)' })
 

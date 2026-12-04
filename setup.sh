@@ -33,6 +33,7 @@ DEPS=(
     "fzf|fzf|worktree, ff, pickers"
     "fd|fd|prefix+w folders"
     "jq|jq|herdr plugins"
+    "claude|-|nvim <leader>mdr email agent (curl -fsSL https://claude.ai/install.sh | bash)"
     "bat|bat|ff preview"
     "rg|ripgrep|nvim search"
     "nvim|neovim|editor"

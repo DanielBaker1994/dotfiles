@@ -1,0 +1,9 @@
+{
+  "model": "sonnet",
+  "effortLevel": "low",
+  "claudeMdExcludes": ["**/.dotfiles/CLAUDE.md", "**/.dotfiles/notes.txt", "**/.claude/CLAUDE.md"],
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": ["Read(~/**)", "Edit(~/**/*.md)"]
+  }
+}
