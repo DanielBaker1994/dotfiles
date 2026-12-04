@@ -173,6 +173,7 @@ rows = [["state_icon", "machine", { token = "$ws", fg = "#ff79c6", bold = true }
 
 [ui.sidebar.agents.rows_by_agent]
 claude = [["state_icon", "machine", { token = "$ws", fg = "#ff79c6", bold = true }, { token = "$tab_name", fg = "#9ece6a" }], [{ token = "$model", fg = "#7aa2f7" }, { token = "$effort", fg = "#e0af68", bold = true }, { token = "$usage", fg = "#73daca" }], [{ token = "terminal_title_stripped", fg = "#c0caf5" }]]
+agy = [["state_icon", "machine", { token = "$ws", fg = "#ff79c6", bold = true }, { token = "$tab_name", fg = "#9ece6a" }], [{ token = "$model", fg = "#7aa2f7" }, { token = "$effort", fg = "#e0af68", bold = true }]]
 opencode = [["state_icon", "machine", { token = "$ws", fg = "#ff79c6", bold = true }, { token = "$tab_name", fg = "#9ece6a" }], [{ token = "terminal_title_stripped", fg = "#c0caf5" }]]
 
 # spaces: drop the git branch/status row, show just the space name

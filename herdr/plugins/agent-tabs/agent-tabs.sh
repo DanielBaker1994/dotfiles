@@ -42,7 +42,7 @@ herdr="${HERDR_BIN_PATH:-herdr}"
 # same folder herdr gives the plugin, so `statusline` (run by Claude Code, outside the plugin) finds it
 state="${HERDR_PLUGIN_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/herdr/plugins/local.agent-tabs}"
 config="${HERDR_PLUGIN_CONFIG_DIR:-$HOME/.config/herdr/plugins/config/local.agent-tabs}"
-mkdir -p "$state/meta" "$state/sessions" "$state/border" "$state/title"
+mkdir -p "$state/meta" "$state/sessions" "$state/border" "$state/title" "$state/agy"
 
 # widest $ws: sidebar_width 26 minus "○ 󰛄 · " and " · N"
 WS_WIDTH=13
@@ -201,7 +201,7 @@ format_border() {
     local agent="$1" model="$2" effort="$3" usage="$4" title="$5" parts=()
     [ "$title" = "-" ] && title=""
     ((${#title} > 80)) && title="${title:0:79}…"
-    if [ "$agent" = claude ] && [ -n "$model" ]; then
+    if [ -n "$model" ]; then
         parts+=("$model")
         [ -n "$effort" ] && parts+=("$effort")
         [ -n "$usage" ] && parts+=("$usage")
@@ -212,6 +212,32 @@ format_border() {
     local out="" p
     for p in "${parts[@]}"; do out="${out:+$out · }$p"; done
     printf '%s' "$out"
+}
+
+# agy_info PANE_ID -> "<model>\x1f<effort>" from agy's visible footer ("auto · Gemini 4 Neon · medium").
+agy_info() {
+    local id="$1" raw line right model="" effort=""
+    raw="$("$herdr" pane read "$id" --source visible --lines 3 2>/dev/null || true)"
+    line="$(awk 'NF { last = $0 } END { print last }' <<<"$raw")"
+    right="$(sed -E 's/^.*  +//; s/[[:space:]]+$//' <<<"$line")"
+    if [[ "$right" == *" · "* ]]; then
+        local last_seg="${right##* · }" rest="${right% · *}"
+        case "$(tr '[:upper:]' '[:lower:]' <<<"$last_seg")" in
+            low | medium | high | max | minimal | none)
+                effort="$last_seg"
+                model="${rest##* · }"
+                ;;
+            *)
+                model="$last_seg"
+                ;;
+        esac
+    fi
+    if [ -n "$model" ]; then
+        printf '%s\x1f%s' "$model" "$effort" >"$state/agy/$id"
+        printf '%s\x1f%s' "$model" "$effort"
+    elif [ -s "$state/agy/$id" ]; then
+        cat "$state/agy/$id"
+    fi
 }
 
 # session_info SESSION_ID -> "<model>\x1f<effort>\x1f<usage_short>\x1f<usage_full>" for a claude session.
@@ -313,6 +339,9 @@ sync() {
                 if [ "$agent" = claude ] && [ "${sess:--}" != "-" ]; then
                     info="$(session_info "$sess")"
                     IFS=$'\x1f' read -r model effort usage_short usage_full <<<"$info"
+                elif [ "$agent" = agy ]; then
+                    info="$(agy_info "$id")"
+                    IFS=$'\x1f' read -r model effort <<<"$info"
                 fi
                 [ "${title:--}" = "-" ] && title=""
                 printf '%s' "$title" >"$state/title/$id"
@@ -350,7 +379,7 @@ sync() {
         [ -e "$f" ] || continue
         if [[ $seen != *" ${f##*/} "* ]]; then
             "$herdr" pane rename "${f##*/}" --clear >/dev/null 2>&1 || true
-            rm -f "$f" "$state/title/${f##*/}"
+            rm -f "$f" "$state/title/${f##*/}" "$state/agy/${f##*/}"
         fi
     done
 }
