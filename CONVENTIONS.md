@@ -13,9 +13,8 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 |---|---|
 | Repos | `~/src/<repo>`, folder named after the app (`~/src/bansho`). `~/.dotfiles` is the only exception |
 | Ticket worktrees | `~/jira/<TICKET>/<repo>` (`worktree`, Twigly) |
-| Settings a person edits by hand, per machine | `~/external/<app>.toml` (or `~/external/<app>/` for several files): never in a repo, never overwritten by an install |
-| Settings changed only in the app's own window | UserDefaults (`defaults read <bundle id>`), listed in the README's Paths |
-| App-made state | `~/Library/Application Support/<app>/`: rebuilt by the app, never edited by hand |
+| Settings, per machine | `~/external/<app>.toml` (or `~/external/<app>/` for several files): never in a repo, never overwritten by an install |
+| App-made state | `~/Library/Application Support/<app>/`: rebuilt by the app, never edited by hand. Exception: bansho's `~/.config/bansho`, because its commands.toml runs paths there as shell commands and "Application Support" has a space |
 | Logs | `~/Library/Logs/<app>/<app>.log` |
 | Cache | `~/Library/Caches/<app>/`: safe to delete any time |
 | Installed app | `/Applications/<App>.app`, from the repo's one GitHub release |
@@ -54,8 +53,5 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 
 ## Known gaps (fix when touching the code; delete the line when done)
 
-- bansho, twigly: caches in `~/.cache/<app>` (target `~/Library/Caches/<app>`); bansho's app home is
-  `~/.config/bansho` (target `~/Library/Application Support/bansho`).
-- bansho: logs use `YYYY_MM_DD/<component>.log` lines without the `INFO component:` prefix.
 - dotfiles: `bash/worktree.sh` still reads an old `export WORKTREE_ON_CREATE=` line from `~/external/.bashrc`;
   delete that fallback once every Mac has run `./setup.sh fix` (it moves the value to `~/external/dotfiles.toml`).
