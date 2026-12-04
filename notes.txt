@@ -42,7 +42,7 @@ Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
 
 ```bash
 mdgen build note.md            # nvim <leader>mdo / mdp: note.html .pdf .png  (mdw = html only on every :w)
-mdgen email note.md --open     # nvim <leader>mdr: polish in-place (sonnet/low); <leader>mde: Outlook draft; <leader>mdy: clipboard only
+mdgen email note.md --open     # nvim <leader>mdr: polish in-place (sonnet/low); <leader>mde: Outlook draft + clipboard
 mdgen confluence note.md       # nvim <leader>mdc: note.confluence.html + attachments, for the Confluence skill
 ./setup.sh test                # regression check (--update after an intended look change)
 ```

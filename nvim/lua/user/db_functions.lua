@@ -4,7 +4,6 @@ local M = {}
 --   build      <leader>mdo / mdp / mdw   → <name>.html (+ .pdf, .png)
 --   email      <leader>mdr / :EmailPolish → polish open buffer in-place (Claude sonnet/low)
 --              <leader>mde               → <name>.email.html + .eml, clipboard + open draft in Outlook
---              <leader>mdy               → clipboard + .eml only (paste into an existing Outlook reply)
 --   confluence <leader>mdc               → <name>.confluence.html + attachments
 -- Exit 0 + stderr = done, with warnings (missing image, bad mermaid/math): shown as
 -- WARN so they're not lost behind a "done" message. Async, so the UI never freezes.
@@ -176,15 +175,6 @@ function M.markdown_email()
         has_outlook
             and ('Outlook draft opened (+ clipboard): ' .. vim.fn.fnamemodify(out, ':~') .. '.eml')
             or ('Email copied (Cmd+V) + ' .. vim.fn.fnamemodify(out, ':~') .. '.eml'))
-end
-
--- <leader>mdy: build .eml + copy to clipboard only (paste into an existing Outlook reply).
-function M.markdown_email_yank()
-    local src, out = markdown_src(0)
-    if not src then return end
-    vim.notify('Copying email for ' .. vim.fn.fnamemodify(src, ':~') .. ' ...', vim.log.levels.INFO)
-    mdgen('email', src, out, {}, 'Email build',
-        'Email copied: paste into Outlook (Cmd+V). Also ' .. vim.fn.fnamemodify(out, ':~') .. '.eml')
 end
 
 -- <leader>mdc: Confluence storage format for the Confluence skill to publish.

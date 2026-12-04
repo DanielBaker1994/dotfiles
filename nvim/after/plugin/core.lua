@@ -98,7 +98,6 @@ vim.keymap.set('n', '<leader>mdr', function() db.markdown_email_polish() end,
 vim.keymap.set('x', '<leader>mdr', ":<C-u>'<,'>EmailPolish<CR>",
     { desc = 'Markdown: polish selected email lines (Claude sonnet/low)' })
 vim.keymap.set('n', '<leader>mde', db.markdown_email, { desc = 'Markdown: open email draft in Outlook (+ clipboard & .eml)' })
-vim.keymap.set('n', '<leader>mdy', db.markdown_email_yank, { desc = 'Markdown: yank email to clipboard (+ .eml, for replies)' })
 vim.keymap.set('n', '<leader>mdc', db.markdown_confluence, { desc = 'Markdown: Confluence storage format (+ attachments)' })
 
 -- Git history via diffview.nvim — commit list panel with diffs.
