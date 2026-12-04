@@ -166,13 +166,16 @@ function M.markdown_email_polish(opts)
     end))
 end
 
--- <leader>mde: build .eml + clipboard and open the draft directly in Legacy Outlook.
+-- <leader>mde: build .eml + clipboard, and open the draft directly in Legacy Outlook if installed.
 function M.markdown_email()
     local src, out = markdown_src(0)
     if not src then return end
-    vim.notify('Building email draft for ' .. vim.fn.fnamemodify(src, ':~') .. ' ...', vim.log.levels.INFO)
-    mdgen('email', src, out, { '--open' }, 'Email build',
-        'Outlook draft opened (and copied to clipboard): ' .. vim.fn.fnamemodify(out, ':~') .. '.eml')
+    local has_outlook = vim.fn.isdirectory('/Applications/Microsoft Outlook.app') == 1
+    vim.notify('Building email for ' .. vim.fn.fnamemodify(src, ':~') .. ' ...', vim.log.levels.INFO)
+    mdgen('email', src, out, has_outlook and { '--open' } or {}, 'Email build',
+        has_outlook
+            and ('Outlook draft opened (+ clipboard): ' .. vim.fn.fnamemodify(out, ':~') .. '.eml')
+            or ('Email copied (Cmd+V) + ' .. vim.fn.fnamemodify(out, ':~') .. '.eml'))
 end
 
 -- <leader>mdy: build .eml + copy to clipboard only (paste into an existing Outlook reply).

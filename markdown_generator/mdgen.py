@@ -341,11 +341,10 @@ def email(src, out, clipboard=True, open_app=False, lint=False):
             )
             if r.returncode:
                 raise Fail('clipboard copy failed: ' + r.stderr.strip())
-    if open_app:
-        if OUTLOOK.exists():
-            subprocess.run(['open', '-a', 'Microsoft Outlook', str(eml_path)])
-        else:
-            warn(f'Microsoft Outlook.app not found; copied to clipboard and wrote {eml_path.name}')
+    if open_app and OUTLOOK.exists():
+        r = subprocess.run(['open', '-a', 'Microsoft Outlook', str(eml_path)], capture_output=True, text=True)
+        if r.returncode:
+            warn('could not open Outlook: ' + (r.stderr.strip() or f'exit {r.returncode}'))
 
 
 def eml(doc, text, subject, headers=None, attachments=None):
