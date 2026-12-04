@@ -8,7 +8,8 @@
   `./setup.sh` offers to brew install it. Add the line in the same change that starts using the tool.
 - Anything else a machine needs (symlink, build, `~/external` file, setting) must be checked by `./setup.sh check`
   and offered as a question by `./setup.sh` (interactive), so the user never has to remember steps.
-- Human version of these rules: `README.md`.
+- Human version of these rules: `README.md`. Rules shared with bansho/twigly/murmur (repos in `~/src/<repo>`,
+  `run`, paths, logs): @CONVENTIONS.md
 - When asked how to run something, answer with the command first. Comments: one line + usage.
 
 ## Setup
@@ -22,7 +23,7 @@
 
 ```bash
 worktree                          # asks ticket name, pick repos (all ticked, space untick) -> ~/jira/NAME/<repo>, cd there
-worktree PAY-1234 ~/twigly        # no questions
+worktree PAY-1234 ~/src/twigly        # no questions
 ```
 
 Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).

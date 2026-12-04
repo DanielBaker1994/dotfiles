@@ -1,4 +1,4 @@
-# Machine-local sessions (e.g. the private ~/home_server repo symlinks its
+# Machine-local sessions (e.g. the private ~/src/home_server repo symlinks its
 # sessions file here). sesh-created.toml = spaces made with herdr prefix+n
 # (^d on a saved row in prefix+w removes one). sesh PANICS if an import is missing, so the dotfiles
 # setup (setup.sh fix) creates an empty ~/external/sesh.toml when there is none.
@@ -15,15 +15,15 @@ path = "/tmp/"
 
 [[session]]
 name = "murmur"
-path = "~/.config/murmur-youtube"
-startup_command = "nvim ~/.config/murmur-youtube"
+path = "~/src/murmur-youtube"
+startup_command = "nvim ~/src/murmur-youtube"
 
 [[session]]
 name = "bansho"
-path = "~/.config/bansho"
+path = "~/src/bansho"
 startup_command = "nvim ~/.config/bansho"
 
 [[session]]
 name = "twigly"
-path = "~/twigly"
-startup_command = "nvim ~/twigly"
+path = "~/src/twigly"
+startup_command = "nvim ~/src/twigly"

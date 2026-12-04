@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # worktree.sh: Twigly worktrees in $WORKTREE_BASE/NAME/<repo> (default ~/jira); prints the folder.
 #   worktree.sh                                  (asks name, pick repos with fzf: space/tab select several)
-#   worktree.sh PAY-1234 ~/twigly ~/.config/bansho
+#   worktree.sh PAY-1234 ~/src/twigly ~/src/bansho
 #   worktree.sh --hook PAY-1234                  (herdr prefix+n new space; exit 3 = WORKTREE_ON_CREATE off)
 #   worktree.sh --settings                       (prints WORKTREE_ON_CREATE, base, Twigly script; for setup.sh check)
 # Settings: `[export] NAME=value` lines in ~/external/.bash_profile or .bashrc (read, not run), env wins:

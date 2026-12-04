@@ -37,7 +37,7 @@ ff() {
     fi
 }
 
-# funcsearch — fzf over your own shell functions (~/.bashrc, ~/.dotfiles, ~/external, ~/home_server); the right side shows what ff prints (definition + vim +N file).
+# funcsearch — fzf over your own shell functions (~/.bashrc, ~/.dotfiles, ~/external, ~/src/home_server); the right side shows what ff prints (definition + vim +N file).
 #   funcsearch        enter: print it (ff)   ctrl-o: open in nvim at the definition
 funcsearch() {
     local dir fn _ line file sel key had=0

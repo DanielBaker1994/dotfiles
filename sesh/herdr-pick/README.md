@@ -54,7 +54,7 @@ deps cached), online retry. Output is copied to `sesh/bin/herdr-pick`
 
 ## Style
 
-The default view follows the bansho design language (`~/.config/bansho/DESIGN.md`):
+The default view follows the bansho design language (`~/src/bansho/DESIGN.md`):
 the cursor row is a highlight pill with the accent edge (`▌`), status hues
 mark agent state, meta is dim, the border label and selection use the accent.
 The palette tracks the live bansho theme: `style.palette_source` reads

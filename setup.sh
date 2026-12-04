@@ -4,6 +4,7 @@
 #   ./setup.sh -y [CMD]      same, every question answered yes
 #   ./setup.sh check         read-only: dependencies first, then build, symlinks, ~/external, worktrees
 #   ./setup.sh install       everything, no questions: dependencies, symlinks, herdr plugins, build, apps, macOS tweaks
+#   ./setup.sh plan          print every command `install` would run, change nothing (also: ./setup.sh plan apps)
 #   ./setup.sh deps          brew install every missing dependency (the DEPS table below)
 #   ./setup.sh fix           repair symlinks and create missing ~/external toml placeholders
 #   ./setup.sh build         build herdr-pick (sesh/bin/herdr-pick; prefix+w also rebuilds it when stale)
@@ -75,12 +76,28 @@ hd() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 # y/N question; "a" = yes to this and every later one (YES_ALL, also ./setup.sh -y)
 ask() {
     local a
+    if dry; then printf '%s [plan: yes]\n' "$1"; return 0; fi
     if [ "${YES_ALL:-0}" = 1 ]; then printf '%s [y/N/a] a\n' "$1"; return 0; fi
     read -rp "$1 [y/N/a] " a
     [[ $a == [aA]* ]] && export YES_ALL=1
     [[ $a == [yYaA]* ]]
 }
 tl() { printf '%s' "${1/#"$HOME"/\~}"; }
+# run CMD...: print the exact command, run it (DRY=1, i.e. ./setup.sh plan: print only); on failure print it to retry by hand
+run() {
+    local e
+    show "$@"
+    dry && return 0
+    "$@" && return 0
+    e=$?
+    printf '\033[31m  ✘ exit %s. Retry by hand:\n    %s\033[0m\n' "$e" "$(quote "$@")" >&2
+    return "$e"
+}
+# try CMD...: like run, but failing is fine (pkill with nothing running, unloading something not loaded)
+try() { show "$@"; dry || "$@" >/dev/null 2>&1 || true; }
+show() { local c; c="$(quote "$@")"; printf '\033[2m  $ %s\033[0m\n' "${c//"$HOME"/\~}" >&2; }
+quote() { local c; c="$(printf '%q ' "$@")"; printf '%s' "${c% }"; }
+dry() { [ "${DRY:-0}" = 1 ]; }
 
 # ---- dependencies (DEPS) ----
 
@@ -108,8 +125,8 @@ deps_fix() {
     done
     if ((${#fs[@]} + ${#cs[@]})); then
         if [ "${ASK:-0}" = 1 ] && ! ask "brew install ${fs[*]} ${cs[*]/#/--cask }?"; then return 0; fi
-        ((${#fs[@]})) && brew install "${fs[@]}"
-        ((${#cs[@]})) && brew install --cask "${cs[@]}"
+        ((${#fs[@]})) && run brew install "${fs[@]}"
+        ((${#cs[@]})) && run brew install --cask "${cs[@]}"
     fi
     ((${#ms[@]})) && printf '  \033[33m! install by hand: %s\033[0m\n' "${ms[@]}"
     return 0
@@ -130,7 +147,7 @@ sudo_cache_ok() { [ -e "$SUDO_CACHE" ]; }   # 0440 root: only its existence is v
 sudo_cache_fix() {
     local t; t="$(mktemp)"
     sudo_cache_line >"$t"
-    /usr/sbin/visudo -cqf "$t" && sudo /usr/bin/install -m 0440 -o root -g wheel "$t" "$SUDO_CACHE" && ok "sudo: one password lasts 60 min in every terminal"
+    run /usr/sbin/visudo -cqf "$t" && run sudo /usr/bin/install -m 0440 -o root -g wheel "$t" "$SUDO_CACHE"
     rm -f "$t"
 }
 
@@ -205,9 +222,9 @@ gitconfig_migrate() {
         warn "~/.gitconfig links to a missing file; leaving it (set identity: git config --global user.name/email)"
         return 0
     fi
-    rm "$f" && mv "$tmp" "$f"
-    git config -f "$f" --remove-section alias 2>/dev/null
-    git config -f "$f" --remove-section filter.lfs 2>/dev/null
+    run rm "$f" && run mv "$tmp" "$f"
+    try git config -f "$f" --remove-section alias
+    try git config -f "$f" --remove-section filter.lfs
     warn "~/.gitconfig is now a machine-local file (was a link into the repo); check user.name/email"
 }
 
@@ -221,30 +238,27 @@ links_fix() {
             OK) continue ;;
             BROKEN) warn "skip (source missing): $(tl "$s")"; continue ;;
         esac
-        [ -L "$t" ] && rm "$t"
-        if [ -e "$t" ]; then
+        [ -L "$t" ] && run rm "$t"
+        if [ -e "$t" ]; then   # something real in the way: keep it under $backup
             rel="${t#"$HOME"/}"
-            mkdir -p "$backup/$(dirname "$rel")"
-            mv "$t" "$backup/$rel"
-            warn "backed up $(tl "$t") -> $backup/"
+            run mkdir -p "$backup/$(dirname "$rel")"
+            run mv "$t" "$backup/$rel"
         fi
-        mkdir -p "$(dirname "$t")"
-        ln -s "$s" "$t"
-        ok "$(tl "$t") -> $(tl "$s")"
+        run mkdir -p "$(dirname "$t")"
+        run ln -s "$s" "$t"
     done
-    while IFS= read -r t; do rm "$t" && warn "removed stale link $(tl "$t")"; done < <(stale_links)
-    # never touch an existing file or link (~/home_server links its own sessions here)
+    while IFS= read -r t; do run rm "$t"; done < <(stale_links)
+    # empty sesh import targets; never touch an existing file or link (~/src/home_server links its own sessions here)
     for t in "${SESH_TOMLS[@]}"; do
         [ -e "$t" ] || [ -L "$t" ] && continue
-        mkdir -p "${t%/*}"
-        printf '# machine-local sesh sessions (imported by ~/.dotfiles/sesh/sesh.toml)\n' >"$t"
-        ok "created empty $(tl "$t") (sesh import target)"
+        run mkdir -p "${t%/*}"
+        run touch "$t"
     done
     if shadowed; then
-        mkdir -p "$backup" && mv "$HOME/.aerospace.toml" "$backup/" && warn "moved shadowing ~/.aerospace.toml -> $backup/"
+        run mkdir -p "$backup" && run mv "$HOME/.aerospace.toml" "$backup/"
     fi
     gitconfig_migrate
-    links_check >/dev/null && ok "all ${#LINKS[@]} symlinks OK"
+    dry || { links_check >/dev/null && ok "all ${#LINKS[@]} symlinks OK"; }
 }
 
 # ---- build: herdr-pick (offline first, network fallback) ----
@@ -255,16 +269,28 @@ stale() {
 }
 
 build() {
-    (
-        set -e
-        cd "$DOT/sesh/herdr-pick"
-        cargo build --release --offline || { echo "build: offline failed, retrying online" >&2; cargo build --release; }
-        mkdir -p "${BIN%/*}"
-        # copy then rename: overwriting in place keeps the inode and macOS kills the new build (signature cache)
-        cp target/release/herdr-pick "$BIN.new"
-        mv -f "$BIN.new" "$BIN"
-        echo "installed $BIN"
-    )
+    local m="$DOT/sesh/herdr-pick/Cargo.toml"
+    run cargo build --release --offline --manifest-path "$m" ||
+        { warn "offline build failed, retrying online"; run cargo build --release --manifest-path "$m"; } || return 1
+    run mkdir -p "${BIN%/*}"
+    # copy then rename: overwriting in place keeps the inode and macOS kills the new build (signature cache)
+    run cp "$DOT/sesh/herdr-pick/target/release/herdr-pick" "$BIN.new" && run mv -f "$BIN.new" "$BIN"
+}
+
+# ---- repos: every clone at ~/src/<repo> ----
+
+# ✘ for a git repo in ~ or ~/.config (old homes) and for a ~/external/twigly.toml path that is gone
+repos_check() {
+    local d p n=0
+    for d in "$HOME"/* "$HOME"/.config/*; do
+        [ -e "$d/.git" ] || continue
+        bad "repo outside ~/src: $(tl "$d")" "mv $(tl "$d") ~/src/$(basename "$d")  (then fix paths: rg $(tl "$d"))"
+        n=$((n + 1))
+    done
+    while IFS= read -r p; do
+        [ -d "${p/#\~/$HOME}" ] || { bad "~/external/twigly.toml: $p does not exist" "fix the path in Twigly.app"; n=$((n + 1)); }
+    done < <(sed -n 's/^path = "\(.*\)"/\1/p' "$HOME/external/twigly.toml" 2>/dev/null)
+    ((n)) || ok "$(find "$HOME/src" -mindepth 2 -maxdepth 2 -name .git | wc -l | tr -d ' ') repos in ~/src, none left in ~ or ~/.config"
 }
 
 # ---- check: read-only, prints the fix for each ✘ ----
@@ -283,6 +309,9 @@ check() {
     hd "Prompts"
     sudo_cache_ok && ok "sudo password cached 60 min, all terminals ($SUDO_CACHE)" ||
         bad "sudo asks again every 5 min and in every tab" "$DOT/setup.sh sudo-cache"
+
+    hd "Repos (~/src/<repo>, CONVENTIONS.md)"
+    repos_check
 
     hd "One setup script"
     local rogue; rogue=$(rogue_scripts)
@@ -336,56 +365,52 @@ EOF
 
 install() {
     set -e
-    sudo_keepalive || exit 1   # one password prompt for the whole run
+    dry || sudo_keepalive || exit 1   # one password prompt for the whole run
+    hd "Dependencies"
     sudo_cache_ok || sudo_cache_fix
-    echo "==> Dependencies..."
     deps_fix
-    python3 "$MDGEN" node-check || python3 "$MDGEN" node   # markdown node helpers (mermaid, math, email)
-    sudo ln -sf /Applications/Ghostty.app/Contents/MacOS/ghostty /usr/local/bin/ghostty
+    python3 "$MDGEN" node-check || run python3 "$MDGEN" node   # markdown node helpers (mermaid, math, email)
+    run sudo ln -sf /Applications/Ghostty.app/Contents/MacOS/ghostty /usr/local/bin/ghostty
+    hd "Symlinks"
     links_fix
     # Rosetta 2 for Intel-only apps on Apple silicon (oahd is its daemon)
     if [[ "$(uname -m)" == "arm64" ]] && ! pgrep -q oahd; then
-        sudo softwareupdate --install-rosetta --agree-to-license
+        run sudo softwareupdate --install-rosetta --agree-to-license
     fi
 
     if command -v herdr >/dev/null; then
-        echo
-        echo "==> Linking herdr plugins..."
-        for plugin in "$DOT"/herdr/plugins/*/; do
-            if herdr plugin link "${plugin%/}" >/dev/null; then echo "Linked herdr plugin: ${plugin%/}"; fi
-        done
+        hd "herdr plugins"
+        for plugin in "$DOT"/herdr/plugins/*/; do try herdr plugin link "${plugin%/}"; done
         # unlink registered plugins whose folder is gone (they warn in `herdr plugin list`)
         while read -r id path; do
-            if [ -n "$id" ] && [ ! -d "$path" ] && herdr plugin unlink "$id" >/dev/null; then
-                echo "Unlinked stale herdr plugin: $id"
-            fi
+            [ -n "$id" ] && [ ! -d "$path" ] && try herdr plugin unlink "$id"
         done < <(herdr plugin list 2>/dev/null | sed -n 's/^- \([^ ]*\).*\[local:\([^];]*\).*/\1 \2/p')
 
-        echo
-        echo "==> Building the herdr prefix+w picker (herdr-pick)..."
-        build || echo "WARNING: herdr-pick did not build (needs cargo: brew install rust). Retry: $DOT/setup.sh build" >&2
-        herdr server reload-config >/dev/null || true
+        hd "herdr prefix+w picker (herdr-pick)"
+        build || warn "herdr-pick did not build (needs cargo: brew install rust). Retry: $DOT/setup.sh build"
+        try herdr server reload-config
     fi
 
     # bansho, twigly, murmur: installed from their latest GitHub release, never built here
-    if [ ! -t 0 ]; then
+    hd "Apps"
+    if ! dry && [ ! -t 0 ]; then
         echo "Non-interactive: skipped the apps. Run: $DOT/setup.sh apps"
     elif ask "Install/update bansho, twigly and murmur from GitHub releases now?"; then
-        apps || echo "WARNING: apps failed; re-run: $DOT/setup.sh apps" >&2
+        apps || warn "apps failed; re-run: $DOT/setup.sh apps"
     else
         echo "Skipped. Later: $DOT/setup.sh apps"
     fi
 
-    echo
-    echo "==> Applying macOS system tweaks..."
+    hd "macOS settings"
     # menu bar never auto-hides (macOS 26+: AutoHideMenuBarOption 3 = Never overrides _HIHideMenuBar)
-    defaults write NSGlobalDomain _HIHideMenuBar -bool false
-    defaults write com.apple.controlcenter AutoHideMenuBarOption -int 3
-    osascript -e 'tell application "System Events" to set autohide menu bar of dock preferences to false'
-    killall ControlCenter Finder 2>/dev/null || true
+    run defaults write NSGlobalDomain _HIHideMenuBar -bool false
+    run defaults write com.apple.controlcenter AutoHideMenuBarOption -int 3
+    run osascript -e 'tell application "System Events" to set autohide menu bar of dock preferences to false'
+    try killall ControlCenter Finder
     # "Displays have separate Spaces" off (needs logout/login)
-    defaults write com.apple.spaces spans-displays -bool true
+    run defaults write com.apple.spaces spans-displays -bool true
 
+    dry && { echo; echo "Plan only: nothing was changed. Run it: $DOT/setup.sh install"; return 0; }
     echo
     echo "Done. Backups (if any) are under: $BACKUP_PREFIX-*"
 }
@@ -414,63 +439,70 @@ apps() (
         local pat="/$1.app/Contents/MacOS/" p
         if [ "$1" = bansho ]; then
             for p in "$AGENTS"/dev.danielbaker.{bansho,kitchen-sink,workspace-switcher}.*.plist; do
-                [ -f "$p" ] && launchctl bootout "$GUI" "$p" 2>/dev/null || true
+                [ -f "$p" ] && try launchctl bootout "$GUI" "$p"
             done
         fi
-        pkill -f "$pat" || true
+        try pkill -f "$pat"
+        dry && return 0
         for _ in $(seq 30); do pgrep -f "$pat" >/dev/null || return 0; sleep 0.1; done
-        pkill -9 -f "$pat" || true; sleep 0.3
+        try pkill -9 -f "$pat"; sleep 0.3
     }
+    version() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null || true; }
     install_one() {
         local name=$1 repo=$2 asset=$3 app=$4 bid=$5 panes=$6 zip=$7
-        local dst="/Applications/$app.app" tmp old new p
+        local dst="/Applications/$app.app" tmp old="" new="" want="" got hook=0 p f
+        local url="https://github.com/$repo/releases/latest/download/$asset"
         printf '\n\033[1;36m== %s ==\033[0m\n' "$name"
         tmp="$(mktemp -d)"
         if [ -z "$zip" ]; then
             zip="$tmp/$asset"
-            curl -fsSL --retry 3 --retry-all-errors -o "$zip" "https://github.com/$repo/releases/latest/download/$asset" || {
-                bad "could not download $asset"
-                FAILED+=("https://github.com/$repo/releases/latest/download/$asset"); rm -rf "$tmp"; return 0; }
+            run curl -fsSL --retry 3 --retry-all-errors -o "$zip" "$url" || { FAILED+=("$url"); rm -rf "$tmp"; return 0; }
         fi
-        ditto -x -k "$zip" "$tmp"
-        [ -d "$tmp/$app.app" ] || die "$zip has no $app.app"
-        xattr -cr "$tmp/$app.app"   # quarantine: the builds are not notarized
-        new="$(req "$tmp/$app.app")"; old="$([ -e "$dst" ] && req "$dst" || true)"
+        run ditto -x -k "$zip" "$tmp"
+        dry || [ -d "$tmp/$app.app" ] || die "$zip has no $app.app"
+        run xattr -cr "$tmp/$app.app"   # quarantine: the builds are not notarized
+        if ! dry; then
+            new="$(req "$tmp/$app.app")"; old="$([ -e "$dst" ] && req "$dst" || true)"; want="$(version "$tmp/$app.app")"
+            [ -x "$tmp/$app.app/Contents/Resources/setup.sh" ] && hook=1
+        elif [ -x "$dst/Contents/Resources/setup.sh" ]; then hook=1   # plan: judge by the installed copy
+        fi
         stop_app "$app"
-        pgrep -f "/$app.app/Contents/MacOS/" >/dev/null && die "$app is still running; quit it and re-run"
+        dry || ! pgrep -f "/$app.app/Contents/MacOS/" >/dev/null || die "$app is still running; quit it and re-run"
         # flush the old bundle completely, and prove it is gone before the new one goes in
         if [ -e "$dst" ]; then
-            sudo rm -rf "$dst"
-            [ ! -e "$dst" ] || die "could not remove $dst"
-            ok "removed old $dst"
+            run sudo rm -rf "$dst"
+            dry || [ ! -e "$dst" ] || die "could not remove $dst"
         fi
-        local want; want="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$tmp/$app.app/Contents/Info.plist" 2>/dev/null)"
-        sudo mv "$tmp/$app.app" "$dst"
+        run sudo mv "$tmp/$app.app" "$dst"
         rm -rf "$tmp"
-        local got; got="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$dst/Contents/Info.plist" 2>/dev/null)"
-        [ -n "$got" ] && [ "$got" = "$want" ] || die "$dst is not the new build (want $want, got ${got:-nothing})"
-        ok "installed $app $got"
-        case "$name" in
-        bansho)
-            # its config: ~/.config/bansho/commands.toml rebuilt from the new app + ~/.config/bansho-local
-            "$dst/Contents/Resources/bin/setup-home.sh" app "$dst" 2>/dev/null |
-                sed -n 's/^config=/  /p; s/^detail=/  /p; s/^result=repo/  config: ~\/.config\/bansho is the git checkout (read as-is)/p' || true
-            for p in kitchen-sink workspace-switcher; do   # the app's earlier names
-                rm -f "$AGENTS/dev.danielbaker.$p".*.plist; sudo rm -rf "/Applications/$p.app"
-            done
-            mkdir -p "$AGENTS"   # login item: the quick agent (Hyper+S / Hyper+X)
-            sed "s|__APP__|$dst|g" "$dst/Contents/Resources/config/launchd/$bid.quick.plist" >"$AGENTS/$bid.quick.plist"
-            launchctl bootstrap "$GUI" "$AGENTS/$bid.quick.plist" 2>/dev/null || launchctl load "$AGENTS/$bid.quick.plist"
-            open -n -g "$dst" ;;   # -n: else LaunchServices just re-activates the quick agent
-        twigly)
-            mkdir -p "$HOME/.local/bin"
-            ln -sfn "$dst/Contents/Resources/twigly-wt.sh" "$HOME/.local/bin/twigly"
-            open -g "$dst" ;;
-        *) open -g "$dst" ;;
-        esac
-        ok "running"
+        if ! dry; then
+            got="$(version "$dst")"
+            [ -n "$got" ] && [ "$got" = "$want" ] || die "$dst is not the new build (want $want, got ${got:-nothing})"
+            ok "installed $app $got"
+        fi
+        if ((hook)); then   # the app's own install steps (CONVENTIONS.md): links, login items, launch
+            run "$dst/Contents/Resources/setup.sh" install
+        else
+            case "$name" in
+            bansho)
+                # its config: ~/.config/bansho/commands.toml rebuilt from the new app + ~/.config/bansho-local
+                run "$dst/Contents/Resources/bin/setup-home.sh" app "$dst" || warn "bansho config not rebuilt: retry the line above"
+                for p in kitchen-sink workspace-switcher; do   # the app's earlier names
+                    for f in "$AGENTS/dev.danielbaker.$p".*.plist; do [ -e "$f" ] && run rm -f "$f"; done
+                    [ -e "/Applications/$p.app" ] && run sudo rm -rf "/Applications/$p.app"
+                done
+                run mkdir -p "$AGENTS"   # login item: the quick agent (Hyper+S / Hyper+X)
+                run cp "$dst/Contents/Resources/config/launchd/$bid.quick.plist" "$AGENTS/$bid.quick.plist"
+                run sed -i '' "s|__APP__|$dst|g" "$AGENTS/$bid.quick.plist"
+                run launchctl bootstrap "$GUI" "$AGENTS/$bid.quick.plist" || run launchctl load "$AGENTS/$bid.quick.plist"
+                run open -n -g "$dst" ;;   # -n: else LaunchServices just re-activates the quick agent
+            *)
+                dry || warn "$app has no Contents/Resources/setup.sh (older build): only launching it"
+                run open -g "$dst" ;;
+            esac
+        fi
         if [ "$new" != "$old" ]; then   # grants are keyed to the signature; stale ones fail silently
-            tccutil reset All "$bid" >/dev/null 2>&1 || true
+            try tccutil reset All "$bid"
             for p in $panes; do PANES+=("$app|$p"); done
         fi
     }
@@ -490,7 +522,7 @@ apps() (
     done
     [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "murmur|")
     [ "$(id -u)" != 0 ] || die "run as yourself — it asks for the password itself"
-    sudo_keepalive || die "sudo failed"
+    dry || sudo_keepalive || die "sudo failed"
 
     for w in "${WANT[@]}"; do
         IFS='|' read -r name repo asset app bid panes <<<"$(grep "^${w%%|*}|" <<<"$APPS")"
@@ -501,8 +533,8 @@ apps() (
         for e in "${PANES[@]}"; do
             echo "  Turn ON ${e%%|*} in the Privacy & Security pane that just opened (${e#*|})."
             echo "    Not listed? Drag it in from the Finder window."
-            open "x-apple.systempreferences:com.apple.preference.security?Privacy_${e#*|}"
-            open -R "/Applications/${e%%|*}.app"
+            run open "x-apple.systempreferences:com.apple.preference.security?Privacy_${e#*|}"
+            run open -R "/Applications/${e%%|*}.app"
             if [ -t 0 ] && [ "${YES_ALL:-0}" != 1 ]; then read -r -p "    Enter when done… " _ || true; fi
         done
     fi
@@ -561,6 +593,7 @@ interactive() {
 case "${1:-}" in
     "") if [ -t 0 ]; then interactive; else install; fi ;;
     install) install ;;
+    plan) shift; export DRY=1; if [ "${1:-}" = apps ]; then shift; apps "$@"; else install; fi ;;
     check) check ;;
     fix) links_fix ;;
     build) build ;;
@@ -570,5 +603,5 @@ case "${1:-}" in
     remote) [ -n "${2:-}" ] || { echo "usage: ./setup.sh remote HOST" >&2; exit 2; }; remote_clip "$2" ;;
     test) shift; python3 "$MDGEN" test "$@" ;;
     node) python3 "$MDGEN" node ;;
-    *) sed -n '2,15p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,16p' "$0" >&2; exit 2 ;;
 esac

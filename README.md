@@ -4,7 +4,11 @@
 ./setup.sh          # checks everything, asks before each fix (answer a = yes to all). Run this on any new or broken machine.
 ./setup.sh -y       # same, every question answered yes
 ./setup.sh check    # read-only report
+./setup.sh plan     # every command install would run, nothing changed
 ```
+
+Repos live at `~/src/<repo>` (dotfiles is the exception). Rules shared with bansho, twigly and murmur:
+[`CONVENTIONS.md`](CONVENTIONS.md).
 
 ## The rule
 
@@ -14,7 +18,9 @@ Brewfile or brew list next to it. `./setup.sh check` fails if one shows up.
 - **New tool** a config or script needs: add one line to `DEPS` at the top of `setup.sh`
   (`command|brew formula|what needs it`). `check` then reports it, `./setup.sh` offers to install it.
 - **New install/build step**: add a subcommand to `setup.sh`, check it in `check`, and ask about it
-  in the interactive run.
+  in the interactive run. Every command that changes the machine goes through `run` (prints it; on
+  failure prints it again to retry by hand).
+- **App-specific install steps** belong in the app (`Contents/Resources/setup.sh install`), not here.
 
 ## Subcommands
 
