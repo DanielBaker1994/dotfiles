@@ -377,6 +377,11 @@ check() {
     links_check && ok "all ${#LINKS[@]} symlinks, ~/external/sesh.toml, ~/external/sesh-created.toml OK" ||
         bad "needs fixing" "$DOT/setup.sh fix"
 
+    hd "Claude statusLine"
+    if ! command -v claude >/dev/null; then ok "claude not installed: skipped"
+    elif claude_statusline_ok; then ok "Claude statusLine -> agent-tabs.sh statusline"
+    else bad "Claude statusLine not configured in ~/.claude/settings.json" "$DOT/setup.sh"; fi
+
     hd "Worktree on new space"
     if [ -f "$tt" ]; then
         n=$(grep -c '^\[\[repos\]\]' "$tt")
@@ -423,11 +428,24 @@ st_settings() { settings_check >/dev/null 2>&1 && echo "ok|worktree_on_create=$(
 fix_settings() { settings_fix; }
 st_build() { [ -x "$BIN" ] && ! stale && echo "ok|herdr-pick" || echo "bad|herdr-pick not built or older than its source"; }
 fix_build() { { [ -x "$BIN" ] && ! stale; } || { build && try herdr server reload-config; }; }
+STATUSLINE_CMD='$HOME/.dotfiles/herdr/plugins/agent-tabs/agent-tabs.sh statusline'
+claude_statusline_ok() {
+    command -v claude >/dev/null || return 0
+    [ -f "$HOME/.claude/settings.json" ] || return 1
+    [ "$(jq -r '.statusLine.command // empty' "$HOME/.claude/settings.json" 2>/dev/null)" = "$STATUSLINE_CMD" ]
+}
+claude_statusline_fix() {
+    command -v claude >/dev/null || return 0
+    claude_statusline_ok && return 0
+    run mkdir -p "$HOME/.claude"
+    run python3 -c 'import json,os,sys; p,c=sys.argv[1],sys.argv[2]; d=json.load(open(p)) if os.path.exists(p) else {}; d["statusLine"]={"type":"command","command":c}; open(p+".tmp","w").write(json.dumps(d,indent=2)+"\n"); os.replace(p+".tmp",p)' "$HOME/.claude/settings.json" "$STATUSLINE_CMD"
+}
 st_plugins() {
     command -v herdr >/dev/null || { echo "ok|herdr not installed: skipped"; return; }
     local p l m=(); l="$(herdr plugin list 2>/dev/null)"
     for p in "$DOT"/herdr/plugins/*/; do p="${p%/}"; [[ $l == *"local:$p"* ]] || m+=("${p##*/}"); done
-    ((${#m[@]})) && echo "bad|not linked: ${m[*]}" || echo "ok|herdr plugins linked"
+    claude_statusline_ok || m+=("claude-statusLine")
+    ((${#m[@]})) && echo "bad|not configured: ${m[*]}" || echo "ok|herdr plugins + Claude statusLine"
 }
 fix_plugins() {
     local p id path
@@ -437,6 +455,7 @@ fix_plugins() {
     while read -r id path; do
         [ -n "$id" ] && [ ! -d "$path" ] && try herdr plugin unlink "$id"
     done < <(herdr plugin list 2>/dev/null | sed -n 's/^- \([^ ]*\).*\[local:\([^];]*\).*/\1 \2/p')
+    claude_statusline_fix
     return 0
 }
 # latest_tag owner/repo: the newest release tag (rN-sha), empty when offline

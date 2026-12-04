@@ -98,7 +98,7 @@ prompt_new_tab_name = false
 tab_bar_position = "top"
 mouse_capture = true
 copy_on_select = true
-pane_borders = "auto"
+pane_borders = "always"
 pane_outer_borders = true
 pane_gaps = true
 sidebar_width = 36
@@ -108,11 +108,8 @@ sidebar_start_collapsed = false
 status_indicators = "symbols"
 # blocked / done agents float to the top of the sidebar
 agent_panel_sort = "priority"
-# name the agent on each split's border
+# name the agent on each pane's border (agent-tabs sets model · effort · tokens · title)
 show_agent_labels_on_pane_borders = true
-# right end of the tab bar: the focused agent's model, effort, tokens, title
-# (agent-tabs.sh bar; reads the focused pane agent-tabs saves on each sync)
-tab_bar_right = [{ type = "command", command = "~/.dotfiles/herdr/plugins/agent-tabs/agent-tabs.sh bar", interval_seconds = 2, timeout_seconds = 1 }]
 [ui.toast.clipboard]
 enabled = true
 position = "bottom-center"

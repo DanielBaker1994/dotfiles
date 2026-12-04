@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # agent-tabs.sh sync | focus | startup | toggle   (focus = sync; kept for the manifest)
-# agent-tabs.sh bar   one line for config.toml tab_bar_right: the focused agent's model, effort, tokens, title
+# agent-tabs.sh statusline   Claude Code statusLine hook: saves live model/effort/context per session & updates pane border
 #
 # Every tab with an agent gets "<status> <agent> " in front of its label; the
 # prefix is stripped and re-applied on each sync, so a manual rename keeps
@@ -29,20 +29,20 @@
 #   claude = ✻
 #   status.working = ●
 # State ($HERDR_PLUGIN_STATE_DIR): off = indicators turned off;
-# meta/PANE_ID = the $tab_name, $agent_icon, $ws last reported for that pane;
-# focused = "agent<TAB>session<TAB>title" of the focused pane, read by `bar`.
+# meta/PANE_ID = last sidebar tokens; border/PANE_ID = last pane border label;
+# title/PANE_ID = last terminal title; sessions/SESSION_ID = live Claude statusLine data.
 
 set -euo pipefail
-# handler timing -> herdr/herdr-prof.sh (no-op if missing); not for `bar`, which runs every 2 s
+# handler timing -> herdr/herdr-prof.sh (no-op if missing); not for `statusline`, which runs on every Claude update
 # shellcheck source=../prof.sh
-[ "${1:-}" = bar ] && prof_end() { :; } ||
+[ "${1:-}" = statusline ] && prof_end() { :; } ||
     source "$HOME/.dotfiles/herdr/plugins/prof.sh" 2>/dev/null || prof_end() { :; }
 
 herdr="${HERDR_BIN_PATH:-herdr}"
-# same folder herdr gives the plugin, so `bar` (run by the server, outside the plugin) finds it
+# same folder herdr gives the plugin, so `statusline` (run by Claude Code, outside the plugin) finds it
 state="${HERDR_PLUGIN_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/herdr/plugins/local.agent-tabs}"
 config="${HERDR_PLUGIN_CONFIG_DIR:-$HOME/.config/herdr/plugins/config/local.agent-tabs}"
-[ -d "$state/meta" ] || mkdir -p "$state/meta"
+mkdir -p "$state/meta" "$state/sessions" "$state/border" "$state/title"
 
 # widest $ws: sidebar_width 26 minus "○ 󰛄 · " and " · N"
 WS_WIDTH=13
@@ -133,9 +133,8 @@ procs() {
                | add // {})'
 }
 
-# "focus<TAB>AGENT<TAB>SESSION<TAB>TITLE" for the focused pane ("-" = none),
 # "tab<TAB>TAB_ID<TAB>NEW_LABEL" for every tab whose label must change,
-# "meta<TAB>PANE_ID<TAB>PLAIN_LABEL<TAB>AGENT_ICON<TAB>PADDED_WS" for every agent pane
+# "meta<TAB>PANE_ID<TAB>PLAIN_LABEL<TAB>AGENT_ICON<TAB>PADDED_WS<TAB>AGENT<TAB>SESSION<TAB>TITLE" for every agent pane
 plan() {
     local p procs
     p="$("$herdr" pane list 2>/dev/null || echo '{}')"
@@ -166,9 +165,7 @@ plan() {
         # own .number is a creation counter that keeps gaps after moves/closes
         | (reduce $tabs[] as $x ({n: {}, pos: {}};
              .n[$x.workspace_id] += 1 | .pos[$x.tab_id] = .n[$x.workspace_id]) | .pos) as $pos
-        | (([$panes[] | select(.focused)][0] // {}) as $fp
-           | "focus\t\($fp.agent // "-")\t\($fp.agent_session.value // "-")\t\($fp.terminal_title_stripped // "" | gsub("\t"; " ") | if . == "" then "-" else . end)"),
-          ($tabs[] as $tab
+        | ($tabs[] as $tab
         | ($tab.label | sub("^((" + $any + ")+ )+"; "")) as $base
         # default label = "<space>_<position>" (dotfiles_3); a bare number or any
         # "<name>_<number>" (also an old space name after a rename) counts as default
@@ -191,57 +188,156 @@ plan() {
            end) as $prefix
         | (if $prefix == "" then $base else $prefix + " " + $base end) as $label
         | (if $label != $tab.label then "tab\t\($tab.tab_id)\t\($label)" else empty end),
-          ($agents[] | "meta\t\(.pane_id)\t\($short)\t\($icons[.agent] // $icons["agent.default"])\t\($wsname[.workspace_id] // "" | ws($width))\t\(if .agent == "claude" then .agent_session.value // "-" else "-" end)"))'
+          ($agents[] | "meta\t\(.pane_id)\t\($short)\t\($icons[.agent] // $icons["agent.default"])\t\($wsname[.workspace_id] // "" | ws($width))\t\(.agent)\t\(if .agent == "claude" then .agent_session.value // "-" else "-" end)\t\(.terminal_title_stripped // "" | gsub("\t"; " ") | if . == "" then "-" else . end)"))'
 }
 
-# effort_of SESSION_ID -> "<model>\t<effort>\t<usage>" for a claude session.
-#   model  = of its last reply (transcript), claude-sonnet-5-5 -> "sonnet 5.5"
-#   effort = settings.json modelSettings[model], else the global effortLevel
-#   usage  = "79k tok / 78k cached": context size of the last reply (input +
-#            cache tokens) and the part of it read from the prompt cache
-effort_of() {
-    local f tail model usage effort
+# normalize_model RAW -> "opus 5.5"
+normalize_model() {
+    sed -E 's/^claude-//; s/\[[^]]*\]$//; s/-[0-9]{8}$//; s/-([0-9]+)-([0-9]+)$/ \1.\2/; s/-([0-9]+)$/ \1/' <<<"$1"
+}
+
+# format_border AGENT MODEL EFFORT USAGE_SHORT TITLE -> pane top-border label
+format_border() {
+    local agent="$1" model="$2" effort="$3" usage="$4" title="$5" parts=()
+    [ "$title" = "-" ] && title=""
+    ((${#title} > 80)) && title="${title:0:79}…"
+    if [ "$agent" = claude ] && [ -n "$model" ]; then
+        parts+=("$model")
+        [ -n "$effort" ] && parts+=("$effort")
+        [ -n "$usage" ] && parts+=("$usage")
+    else
+        parts+=("$agent")
+    fi
+    [ -n "$title" ] && [ "$title" != "$agent" ] && parts+=("$title")
+    local out="" p
+    for p in "${parts[@]}"; do out="${out:+$out · }$p"; done
+    printf '%s' "$out"
+}
+
+# session_info SESSION_ID -> "<model>\x1f<effort>\x1f<usage_short>\x1f<usage_full>" for a claude session.
+# Prefers live telemetry saved by `statusline`; falls back to transcript + settings.json.
+session_info() {
+    local f tail model usage_short usage_full effort
+    if [ -s "$state/sessions/$1" ]; then
+        cat "$state/sessions/$1"
+        return 0
+    fi
     f="$(compgen -G "$HOME/.claude/projects/*/$1.jsonl" | head -1)"
     [ -n "$f" ] || return 0
     tail="$(tail -c 200000 "$f")"
     model="$(grep -o '"model":"[^"]*"' <<<"$tail" | tail -1 | cut -d'"' -f4)"
-    usage="$(grep -o '"usage":{[^}]*' <<<"$tail" | tail -1 | awk -F'[:,]' '
+    usage_full="$(grep -o '"usage":{[^}]*' <<<"$tail" | tail -1 | awk -F'[:,]' '
         function k(n) { return n >= 1000 ? sprintf("%.0fk", n / 1000) : n }
         { for (i = 1; i < NF; i++) {
             if ($i ~ /"input_tokens"/) a = $(i + 1)
             if ($i ~ /cache_creation_input_tokens/) c = $(i + 1)
             if ($i ~ /cache_read_input_tokens/) r = $(i + 1) }
           printf "%s tok / %s cached", k(a + c + r), k(r) }')"
+    usage_short="${usage_full%% tok*}"
     effort="$(jq -r --arg m "$model" '.modelSettings[$m].effortLevel // .effortLevel // empty' \
         "$HOME/.claude/settings.json" 2>/dev/null || true)"
-    model="$(sed -E 's/^claude-//; s/-[0-9]{8}$//; s/-([0-9]+)-([0-9]+)$/ \1.\2/; s/-([0-9]+)$/ \1/' <<<"$model")"
-    printf '%s\t%s\t%s' "$model" "$effort" "$usage"
+    model="$(normalize_model "$model")"
+    printf '%s\x1f%s\x1f%s\x1f%s' "$model" "$effort" "$usage_short" "$usage_full"
+}
+
+# statusline: Claude Code statusLine command (reads JSON on stdin, prints nothing).
+# Saves live model/effort/context per session and updates the current herdr pane's top border.
+statusline() {
+    local payload parsed sid raw_model model effort usage_short usage_full title border last
+    payload="$(cat)"
+    [ -n "$payload" ] || return 0
+    parsed="$(jq -r '
+        def fmt_k(n):
+            if n >= 1000000 then (((n / 100000) | round / 10) | tostring | sub("\\.0$"; "")) + "M"
+            elif n >= 1000 then (((n / 1000) | round) | tostring) + "k"
+            else (n | tostring) end;
+        (.session_id // "") as $sid
+        | (.model.id // .model.display_name // "") as $m
+        | (.effort.level // .effort_level // (if (.effort | type) == "string" then .effort else "" end) // .reasoning_effort // "") as $eff
+        | (.context_window // {}) as $cw
+        | ($cw.context_window_size // 0) as $sz
+        | ($cw.used_percentage // null) as $pct
+        | ($cw.current_usage // null) as $cu
+        | (if ($cu | type) == "object" then (($cu.input_tokens // 0) + ($cu.cache_creation_input_tokens // 0) + ($cu.cache_read_input_tokens // 0)) else 0 end) as $cur
+        | (if ($cu | type) == "object" then ($cu.cache_read_input_tokens // 0) else 0 end) as $cached
+        | (if $cur > 0 then $cur
+           elif ($pct != null and $sz > 0) then (($pct * $sz / 100) | round)
+           else ($cw.total_input_tokens // 0) end) as $used
+        | (if $pct != null then ($pct | round)
+           elif ($used > 0 and $sz > 0) then (($used * 100 / $sz) | round)
+           else null end) as $pct_i
+        | (if ($used > 0 and $sz > 0 and $pct_i != null) then "\(fmt_k($used))/\(fmt_k($sz)) (\($pct_i)%)"
+           elif ($used > 0 and $sz > 0) then "\(fmt_k($used))/\(fmt_k($sz))"
+           elif $used > 0 then "\(fmt_k($used))"
+           else "" end) as $us
+        | (if ($used > 0 and $sz > 0 and $cached > 0) then "\(fmt_k($used))/\(fmt_k($sz)) · \(fmt_k($cached)) cached"
+           elif ($used > 0 and $sz > 0 and $pct_i != null) then "\(fmt_k($used))/\(fmt_k($sz)) (\($pct_i)%)"
+           elif ($used > 0 and $cached > 0) then "\(fmt_k($used)) tok / \(fmt_k($cached)) cached"
+           elif $used > 0 then "\(fmt_k($used)) tok"
+           else "" end) as $uf
+        | "\($sid)\u001f\($m)\u001f\($eff)\u001f\($us)\u001f\($uf)"
+    ' <<<"$payload" 2>/dev/null)" || return 0
+    IFS=$'\x1f' read -r sid raw_model effort usage_short usage_full <<<"$parsed"
+    if [ -z "$effort" ] && [ -n "$raw_model" ]; then
+        effort="$(jq -r --arg m "$raw_model" '.modelSettings[$m].effortLevel // .effortLevel // empty' \
+            "$HOME/.claude/settings.json" 2>/dev/null || true)"
+    fi
+    model="$(normalize_model "$raw_model")"
+    if [ -n "$sid" ]; then
+        printf '%s\x1f%s\x1f%s\x1f%s' "$model" "$effort" "$usage_short" "$usage_full" >"$state/sessions/$sid.$$" \
+            && mv -f "$state/sessions/$sid.$$" "$state/sessions/$sid"
+    fi
+    if [ -n "${HERDR_PANE_ID:-}" ] && [ ! -e "$state/off" ]; then
+        title=""
+        IFS= read -r title 2>/dev/null <"$state/title/$HERDR_PANE_ID" || true
+        border="$(format_border claude "$model" "$effort" "$usage_short" "$title")"
+        last=""
+        IFS= read -r last 2>/dev/null <"$state/border/$HERDR_PANE_ID" || true
+        if [ -n "$border" ] && [ "$border" != "$last" ]; then
+            "$herdr" pane rename "$HERDR_PANE_ID" "$border" >/dev/null 2>&1 \
+                && printf '%s' "$border" >"$state/border/$HERDR_PANE_ID" || true
+        fi
+    fi
 }
 
 # sync [1]: 1 = ask every pane for its process (see procs)
 sync() {
-    local off=0 kind id label icon ws sess effort model usage info rest seen=" " last
+    local off=0 kind id label icon ws agent sess title effort model usage_short usage_full info seen=" " last border
     [ -e "$state/off" ] && off=1
-    while IFS=$'\t' read -r kind id label icon ws sess; do
+    while IFS=$'\t' read -r kind id label icon ws agent sess title; do
         case "$kind" in
-            focus) printf '%s\t%s\t%s\n' "$id" "$label" "$icon" >"$state/focused.$$" && mv -f "$state/focused.$$" "$state/focused" ;;
             tab) "$herdr" tab rename "$id" "$label" >/dev/null 2>&1 || true ;;
             meta)
                 seen+="$id "
-                effort="" model="" usage=""
-                if [ "${sess:--}" != "-" ]; then
-                    info="$(effort_of "$sess")"
-                    model="${info%%$'\t'*}" rest="${info#*$'\t'}"
-                    effort="${rest%%$'\t'*}" usage="${rest#*$'\t'}"
+                effort="" model="" usage_short="" usage_full=""
+                if [ "$agent" = claude ] && [ "${sess:--}" != "-" ]; then
+                    info="$(session_info "$sess")"
+                    IFS=$'\x1f' read -r model effort usage_short usage_full <<<"$info"
+                fi
+                [ "${title:--}" = "-" ] && title=""
+                printf '%s' "$title" >"$state/title/$id"
+                if [ "$off" = 1 ]; then
+                    if [ -e "$state/border/$id" ]; then
+                        "$herdr" pane rename "$id" --clear >/dev/null 2>&1 || true
+                        rm -f "$state/border/$id"
+                    fi
+                else
+                    border="$(format_border "$agent" "$model" "$effort" "$usage_short" "$title")"
+                    last=""
+                    IFS= read -r last 2>/dev/null <"$state/border/$id" || true
+                    if [ -n "$border" ] && [ "$border" != "$last" ]; then
+                        "$herdr" pane rename "$id" "$border" >/dev/null 2>&1 \
+                            && printf '%s' "$border" >"$state/border/$id" || true
+                    fi
                 fi
                 # builtin read, not $(cat): this runs for every agent pane on every focus
                 last=""
                 IFS= read -r last 2>/dev/null <"$state/meta/$id" || true
-                [ "$last" = "$label $icon $ws $model $effort $usage" ] && continue
+                [ "$last" = "$label $icon $ws $model $effort $usage_full" ] && continue
                 # pane id first: herdr 0.9 rejects options before it
                 "$herdr" pane report-metadata "$id" --source agent-tabs \
-                    --token "tab_name=$label" --token "agent_icon=$icon" --token "ws=$ws" --token "effort=$effort" --token "model=$model" --token "usage=$usage" \
-                    >/dev/null 2>&1 && printf '%s' "$label $icon $ws $model $effort $usage" >"$state/meta/$id"
+                    --token "tab_name=$label" --token "agent_icon=$icon" --token "ws=$ws" --token "effort=$effort" --token "model=$model" --token "usage=$usage_full" \
+                    >/dev/null 2>&1 && printf '%s' "$label $icon $ws $model $effort $usage_full" >"$state/meta/$id"
                 ;;
         esac
     done < <(plan "$off" "${1:-}")
@@ -250,27 +346,16 @@ sync() {
         [ -e "$f" ] || continue
         [[ $seen == *" ${f##*/} "* ]] || rm -f "$f"
     done
+    for f in "$state/border"/*; do
+        [ -e "$f" ] || continue
+        if [[ $seen != *" ${f##*/} "* ]]; then
+            "$herdr" pane rename "${f##*/}" --clear >/dev/null 2>&1 || true
+            rm -f "$f" "$state/title/${f##*/}"
+        fi
+    done
 }
 
-# bar: "opus 5.5 medium 123k · <title>", or nothing when the focused pane has no agent
-# (herdr shows tab_bar_right as plain text: no colors, and long lines push the tabs into scrolling)
-bar() {
-    local agent sess title info model rest effort usage out
-    IFS=$'\t' read -r agent sess title 2>/dev/null <"$state/focused" || return 0
-    [ "${agent:--}" = "-" ] && return 0
-    [ "$title" = "-" ] && title=""
-    ((${#title} > 32)) && title="${title:0:31}…"
-    out="$agent"
-    if [ "$agent" = claude ] && [ "${sess:--}" != "-" ]; then
-        info="$(effort_of "$sess")"
-        model="${info%%$'\t'*}" rest="${info#*$'\t'}"
-        effort="${rest%%$'\t'*}" usage="${rest#*$'\t'}" usage="${usage%% tok*}"
-        out="$model${effort:+ $effort}${usage:+ $usage}"
-    fi
-    echo "$out${title:+ · $title}"
-}
-
-[ "${1:-}" = bar ] && { bar; exit 0; }
+[ "${1:-}" = statusline ] && { statusline; exit 0; }
 
 # pending marks: .pending-full (every pane's process asked) wins over .pending
 mode="${1:-sync}"
@@ -279,8 +364,8 @@ case "$mode" in
     *) : >"$state/.pending" ;;
 esac
 case "$mode" in
-    # a server start drops pane metadata: report every $tab_name again
-    startup) rm -f "$state/meta"/* ;;
+    # a server start drops pane metadata and border labels: report every pane again
+    startup) rm -f "$state/meta"/* "$state/border"/* ;;
     toggle) if [ -e "$state/off" ]; then rm -f "$state/off"; else : >"$state/off"; fi ;;
 esac
 
