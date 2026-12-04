@@ -422,7 +422,7 @@ install() {
 
 # name | owner/repo | zip | app | bundle id | privacy panes
 APPS="
-bansho|DanielBaker1994/dotfileApp|bansho.zip|bansho|dev.danielbaker.bansho|AllFiles ScreenCapture Accessibility
+bansho|DanielBaker1994/bansho|bansho.zip|bansho|dev.danielbaker.bansho|AllFiles ScreenCapture Accessibility
 twigly|DanielBaker1994/twigly|Twigly.zip|Twigly|dev.twigly.app|
 murmur|DanielBaker1994/murmur-youtube|dbVoiceAnywhere.zip|dbVoiceAnywhere|ai.pivotstudio.dbvoiceanywhere|Accessibility Microphone
 "
