@@ -5,6 +5,8 @@
   mdgen.py email NOTE.md [OUT] [--open] [--no-clipboard] [--lint]     → OUT.email.html + OUT.eml, clipboard (+ Outlook draft)
   mdgen.py confluence NOTE.md [OUT]                                     → OUT.confluence.html (storage format)
                                                                           + OUT.confluence/ attachments + .json
+  mdgen.py polish NOTE.md [--lines A-B] [--selection] [--note TEXT]   herdr agent "email" rewrites NOTE.md in place
+                                                                          (rules: email_agent/CLAUDE.md), prints its reply
   mdgen.py test [--update]                                              regression check (./setup.sh test)
   mdgen.py node | node-check                                            npm install the node helpers / is it done
 
@@ -663,6 +665,93 @@ def test(update=False):
     return 1 if failed else 0
 
 
+# ── polish: the herdr agent "email" (rules: email_agent/CLAUDE.md) ───────────
+# Callers: nvim <leader>mdr / :EmailPolish, bansho Hyper+E + AI view. Watch it: herdr prefix+a → email.
+AGENT = 'email'
+AGENT_DIR = GEN / 'email_agent'
+
+
+def herdr(*args):
+    """(ok, json-or-text, error code) from one herdr CLI call."""
+    exe = shutil.which('herdr') or str(HOME / '.local/bin/herdr')
+    try:
+        r = subprocess.run([exe, *args], capture_output=True, text=True)
+    except FileNotFoundError:
+        raise Fail('herdr not installed: ~/.dotfiles/setup.sh', 1)
+    raw = r.stdout or r.stderr
+    try:
+        j = json.loads(raw)
+    except ValueError:
+        j = None
+    if r.returncode == 0:
+        return True, raw if j is None else j, None
+    err = j.get('error') if isinstance(j, dict) else None
+    return False, f"{err['code']}: {err['message']}" if err else raw.strip(), err and err.get('code')
+
+
+def agent_ensure():
+    """Start the agent in the herdr workspace "email" (created if missing)."""
+    if herdr('agent', 'get', AGENT)[0]:
+        return
+    ok, ws, _ = herdr('workspace', 'list')
+    if not ok:
+        raise Fail(f'herdr not reachable, is it running? {ws}', 1)
+    pane = None
+    for w in ws['result']['workspaces']:
+        if w['label'] == AGENT:
+            ok, pl, _ = herdr('pane', 'list', '--workspace', w['workspace_id'])
+            if ok and pl['result']['panes']:
+                pane = pl['result']['panes'][0]['pane_id']
+            break
+    if pane is None:
+        ok, c, _ = herdr('workspace', 'create', '--cwd', str(AGENT_DIR), '--label', AGENT, '--no-focus')
+        if not ok:
+            raise Fail(f'could not create the herdr workspace "{AGENT}": {c}', 1)
+        pane = c['result']['root_pane']['pane_id']
+    ok, s, _ = herdr('agent', 'start', AGENT, '--kind', 'claude', '--pane', pane, '--timeout', '90000',
+                     '--', '--tools', 'Read,Edit', '--strict-mcp-config')
+    if not ok:
+        raise Fail(f'email agent did not start: {s}\nIf claude is stuck there: prefix+a → email, ctrl+c twice, retry', 1)
+    time.sleep(1.5)  # the TUI drops input sent the instant it is ready
+
+
+def last_reply(screen):
+    """The agent's last answer, read off its pane: the last ⏺ block that is not a tool call."""
+    lines = screen.split('\n')
+    starts = [i for i, l in enumerate(lines) if l.startswith('⏺ ') and not re.match(r'⏺ [A-Z]\w+\(', l)]
+    if not starts:
+        return ''
+    out = []
+    for i in range(starts[-1], len(lines)):
+        l = lines[i]
+        if i > starts[-1] and (l.startswith(('✻', '─', '⏺'))):
+            break
+        out.append(re.sub(r'^(⏺ |  )', '', l))
+    return '\n'.join(out).strip()
+
+
+def polish(src, lines=None, selection=False, note=None):
+    req = f'polish {src}' + (f' lines {lines}' if lines else '') + (' selection' if selection else '')
+    req += f' — {note.strip()}' if note and note.strip() else ''
+    before = src.stat().st_mtime_ns
+    agent_ensure()
+    for attempt in (1, 2):
+        ok, res, code = herdr('agent', 'prompt', AGENT, req, '--wait', '--timeout', '300000')
+        if ok or code != 'agent_prompt_stalled' or attempt == 2:
+            break
+        time.sleep(1.5)
+    if not ok:
+        raise Fail(f'email agent: {res}\nLook at it: herdr prefix+a → email', 3)
+    if ((res.get('result') or {}).get('agent') or {}).get('agent_status') == 'blocked':
+        raise Fail('email agent is asking something: herdr prefix+a → email', 3)
+    ok, screen, _ = herdr('agent', 'read', AGENT, '--source', 'recent-unwrapped', '--lines', '60')
+    reply = last_reply(screen) if ok and isinstance(screen, str) else ''
+    if reply:
+        print(reply)
+    if src.stat().st_mtime_ns == before:
+        raise Fail('email agent left the file unchanged: herdr prefix+a → email', 3)
+
+
 # ── cli ──────────────────────────────────────────────────────────────────────
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='mdgen.py', description=__doc__.split('\n\n')[0])
@@ -678,6 +767,11 @@ def main(argv=None):
             p.add_argument('--open', action='store_true', help='open the .eml draft directly in Legacy Outlook')
             p.add_argument('--no-clipboard', action='store_true')
             p.add_argument('--lint', action='store_true', help='run caniemail (doiuse-email) CSS lint')
+    p = sub.add_parser('polish', help='herdr agent "email" rewrites the file in place, prints its reply')
+    p.add_argument('src', type=Path)
+    p.add_argument('--lines', help='A-B: only these lines (partial selection)')
+    p.add_argument('--selection', action='store_true', help='a snippet copied from an app (reply, chat message)')
+    p.add_argument('--note', help='extra instruction, e.g. "shorter"')
     sub.add_parser('test').add_argument('--update', action='store_true', help='record the current output as the baseline')
     sub.add_parser('node', help='install the node helpers now, npm output on screen (./setup.sh)')
     sub.add_parser('node-check', help='exit 0 if the node helpers are installed')
@@ -698,6 +792,9 @@ def main(argv=None):
         src = a.src.expanduser().resolve()
         if not src.is_file():
             raise Fail(f'no such file: {src}', 1)
+        if a.cmd == 'polish':
+            polish(src, a.lines, a.selection, a.note)
+            return 0
         out = Path(a.out).expanduser().resolve() if a.out else src.with_suffix('')
         if a.cmd == 'build':
             build(src, out, a.open, a.html_only)

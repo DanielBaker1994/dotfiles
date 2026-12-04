@@ -48,10 +48,8 @@ bash=bash
 EOF
 }
 
-# Markdown → html/pdf/png, email, Confluence: markdown_generator/mdgen.py (nvim calls it directly).
+# Markdown → html/pdf/png, email, Confluence, polish: mdgen (~/.local/bin/mdgen → markdown_generator/mdgen.py).
 #   mdgen build NOTE.md [OUT] [--open html|pdf|none]   mdgen email NOTE.md   mdgen confluence NOTE.md   mdgen test
-function mdgen() { python3 "$DOTDIR/markdown_generator/mdgen.py" "$@"; }
-export -f mdgen
 # the older names, kept so muscle memory works:  EXTERNAL_BUILD_AND_OPEN_PDF SRC.md OUT  (MDGEN_OPEN=html|pdf|none)
 function EXTERNAL_BUILD_AND_OPEN_PDF() { mdgen build "$1" "$2" --open "${MDGEN_OPEN:-html}"; }
 function EXTERNAL_BUILD_EMAIL() { mdgen email "$1" "$2"; }

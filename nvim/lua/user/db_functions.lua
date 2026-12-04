@@ -2,15 +2,13 @@ local M = {}
 
 -- Markdown: markdown_generator/mdgen.py (python3, standard library), called directly.
 --   build      <leader>mdo / mdp / mdw   → <name>.html (+ .pdf, .png)
---   email      <leader>mdr / :EmailPolish → herdr agent `email` polishes the file in place (email_agent/CLAUDE.md)
+--   polish     <leader>mdr / :EmailPolish → herdr agent `email` polishes the file in place (email_agent/CLAUDE.md)
 --              <leader>mde               → <name>.email.html + .eml, clipboard + open draft in Outlook
 --   confluence <leader>mdc               → <name>.confluence.html + attachments
 -- Exit 0 + stderr = done, with warnings (missing image, bad mermaid/math): shown as
 -- WARN so they're not lost behind a "done" message. Async, so the UI never freezes.
 local GEN_DIR = vim.fn.resolve(vim.fn.stdpath('config')) .. '/../markdown_generator'
 local MDGEN = GEN_DIR .. '/mdgen.py'
-local EMAIL_AGENT_DIR = vim.fn.simplify(GEN_DIR .. '/email_agent')
-local EMAIL_AGENT = 'email'
 
 local function markdown_src(buf)
     local b = (buf and buf ~= 0) and buf or vim.api.nvim_get_current_buf()
@@ -57,74 +55,9 @@ function M.markdown_build(buf, opts)
         not opts.quiet and ('Built: ' .. vim.fn.fnamemodify(out, ':~') .. '.{html,pdf,png}') or nil)
 end
 
--- <leader>mdr / :EmailPolish [note]: send "polish <file> [lines a-b] [— note]" to the herdr agent `email`
--- (workspace "email", rules in markdown_generator/email_agent/CLAUDE.md); it edits the file, the buffer reloads.
+-- <leader>mdr / :EmailPolish [note]: `mdgen polish <file> [--lines a-b] [--note …]` → the herdr agent `email`
+-- (rules: markdown_generator/email_agent/CLAUDE.md) edits the file, the buffer reloads, its reply is shown.
 -- Follow-ups typed in that pane reload the buffer too. See or restart the agent: prefix+a → email.
-local function herdr(args, cb)
-    vim.system(vim.list_extend({ 'herdr' }, args), { text = true }, vim.schedule_wrap(function(r)
-        local raw = (r.stdout or '') ~= '' and r.stdout or (r.stderr or '')
-        local ok, j = pcall(vim.json.decode, raw)
-        if r.code == 0 and ok then return cb(true, j) end
-        cb(false, ok and type(j) == 'table' and j.error and (j.error.code .. ': ' .. j.error.message) or vim.trim(raw),
-            ok and type(j) == 'table' and j.error and j.error.code or nil)
-    end))
-end
-
--- Start the agent in the "email" workspace (created if missing). cb(ok, err)
-local function email_agent_ensure(cb)
-    herdr({ 'agent', 'get', EMAIL_AGENT }, function(ok)
-        if ok then return cb(true) end
-        local function start(pane)
-            vim.notify('Starting email agent (herdr workspace "email") ...', vim.log.levels.INFO)
-            herdr({ 'agent', 'start', EMAIL_AGENT, '--kind', 'claude', '--pane', pane, '--timeout', '90000',
-                '--', '--tools', 'Read,Edit', '--strict-mcp-config' }, function(sok, err)
-                if not sok then
-                    return cb(false, err .. '\nIf claude is stuck in that pane: prefix+a → email, ctrl+c twice, retry')
-                end
-                vim.defer_fn(function() cb(true) end, 1500) -- the TUI drops input sent the instant it starts
-            end)
-        end
-        herdr({ 'workspace', 'list' }, function(lok, l)
-            if not lok then return cb(false, 'herdr not reachable: ' .. l) end
-            for _, w in ipairs(l.result.workspaces) do
-                if w.label == EMAIL_AGENT then
-                    return herdr({ 'pane', 'list', '--workspace', w.workspace_id }, function(pok, pl)
-                        if not pok or not pl.result.panes[1] then return cb(false, 'email workspace has no pane') end
-                        start(pl.result.panes[1].pane_id)
-                    end)
-                end
-            end
-            herdr({ 'workspace', 'create', '--cwd', EMAIL_AGENT_DIR, '--label', EMAIL_AGENT, '--no-focus' }, function(cok, c)
-                if not cok then return cb(false, c) end
-                start(c.result.root_pane.pane_id)
-            end)
-        end)
-    end)
-end
-
--- The agent's last reply, read off its pane (best effort; nil if not found).
-local function email_agent_reply(cb)
-    vim.system({ 'herdr', 'agent', 'read', EMAIL_AGENT, '--source', 'recent-unwrapped', '--lines', '60' },
-        { text = true }, vim.schedule_wrap(function(r) cb(r.code == 0 and r.stdout or nil) end))
-end
-
-local function last_reply(screen)
-    if not screen then return nil end
-    local lines, from = vim.split(screen, '\n', { plain = true }), nil
-    for i, l in ipairs(lines) do
-        if l:match('^⏺ ') and not l:match('^⏺ %u%a+%(') then from = i end
-    end
-    if not from then return nil end
-    local out = {}
-    for i = from, #lines do
-        local l = lines[i]
-        if i > from and (l:match('^✻') or l:match('^─') or l:match('^⏺')) then break end
-        table.insert(out, (l:gsub('^⏺ ', ''):gsub('^  ', '')))
-    end
-    local s = vim.trim(table.concat(out, '\n'))
-    return s ~= '' and s or nil
-end
-
 local email_watch = {}
 -- Reload the buffer whenever the agent edits its file (also for follow-ups typed in the agent pane).
 -- Watches the folder: the agent saves by rename, which kills a watch on the file itself.
@@ -142,49 +75,25 @@ end
 
 function M.markdown_email_polish(opts)
     opts = opts or {}
-    if vim.env.HERDR_ENV ~= '1' then
-        return vim.notify('Email polish needs nvim running inside herdr', vim.log.levels.ERROR)
-    end
     local src = markdown_src(0)
     if not src then return end
     vim.cmd('silent update')
     local path = vim.fn.fnamemodify(src, ':p')
-    local req = 'polish ' .. path
-    if opts.line1 and opts.line2 then req = req .. ' lines ' .. opts.line1 .. '-' .. opts.line2 end
-    if opts.instruction and vim.trim(opts.instruction) ~= '' then req = req .. ' — ' .. vim.trim(opts.instruction) end
-    local before = (vim.uv.fs_stat(path) or {}).mtime
+    local argv = { 'python3', MDGEN, 'polish', path }
+    if opts.line1 and opts.line2 then vim.list_extend(argv, { '--lines', opts.line1 .. '-' .. opts.line2 }) end
+    if opts.instruction and vim.trim(opts.instruction) ~= '' then vim.list_extend(argv, { '--note', opts.instruction }) end
     email_watch_file(path)
-
-    email_agent_ensure(function(ok, err)
-        if not ok then return vim.notify('Email agent: ' .. err, vim.log.levels.ERROR) end
-        vim.notify('Polishing with email agent (prefix+a → email to watch) ...', vim.log.levels.INFO)
-        local function send(retry)
-            herdr({ 'agent', 'prompt', EMAIL_AGENT, req, '--wait', '--timeout', '300000' }, function(pok, res, code)
-                if not pok and code == 'agent_prompt_stalled' and retry then
-                    return vim.defer_fn(function() send(false) end, 1500)
-                end
-                if not pok then
-                    return vim.notify('Email agent: ' .. res .. '\nLook at it: prefix+a → email', vim.log.levels.ERROR)
-                end
-                local b = vim.fn.bufnr(path)
-                if b > 0 then vim.cmd('checktime ' .. b) end
-                if res.result.agent and res.result.agent.agent_status == 'blocked' then
-                    return vim.notify('Email agent is asking something: prefix+a → email', vim.log.levels.WARN)
-                end
-                local after = (vim.uv.fs_stat(path) or {}).mtime
-                local changed = not before or not after or after.sec ~= before.sec or after.nsec ~= before.nsec
-                email_agent_reply(function(screen)
-                    local reply = last_reply(screen) or ''
-                    if changed then
-                        vim.notify('Email polished (u to undo, <leader>mde for Outlook)\n' .. reply, vim.log.levels.INFO)
-                    else
-                        vim.notify('Email agent left the file unchanged (prefix+a → email)\n' .. reply, vim.log.levels.WARN)
-                    end
-                end)
-            end)
+    vim.notify('Polishing with email agent (prefix+a → email to watch) ...', vim.log.levels.INFO)
+    vim.system(argv, { text = true }, vim.schedule_wrap(function(r)
+        local b = vim.fn.bufnr(path)
+        if b > 0 then vim.cmd('checktime ' .. b) end
+        local reply, err = vim.trim(r.stdout or ''), vim.trim(r.stderr or '')
+        if r.code == 0 then
+            vim.notify('Email polished (u to undo, <leader>mde for Outlook)\n' .. reply, vim.log.levels.INFO)
+        else
+            vim.notify(err .. (reply ~= '' and ('\n' .. reply) or ''), r.code == 1 and vim.log.levels.ERROR or vim.log.levels.WARN)
         end
-        send(true)
-    end)
+    end))
 end
 
 -- <leader>mde: build .eml + clipboard, and open the draft directly in Legacy Outlook if installed.

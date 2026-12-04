@@ -65,6 +65,7 @@ LINKS=(
     ".config/git/config|git/config"
     ".config/aerospace/aerospace.toml|aerospace/aerospace.toml"
     ".config/borders/bordersrc|borders/bordersrc"
+    ".local/bin/mdgen|markdown_generator/mdgen.py"
     "Library/Application Support/com.mitchellh.ghostty/config.ghostty|ghostty/config.ghostty"
 )
 STALE_LINKS=(.kitty .config/kitty tmux_connect.sh .local/bin/apps-update)
