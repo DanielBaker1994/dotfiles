@@ -2,7 +2,7 @@
 """mdgen.py: the markdown tool behind nvim <leader>mdo/mdp/mdw/mde/mdc and the EXTERNAL_BUILD_* shell wrappers.
 
   mdgen.py build NOTE.md [OUT] [--open html|pdf|none] [--html-only]   → OUT.html (+ OUT.pdf, OUT.png)
-  mdgen.py email NOTE.md [OUT] [--no-clipboard]                         → OUT.email.html + OUT.eml, clipboard
+  mdgen.py email NOTE.md [OUT] [--open] [--no-clipboard] [--lint]     → OUT.email.html + OUT.eml, clipboard (+ Outlook draft)
   mdgen.py confluence NOTE.md [OUT]                                     → OUT.confluence.html (storage format)
                                                                           + OUT.confluence/ attachments + .json
   mdgen.py test [--update]                                              regression check (./setup.sh test)
@@ -19,12 +19,15 @@ import contextlib
 import html
 import io
 import json
+import mimetypes
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from email import message_from_bytes, policy
 from email.message import EmailMessage
@@ -36,6 +39,8 @@ DOT = GEN.parent
 HOME = Path.home()
 CSS = GEN / 'friendly_document_styling.css'
 CHROME = Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+OUTLOOK = Path('/Applications/Microsoft Outlook.app')
+EMAIL_SOCK = Path(f'/tmp/mdgen-email-{os.getuid()}.sock')
 NODE_DIR = Path(os.environ.get('MDGEN_NODE_DIR')
                 or Path(os.environ.get('XDG_DATA_HOME', HOME / '.local/share')) / 'markdown_generator')
 NERDFONT = Path(os.environ.get('NERDFONT_PATH_GLOBAL', HOME / 'Library/Fonts/HackNerdFont-Regular.ttf'))
@@ -121,9 +126,10 @@ def pandoc(src, out, target):
         args += ['--lua-filter', str(GEN / 'confluence.lua')]
     else:
         # one self-contained .html you can send; images found via --resource-path
-        args += ['-s', '--embed-resources', '-M', 'document-css=false',
-                 '--include-in-header', str(CSS), '--include-in-header', str(GEN / 'screen.css'),
-                 '--include-after-body', str(GEN / 'screen.js')]
+        args += ['-s', '--embed-resources', '-M', 'document-css=false', '--include-in-header', str(CSS)]
+        if target == 'screen':
+            args += ['--include-in-header', str(GEN / 'screen.css'),
+                     '--include-after-body', str(GEN / 'screen.js')]
     r = subprocess.run(args + ['-o', str(out), str(src)], capture_output=True, text=True)
     if r.returncode:
         raise Fail('pandoc failed:\n' + r.stderr.strip())
@@ -184,38 +190,173 @@ def png(pdf, out_png):
 
 
 # ── email: email.mjs makes the HTML, Python the .eml + clipboard ───────────
-def email(src, out, clipboard=True):
+def _unquote(s):
+    s = s.strip()
+    return s[1:-1] if len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'") else s
+
+
+def email_front_matter(src):
+    """Parse optional YAML front matter mail headers: to, cc, bcc, subject, attach."""
+    meta = {'to': [], 'cc': [], 'bcc': [], 'subject': '', 'attach': []}
+    lines = src.read_text(errors='replace').splitlines()
+    if not lines or lines[0].strip() != '---':
+        return meta
+    end = next((i for i in range(1, min(len(lines), 120)) if lines[i].strip() in ('---', '...')), None)
+    if end is None:
+        return meta
+    cur = None
+    for raw in lines[1:end]:
+        if not raw.strip() or raw.lstrip().startswith('#'):
+            continue
+        m = re.match(r'^([A-Za-z_-]+)\s*:\s*(.*)$', raw)
+        if m:
+            key = m.group(1).lower()
+            val = m.group(2).strip()
+            cur = 'attach' if key == 'attachments' else (key if key in meta else None)
+            if cur is None or not val:
+                continue
+            if cur == 'subject':
+                meta['subject'] = _unquote(val)
+            else:
+                if val.startswith('[') and val.endswith(']'):
+                    items = [_unquote(x) for x in val[1:-1].split(',') if x.strip()]
+                elif cur in ('to', 'cc', 'bcc'):
+                    items = [_unquote(x) for x in val.split(',') if x.strip()]
+                else:
+                    items = [_unquote(val)]
+                meta[cur].extend(items)
+            cur = None
+        elif cur and cur != 'subject':
+            li = re.match(r'^\s+-\s+(.+)$', raw)
+            if li:
+                meta[cur].append(_unquote(li.group(1)))
+    resolved = []
+    for a in meta['attach']:
+        p = Path(a).expanduser()
+        if not p.is_absolute():
+            p = (src.parent / p).resolve()
+        if p.is_file():
+            resolved.append(p)
+        else:
+            warn(f'email: attachment not found: {a}')
+    meta['attach'] = resolved
+    return meta
+
+
+def _email_sig():
+    parts = []
+    for p in (GEN / 'email.mjs', GEN / 'targets/email.css'):
+        st = p.stat()
+        parts.append(f'{int(st.st_mtime)}:{st.st_size}')
+    return '|'.join(parts)
+
+
+def _ask_email_worker(payload, timeout=30.0):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(timeout)
+        s.connect(str(EMAIL_SOCK))
+        s.sendall((json.dumps(payload) + '\n').encode())
+        chunks = []
+        while True:
+            b = s.recv(65536)
+            if not b:
+                break
+            chunks.append(b)
+            if b'\n' in b:
+                break
+    return json.loads(b''.join(chunks).decode().splitlines()[0])
+
+
+def run_email_js(page, out, lint=False):
+    """Run email.mjs via the warm Chrome worker (auto-started, 10 min idle exit); fallback one-shot."""
+    payload = {'src': str(page), 'out': str(out), 'lint': bool(lint), 'sig': _email_sig()}
+    for attempt in range(2):
+        try:
+            res = _ask_email_worker(payload)
+            if res.get('stale'):
+                time.sleep(0.05)
+                raise OSError('stale worker')
+            if not res.get('ok'):
+                raise Fail('email.mjs failed: ' + res.get('error', 'unknown error'))
+            return res
+        except OSError:
+            if attempt == 1:
+                break
+            subprocess.Popen(
+                ['node', str(GEN / 'email.mjs'), str(NODE_DIR), '--serve', str(EMAIL_SOCK)],
+                start_new_session=True, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            deadline = time.monotonic() + 6.0
+            while time.monotonic() < deadline:
+                if EMAIL_SOCK.exists():
+                    try:
+                        res = _ask_email_worker(payload)
+                        if res.get('ok'):
+                            return res
+                        raise Fail('email.mjs failed: ' + res.get('error', 'unknown error'))
+                    except OSError:
+                        pass
+                time.sleep(0.03)
+    # fallback: one-shot node invocation
+    cmd = ['node', str(GEN / 'email.mjs'), str(NODE_DIR), str(page), str(out)]
+    if lint:
+        cmd.append('--lint')
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    warns = [line for line in r.stderr.splitlines() if line.strip()]
+    if r.returncode:
+        for w in warns:
+            warn(w)
+        raise Fail('email.mjs failed')
+    info = json.loads(r.stdout)
+    info['warnings'] = warns
+    return info
+
+
+def email(src, out, clipboard=True, open_app=False, lint=False):
     need('pandoc', 'node')
     if not CHROME.exists():
         raise Fail('Google Chrome.app is needed for email (brew install --cask google-chrome)', 1)
     if not node_setup():
         raise Fail('node helpers missing (see above)', 1)
+    meta = email_front_matter(src)
     with tempfile.TemporaryDirectory() as d:   # a private .html: never clobbers mdo's OUT.html
         page = Path(d) / 'page.html'
         pandoc(src, page, 'email')
-        r = subprocess.run(['node', str(GEN / 'email.mjs'), str(NODE_DIR), str(page), str(out)],
-                           capture_output=True, text=True)
-    for line in r.stderr.splitlines():
-        if line.strip():
-            warn(line)
-    if r.returncode:
-        raise Fail('email.mjs failed')
-    info = json.loads(r.stdout)
-    doc = with_ext(out, '.email.html').read_text()
-    subject = '' if info['subject'] in (src.stem, 'page') else info['subject']
-    with_ext(out, '.eml').write_bytes(eml(doc, info['text'], subject))
-    if clipboard:
-        r = subprocess.run(['osascript', '-l', 'JavaScript', str(GEN / 'clip.js'), str(with_ext(out, '.email.html'))],
-                           capture_output=True, text=True)
-        if r.returncode:
-            raise Fail('clipboard copy failed: ' + r.stderr.strip())
+        info = run_email_js(page, out, lint=lint)
+        for line in info.get('warnings', ()):
+            if line.strip():
+                warn(line)
+        doc = with_ext(out, '.email.html').read_text()
+        subject = meta['subject'] or ('' if info['subject'] in (src.stem, 'page') else info['subject'])
+        eml_path = with_ext(out, '.eml')
+        eml_path.write_bytes(eml(doc, info['text'], subject, headers=meta, attachments=meta['attach']))
+        if clipboard:
+            plain_path = Path(d) / 'plain.txt'
+            plain_path.write_text(info['text'])
+            r = subprocess.run(
+                ['osascript', '-l', 'JavaScript', str(GEN / 'clip.js'),
+                 str(with_ext(out, '.email.html')), str(plain_path)],
+                capture_output=True, text=True,
+            )
+            if r.returncode:
+                raise Fail('clipboard copy failed: ' + r.stderr.strip())
+    if open_app:
+        if OUTLOOK.exists():
+            subprocess.run(['open', '-a', 'Microsoft Outlook', str(eml_path)])
+        else:
+            warn(f'Microsoft Outlook.app not found; copied to clipboard and wrote {eml_path.name}')
 
 
-def eml(doc, text, subject):
+def eml(doc, text, subject, headers=None, attachments=None):
     """alternative(text/plain, related(html, PNGs as cid: parts: what Outlook itself sends)).
-    X-Unsent: 1 opens it as a draft in classic Outlook (new Outlook / Mac: unreliable)."""
+    X-Unsent: 1 opens it as a draft in classic/legacy Outlook for Mac."""
     msg = EmailMessage()
     msg['X-Unsent'] = '1'
+    if headers:
+        for hdr, key in (('To', 'to'), ('Cc', 'cc'), ('Bcc', 'bcc')):
+            if headers.get(key):
+                msg[hdr] = ', '.join(headers[key])
     msg['Subject'] = subject
     msg.set_content(text)
     images = []
@@ -227,6 +368,10 @@ def eml(doc, text, subject):
     part = next(p for p in msg.iter_parts() if p.get_content_type() == 'text/html')
     for i, data in enumerate(images, 1):
         part.add_related(data, 'image', 'png', cid=f'<img{i}@mdo>', disposition='inline', filename=f'img{i}.png')
+    for path in (attachments or ()):
+        ctype, _ = mimetypes.guess_type(str(path))
+        maintype, subtype = ctype.split('/', 1) if ctype and '/' in ctype else ('application', 'octet-stream')
+        msg.add_attachment(path.read_bytes(), maintype=maintype, subtype=subtype, filename=path.name)
     return msg.as_bytes(policy=policy.SMTP)
 
 
@@ -243,7 +388,7 @@ def eml_problems(data):
     if refs != cids:
         problems.append(f'cid refs {sorted(refs)} != image parts {sorted(cids)}')
     for p in msg.walk():
-        if p.get_content_maintype() == 'image' and not p.get_content().startswith(b'\x89PNG'):
+        if p.get_content_maintype() == 'image' and p['Content-ID'] and not p.get_content().startswith(b'\x89PNG'):
             problems.append(f'{p["Content-ID"]} is not a PNG')
     for pat, why in [(r'<svg', 'SVG'), (r'<style', '<style>'), (r'<[^>]*\sclass=', 'class='), (r'<script', 'script'),
                      (r'data:image', 'data: image'), (r'rgba?\(', 'rgb() color'), (r'var\(--', 'CSS variable')]:
@@ -418,10 +563,10 @@ def test(update=False):
                 capture_output=True, text=True).stderr.split()[:1] != ['0']]
             check(f'{name}: pages match the baseline', not diff, 'differ: ' + ', '.join(diff))
 
-        print('email (.eml structure, caniemail lint, themes)')
+        print('email (.eml structure, caniemail lint, themes, front matter)')
         for name in ('email_theme', 'email_dark'):
             out = work / f'mail_{name}'
-            err, warns = quiet(email, FIXTURES[name], out, clipboard=False)
+            err, warns = quiet(email, FIXTURES[name], out, clipboard=False, lint=True)
             check(f'{name}: builds, lint clean', not err and not warns, str(err) if err else '; '.join(warns))
             if err:
                 continue
@@ -453,6 +598,35 @@ def test(update=False):
                     check(f'email_theme: {what}', ok)
             else:
                 check('email_dark: dark theme falls back to light (no #1a1b26)', '#1a1b26' not in page.lower())
+
+        att = work / 'plan.csv'
+        att.write_text('a,b\n1,2\n')
+        hdr_md = work / 'headers.md'
+        hdr_md.write_text(
+            '---\n'
+            'to: priya@example.com, ops@example.com\n'
+            'cc:\n  - lead@example.com\n'
+            'subject: "Q4 backfill: ready"\n'
+            'attach:\n  - plan.csv\n'
+            '---\n\n'
+            'Hi team, quick update on the rollout with enough body text for validation.\n'
+        )
+        hdr_out = work / 'mail_headers'
+        err, warns = quiet(email, hdr_md, hdr_out, clipboard=False)
+        check('email_headers: builds cleanly', not err and not warns, str(err) if err else '; '.join(warns))
+        if not err:
+            raw = with_ext(hdr_out, '.eml').read_bytes()
+            check('email_headers: .eml structure', not eml_problems(raw), '; '.join(eml_problems(raw)))
+            m = message_from_bytes(raw, policy=policy.default)
+            atts = [p.get_filename() for p in m.iter_attachments()]
+            for what, ok in [
+                ('To header populated', 'priya@example.com' in (m['To'] or '') and 'ops@example.com' in (m['To'] or '')),
+                ('Cc header populated', 'lead@example.com' in (m['Cc'] or '')),
+                ('Subject header from front matter', m['Subject'] == 'Q4 backfill: ready'),
+                ('attach: included as attachment', atts == ['plan.csv']),
+                ('subject: does not inject <h1> into body', '<h1' not in with_ext(hdr_out, '.email.html').read_text()),
+            ]:
+                check(f'email_headers: {what}', ok)
 
         print('confluence (storage format)')
         for name in ('confluence', 'examples'):
@@ -502,7 +676,9 @@ def main(argv=None):
             p.add_argument('--open', choices=('html', 'pdf', 'none'), default='html')
             p.add_argument('--html-only', action='store_true', help='skip PDF + PNG (rebuild on save)')
         if name == 'email':
+            p.add_argument('--open', action='store_true', help='open the .eml draft directly in Legacy Outlook')
             p.add_argument('--no-clipboard', action='store_true')
+            p.add_argument('--lint', action='store_true', help='run caniemail (doiuse-email) CSS lint')
     sub.add_parser('test').add_argument('--update', action='store_true', help='record the current output as the baseline')
     sub.add_parser('node', help='install the node helpers now, npm output on screen (./setup.sh)')
     sub.add_parser('node-check', help='exit 0 if the node helpers are installed')
@@ -527,7 +703,7 @@ def main(argv=None):
         if a.cmd == 'build':
             build(src, out, a.open, a.html_only)
         elif a.cmd == 'email':
-            email(src, out, not a.no_clipboard)
+            email(src, out, clipboard=not a.no_clipboard, open_app=a.open, lint=a.lint)
         else:
             confluence(src, out)
         return 0

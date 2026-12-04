@@ -2,17 +2,22 @@ local M = {}
 
 -- Markdown: markdown_generator/mdgen.py (python3, standard library), called directly.
 --   build      <leader>mdo / mdp / mdw   → <name>.html (+ .pdf, .png)
---   email      <leader>mde               → <name>.email.html + .eml, clipboard
+--   email      <leader>mde               → <name>.email.html + .eml, clipboard + open draft in Outlook
+--              <leader>mdy               → clipboard + .eml only (paste into an existing Outlook reply)
 --   confluence <leader>mdc               → <name>.confluence.html + attachments
 -- Exit 0 + stderr = done, with warnings (missing image, bad mermaid/math): shown as
 -- WARN so they're not lost behind a "done" message. Async, so the UI never freezes.
 local MDGEN = vim.fn.resolve(vim.fn.stdpath('config')) .. '/../markdown_generator/mdgen.py'
 
 local function markdown_src(buf)
-    local src = vim.api.nvim_buf_get_name(buf)
+    local b = (buf and buf ~= 0) and buf or vim.api.nvim_get_current_buf()
+    local src = vim.api.nvim_buf_get_name(b)
     if not src:lower():match('%.md$') then
         vim.notify('Current buffer name must end in ".md"', vim.log.levels.ERROR)
         return nil
+    end
+    if vim.bo[b].modified then
+        vim.api.nvim_buf_call(b, function() vim.cmd('silent update') end)
     end
     return src, vim.fn.fnamemodify(src, ':r')
 end
@@ -49,11 +54,20 @@ function M.markdown_build(buf, opts)
         not opts.quiet and ('Built: ' .. vim.fn.fnamemodify(out, ':~') .. '.{html,pdf,png}') or nil)
 end
 
--- <leader>mde: email-safe <name>.email.html + <name>.eml, copied to the clipboard.
+-- <leader>mde: build .eml + clipboard and open the draft directly in Legacy Outlook.
 function M.markdown_email()
     local src, out = markdown_src(0)
     if not src then return end
-    vim.notify('Building email for ' .. vim.fn.fnamemodify(src, ':~') .. ' ...', vim.log.levels.INFO)
+    vim.notify('Building email draft for ' .. vim.fn.fnamemodify(src, ':~') .. ' ...', vim.log.levels.INFO)
+    mdgen('email', src, out, { '--open' }, 'Email build',
+        'Outlook draft opened (and copied to clipboard): ' .. vim.fn.fnamemodify(out, ':~') .. '.eml')
+end
+
+-- <leader>mdy: build .eml + copy to clipboard only (paste into an existing Outlook reply).
+function M.markdown_email_yank()
+    local src, out = markdown_src(0)
+    if not src then return end
+    vim.notify('Copying email for ' .. vim.fn.fnamemodify(src, ':~') .. ' ...', vim.log.levels.INFO)
     mdgen('email', src, out, {}, 'Email build',
         'Email copied: paste into Outlook (Cmd+V). Also ' .. vim.fn.fnamemodify(out, ':~') .. '.eml')
 end
