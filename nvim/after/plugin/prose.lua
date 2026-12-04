@@ -1,5 +1,2 @@
--- Markdown tools ported from bansho's notes app: the document-style
--- picker (lua/user/prose.lua) and the snippet Insert picker
--- (lua/user/snippet_picker.lua).
-require('user.prose').setup()
+-- Markdown snippet Insert picker (lua/user/snippet_picker.lua).
 require('user.snippet_picker').setup()

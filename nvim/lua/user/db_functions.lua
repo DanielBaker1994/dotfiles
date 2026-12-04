@@ -1,7 +1,7 @@
 local M = {}
 
 -- Markdown: markdown_generator/mdgen.py (python3, standard library), called directly.
---   build      <leader>mdo / mdw         → <name>.html (+ .pdf, .png)
+--   build      <leader>mdo               → <name>.html (+ .pdf, .png)
 --   polish     <leader>mdr / :EmailPolish → herdr agent `email` polishes the file in place (email_agent/CLAUDE.md)
 --              <leader>mde               → <name>.email.html + .eml, clipboard + open draft in Outlook
 --   confluence <leader>mdc               → <name>.confluence.html + attachments
@@ -117,31 +117,6 @@ function M.markdown_confluence()
 end
 
 function M.markdown_open() M.markdown_build(0, { open = 'html' }) end
-
--- Rebuild on every :w (nothing is opened, so the browser tab just needs a
--- Cmd+R). Buffer-local; toggled by <leader>mdw or the winbar's live segment.
-local watch_group = vim.api.nvim_create_augroup('user_markdown_watch', { clear = true })
-function M.markdown_watching(buf)
-    buf = (buf and buf ~= 0) and buf or vim.api.nvim_get_current_buf()
-    return #vim.api.nvim_get_autocmds({ group = watch_group, buffer = buf }) > 0
-end
-
-function M.markdown_watch_toggle()
-    local buf = vim.api.nvim_get_current_buf()
-    if M.markdown_watching(buf) then
-        vim.api.nvim_clear_autocmds({ group = watch_group, buffer = buf })
-        vim.notify('Markdown: rebuild on save OFF', vim.log.levels.INFO)
-    else
-        vim.api.nvim_create_autocmd('BufWritePost', {
-            group = watch_group,
-            buffer = buf,
-            callback = function(ev) M.markdown_build(ev.buf, { open = 'none', quiet = true }) end,
-        })
-        vim.notify('Markdown: rebuild on save ON, HTML only (refresh the browser after :w; mdo for the PDF)', vim.log.levels.INFO)
-        M.markdown_build(buf, { open = 'html' })
-    end
-    vim.cmd('redrawstatus!')   -- also repaints the winbar's live segment
-end
 
 function M.search_parent_from_buffer()
     local abs = vim.fn.expand('%:p')

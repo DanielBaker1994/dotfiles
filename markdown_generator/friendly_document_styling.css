@@ -368,7 +368,7 @@ a.footnote-back { font-family: "Hack Nerd Font", var(--sans); }
 
    Templates: tokyo-night · paper · executive · terminal + 10 researched
    palettes (below). No marker = the plain look above. Snippets:
-   `markdown_doc_*` in nvim/snippets/markdown.json; <leader>mds picks one.
+   `markdown_doc_*` in nvim/snippets/markdown.json.
 
    Content conventions:
      # Title            → page-1 title + the running header on pages 2+

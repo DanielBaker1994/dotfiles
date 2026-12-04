@@ -194,9 +194,7 @@ pandoc -f gfm+definition_lists+fenced_divs+attributes+implicit_figures
   → weasyprint .pdf → pdftoppm .png (background)
 ```
 
-nvim: `<leader>mdo` build + open HTML ·
-`<leader>mdw` rebuild on every `:w` (winbar `○ live` / `● live`; Cmd+R the
-browser) · `<leader>mds` pick a style · `<leader>mdi` insert a snippet.
+nvim: `<leader>mdo` build + open HTML · `<leader>mdi` insert a snippet.
 Warnings (missing image, bad mermaid / math) arrive as a WARN notification
 even when the build succeeds. `MDGEN_OPEN=html|pdf|none` picks what opens when
 run from a shell.
@@ -223,7 +221,7 @@ paper: a4                     # default letter; also "a4 landscape"
 ```
 
 Snippets: `markdown_frontmatter_doc` (every option) and `markdown_doc_report`
-(a whole report). `<leader>mds` edits `theme:` when there is front matter.
+(a whole report).
 
 ## Mermaid and math
 
@@ -300,7 +298,7 @@ Front matter `theme: NAME`, or one line anywhere in the markdown (nvim snippets
 - No marker = the plain style. Templates live ONLY in
   `markdown_generator/friendly_document_styling.css` (palette vars `--p-*`,
   `--t-*`, `:root:has(.name)`). New template = copy a `:root:has(.name) { … }`
-  palette block; `<leader>mds` and render.lua pick it up automatically.
+  palette block; render.lua picks it up automatically.
 
 Templates: `tokyo-night` `paper` `executive` `terminal`, plus researched
 palettes (official hex values) `catppuccin-mocha` `catppuccin-latte` `dracula`

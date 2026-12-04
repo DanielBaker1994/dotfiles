@@ -41,7 +41,7 @@ Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
 ## Markdown (html / pdf / email / Confluence)
 
 ```bash
-mdgen build note.md            # nvim <leader>mdo: note.html .pdf .png  (mdw = html only on every :w)
+mdgen build note.md            # nvim <leader>mdo: note.html .pdf .png
 mdgen email note.md --open     # nvim <leader>mdr: herdr agent "email" polishes in place (prefix+a → email); <leader>mde: Outlook draft + clipboard
 mdgen confluence note.md       # nvim <leader>mdc: note.confluence.html + attachments, for the Confluence skill
 ./setup.sh test                # regression check (--update after an intended look change)
