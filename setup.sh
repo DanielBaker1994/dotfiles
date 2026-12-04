@@ -69,21 +69,14 @@ STALE_LINKS=(.kitty .config/kitty tmux_connect.sh .local/bin/apps-update)
 # sesh/sesh.toml imports these; sesh panics (breaking prefix+w) when one is missing
 SESH_TOMLS=("$HOME/external/sesh.toml" "$HOME/external/sesh-created.toml")
 
+# ---- shared helpers v1: identical in ~/.dotfiles/setup.sh and every app's setup.sh (setup.sh check compares) ----
 ok() { printf '\033[32m  ✔ %s\033[0m\n' "$1"; }
 bad() { printf '  \033[31m✘\033[0m %s%s\n' "$1" "${2:+$(printf '  \033[2m→ %s\033[0m' "$2")}"; }
 warn() { printf '\033[33m  ! %s\033[0m\n' "$1"; }
-hd() { printf '\n\033[1m%s\033[0m\n' "$1"; }
-# y/N question; "a" = yes to this and every later one (YES_ALL, also ./setup.sh -y)
-ask() {
-    local a
-    if dry; then printf '%s [plan: yes]\n' "$1"; return 0; fi
-    if [ "${YES_ALL:-0}" = 1 ]; then printf '%s [y/N/a] a\n' "$1"; return 0; fi
-    read -rp "$1 [y/N/a] " a
-    [[ $a == [aA]* ]] && export YES_ALL=1
-    [[ $a == [yYaA]* ]]
-}
-tl() { printf '%s' "${1/#"$HOME"/\~}"; }
-# run CMD...: print the exact command, run it (DRY=1, i.e. ./setup.sh plan: print only); on failure print it to retry by hand
+dry() { [ "${DRY:-0}" = 1 ]; }
+quote() { local c; c="$(printf '%q ' "$@")"; printf '%s' "${c% }"; }
+show() { local c; c="$(quote "$@")"; printf '\033[2m  $ %s\033[0m\n' "${c//"$HOME"/\~}" >&2; }
+# run CMD...: print the exact command, run it (DRY=1: print only); on failure print it to retry by hand
 run() {
     local e
     show "$@"
@@ -95,9 +88,18 @@ run() {
 }
 # try CMD...: like run, but failing is fine (pkill with nothing running, unloading something not loaded)
 try() { show "$@"; dry || "$@" >/dev/null 2>&1 || true; }
-show() { local c; c="$(quote "$@")"; printf '\033[2m  $ %s\033[0m\n' "${c//"$HOME"/\~}" >&2; }
-quote() { local c; c="$(printf '%q ' "$@")"; printf '%s' "${c% }"; }
-dry() { [ "${DRY:-0}" = 1 ]; }
+# ---- end shared helpers ----
+hd() { printf '\n\033[1m%s\033[0m\n' "$1"; }
+# y/N question; "a" = yes to this and every later one (YES_ALL, also ./setup.sh -y)
+ask() {
+    local a
+    if dry; then printf '%s [plan: yes]\n' "$1"; return 0; fi
+    if [ "${YES_ALL:-0}" = 1 ]; then printf '%s [y/N/a] a\n' "$1"; return 0; fi
+    read -rp "$1 [y/N/a] " a
+    [[ $a == [aA]* ]] && export YES_ALL=1
+    [[ $a == [yYaA]* ]]
+}
+tl() { printf '%s' "${1/#"$HOME"/\~}"; }
 
 # ---- dependencies (DEPS) ----
 
@@ -313,6 +315,9 @@ check() {
     hd "Repos (~/src/<repo>, CONVENTIONS.md)"
     repos_check
 
+    hd "Apps (each app's own setup.sh check)"
+    apps_check
+
     hd "One setup script"
     local rogue; rogue=$(rogue_scripts)
     [ -z "$rogue" ] && ok "setup.sh is the only setup/install script" || bad "other setup scripts (fold into setup.sh): $(echo $rogue)"
@@ -416,41 +421,50 @@ install() {
 }
 
 # ---- apps: bansho, twigly, murmur from the one GitHub release each repo's `make release` publishes ----
-# Per app: unzip → xattr -cr → stop it → sudo swap /Applications/X.app → launch. All three are signed with
-# one stable cert, so privacy grants survive updates; only on a signature change (first install) are stale
-# grants reset and the System Settings panes opened. Each repo's `make install` calls `setup.sh apps ZIP`.
+# Per app: download → unzip → xattr -cr → stop it → sudo swap /Applications/X.app → the app's own
+# Contents/Resources/setup.sh install. Everything app-specific (login items, old names, privacy panes)
+# lives in that hook (CONVENTIONS.md); this file only knows where each release is. On a signature change
+# (first install) stale grants are reset and the hook's `permissions` opens the panes.
 
-# name | owner/repo | zip | app | bundle id | privacy panes
+# name | owner/repo | release zip | App (/Applications/App.app)
 APPS="
-bansho|DanielBaker1994/bansho|bansho.zip|bansho|dev.danielbaker.bansho|AllFiles ScreenCapture Accessibility
-twigly|DanielBaker1994/twigly|Twigly.zip|Twigly|dev.twigly.app|
-murmur|DanielBaker1994/murmur-youtube|dbVoiceAnywhere.zip|dbVoiceAnywhere|ai.pivotstudio.dbvoiceanywhere|Accessibility Microphone
+bansho|DanielBaker1994/bansho|bansho.zip|bansho
+twigly|DanielBaker1994/twigly|Twigly.zip|Twigly
+murmur|DanielBaker1994/murmur-youtube|dbVoiceAnywhere.zip|dbVoiceAnywhere
 "
+AGENTS="$HOME/Library/LaunchAgents"
+
+# hook APP.app VERB: the app's own setup.sh (DRY=1: it prints its commands); false if the bundle has none
+hook() {
+    local h="$1/Contents/Resources/setup.sh"
+    [ -x "$h" ] || return 1
+    if dry; then   # only a hook with our helpers understands DRY=1 (an older one would really run)
+        show "$h" "$2"; [ "$(helpers "$h")" = "$(helpers "$DOT/setup.sh")" ] && "$h" "$2"; return 0
+    fi
+    run "$h" "$2"
+}
+
+# stop APP.app: boot out every login agent that launches it (KeepAlive would respawn it), then kill it
+stop_app() {
+    local dst=$1 pat="/${1##*/}/Contents/MacOS/" p
+    for p in "$AGENTS"/*.plist; do grep -qsF -e "$dst/" -e "$dst<" "$p" && try launchctl bootout "gui/$(id -u)" "$p"; done
+    try pkill -f "$pat"
+    dry && return 0
+    for _ in $(seq 30); do pgrep -f "$pat" >/dev/null || return 0; sleep 0.1; done
+    try pkill -9 -f "$pat"; sleep 0.3
+}
 
 # apps [bansho|twigly|murmur|FILE.zip ...]: none = all three, latest release
 apps() (
     set -euo pipefail
     export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    local GUI AGENTS="$HOME/Library/LaunchAgents" PANES=() FAILED=() WANT=() a w e
-    GUI="gui/$(id -u)"
+    local FAILED=() WANT=() a w name repo asset app
     die() { printf '\033[31msetup.sh apps: %s\033[0m\n' "$*" >&2; exit 1; }
     req() { codesign -d -r- "$1" 2>&1 | sed -n 's/^designated => //p' || true; }
-    stop_app() {   # bansho's login agent has KeepAlive: boot it out first or launchd respawns it
-        local pat="/$1.app/Contents/MacOS/" p
-        if [ "$1" = bansho ]; then
-            for p in "$AGENTS"/dev.danielbaker.{bansho,kitchen-sink,workspace-switcher}.*.plist; do
-                [ -f "$p" ] && try launchctl bootout "$GUI" "$p"
-            done
-        fi
-        try pkill -f "$pat"
-        dry && return 0
-        for _ in $(seq 30); do pgrep -f "$pat" >/dev/null || return 0; sleep 0.1; done
-        try pkill -9 -f "$pat"; sleep 0.3
-    }
-    version() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null || true; }
+    plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
     install_one() {
-        local name=$1 repo=$2 asset=$3 app=$4 bid=$5 panes=$6 zip=$7
-        local dst="/Applications/$app.app" tmp old="" new="" want="" got hook=0 p f
+        local name=$1 repo=$2 asset=$3 app=$4 zip=$5
+        local dst="/Applications/$app.app" tmp old="" new="" want="" got
         local url="https://github.com/$repo/releases/latest/download/$asset"
         printf '\n\033[1;36m== %s ==\033[0m\n' "$name"
         tmp="$(mktemp -d)"
@@ -462,11 +476,9 @@ apps() (
         dry || [ -d "$tmp/$app.app" ] || die "$zip has no $app.app"
         run xattr -cr "$tmp/$app.app"   # quarantine: the builds are not notarized
         if ! dry; then
-            new="$(req "$tmp/$app.app")"; old="$([ -e "$dst" ] && req "$dst" || true)"; want="$(version "$tmp/$app.app")"
-            [ -x "$tmp/$app.app/Contents/Resources/setup.sh" ] && hook=1
-        elif [ -x "$dst/Contents/Resources/setup.sh" ]; then hook=1   # plan: judge by the installed copy
+            new="$(req "$tmp/$app.app")"; old="$([ -e "$dst" ] && req "$dst" || true)"; want="$(plist "$tmp/$app.app" CFBundleShortVersionString)"
         fi
-        stop_app "$app"
+        stop_app "$dst"
         dry || ! pgrep -f "/$app.app/Contents/MacOS/" >/dev/null || die "$app is still running; quit it and re-run"
         # flush the old bundle completely, and prove it is gone before the new one goes in
         if [ -e "$dst" ]; then
@@ -476,34 +488,16 @@ apps() (
         run sudo mv "$tmp/$app.app" "$dst"
         rm -rf "$tmp"
         if ! dry; then
-            got="$(version "$dst")"
+            got="$(plist "$dst" CFBundleShortVersionString)"
             [ -n "$got" ] && [ "$got" = "$want" ] || die "$dst is not the new build (want $want, got ${got:-nothing})"
             ok "installed $app $got"
         fi
-        if ((hook)); then   # the app's own install steps (CONVENTIONS.md): links, login items, launch
-            run "$dst/Contents/Resources/setup.sh" install
-        else
-            case "$name" in
-            bansho)
-                # its config: ~/.config/bansho/commands.toml rebuilt from the new app + ~/.config/bansho-local
-                run "$dst/Contents/Resources/bin/setup-home.sh" app "$dst" || warn "bansho config not rebuilt: retry the line above"
-                for p in kitchen-sink workspace-switcher; do   # the app's earlier names
-                    for f in "$AGENTS/dev.danielbaker.$p".*.plist; do [ -e "$f" ] && run rm -f "$f"; done
-                    [ -e "/Applications/$p.app" ] && run sudo rm -rf "/Applications/$p.app"
-                done
-                run mkdir -p "$AGENTS"   # login item: the quick agent (Hyper+S / Hyper+X)
-                run cp "$dst/Contents/Resources/config/launchd/$bid.quick.plist" "$AGENTS/$bid.quick.plist"
-                run sed -i '' "s|__APP__|$dst|g" "$AGENTS/$bid.quick.plist"
-                run launchctl bootstrap "$GUI" "$AGENTS/$bid.quick.plist" || run launchctl load "$AGENTS/$bid.quick.plist"
-                run open -n -g "$dst" ;;   # -n: else LaunchServices just re-activates the quick agent
-            *)
-                dry || warn "$app has no Contents/Resources/setup.sh (older build): only launching it"
-                run open -g "$dst" ;;
-            esac
-        fi
+        # the app's own steps; an old build without a hook just gets launched
+        hook "$dst" install || { if dry; then warn "plan: the installed $app has no hook yet; the downloaded build may"; else warn "$app has no Contents/Resources/setup.sh (older build): only launching it"; fi; run open -g "$dst"; }
         if [ "$new" != "$old" ]; then   # grants are keyed to the signature; stale ones fail silently
-            try tccutil reset All "$bid"
-            for p in $panes; do PANES+=("$app|$p"); done
+            try tccutil reset All "$(plist "$dst" CFBundleIdentifier)"
+            printf '\n\033[1;36m== %s permissions (once per Mac: they survive updates) ==\033[0m\n' "$app"
+            hook "$dst" permissions || true
         fi
     }
 
@@ -525,25 +519,32 @@ apps() (
     dry || sudo_keepalive || die "sudo failed"
 
     for w in "${WANT[@]}"; do
-        IFS='|' read -r name repo asset app bid panes <<<"$(grep "^${w%%|*}|" <<<"$APPS")"
-        install_one "$name" "$repo" "$asset" "$app" "$bid" "$panes" "${w#*|}"
+        IFS='|' read -r name repo asset app <<<"$(grep "^${w%%|*}|" <<<"$APPS")"
+        install_one "$name" "$repo" "$asset" "$app" "${w#*|}"
     done
-    if [ "${#PANES[@]}" -gt 0 ]; then
-        printf '\n\033[1;36m== permissions (once — they survive updates) ==\033[0m\n'
-        for e in "${PANES[@]}"; do
-            echo "  Turn ON ${e%%|*} in the Privacy & Security pane that just opened (${e#*|})."
-            echo "    Not listed? Drag it in from the Finder window."
-            run open "x-apple.systempreferences:com.apple.preference.security?Privacy_${e#*|}"
-            run open -R "/Applications/${e%%|*}.app"
-            if [ -t 0 ] && [ "${YES_ALL:-0}" != 1 ]; then read -r -p "    Enter when done… " _ || true; fi
-        done
-    fi
     if [ "${#FAILED[@]}" -gt 0 ]; then
         printf '\n\033[31mNot installed. Open each link in your browser, then: %s apps ~/Downloads/<file>.zip\033[0m\n' "$DOT/setup.sh"
         printf '  %s\n' "${FAILED[@]}"
         exit 1
     fi
 )
+
+# ✔/✘ per app: installed? then the app's own `setup.sh check`; ✘ when its shared helpers drift from ours
+apps_check() {
+    local name app dst h mine
+    mine="$(helpers "$DOT/setup.sh")"
+    while IFS='|' read -r name _ _ app; do
+        [ -n "$name" ] || continue
+        dst="/Applications/$app.app" h="$dst/Contents/Resources/setup.sh"
+        if [ ! -e "$dst" ]; then bad "$name not installed" "$DOT/setup.sh apps $name"; continue; fi
+        if [ ! -x "$h" ]; then bad "$name: older build without Contents/Resources/setup.sh" "$DOT/setup.sh apps $name"; continue; fi
+        printf '  %s %s\n' "$name" "$(plist_v "$dst")"
+        "$h" check | sed 's/^/  /'
+        [ "$(helpers "$h")" = "$mine" ] || bad "$name: shared helpers differ from ~/.dotfiles/setup.sh" "copy the block between the 'shared helpers' markers"
+    done <<<"$APPS"
+}
+helpers() { sed -n '/^# ---- shared helpers v1/,/^# ---- end shared helpers ----$/p' "$1"; }
+plist_v() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null; }
 
 # ---- remote: OSC 52 clipboard for vim on a box you ssh into (vim-tiny is fine; whole lines only) ----
 # Test on the box: echo hello | ~/bin/clip, then Cmd-V on the Mac. Safe to run twice.

@@ -26,9 +26,12 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 
 - `make` = developer verbs only: `make`, `make test`, `make install`, `make release`.
 - Anything that changes a Mac goes through `~/.dotfiles/setup.sh` (one menu, one `check`).
-- An app ships its own install steps as `Contents/Resources/setup.sh` (`install`, `check`, `uninstall`).
-  `setup.sh apps` only downloads, swaps `/Applications/<App>.app` and runs that script, so dotfiles
-  holds one registry line per app and changes when an app is added, not when one changes.
+- An app ships its own machine steps as `Contents/Resources/setup.sh` with five verbs: `install` (links,
+  login items, launch), `check`, `permissions` (privacy panes, one at a time), `stop`, `uninstall`.
+  `setup.sh apps` downloads, stops the app (any LaunchAgent that names it, then pkill), swaps
+  `/Applications/<App>.app`, runs `install`, and on a signature change resets grants and runs `permissions`.
+  Dotfiles holds one line per app (name, repo, zip, App) and changes when an app is added, not when one changes.
+  `./setup.sh check` runs every installed app's `check`.
 - After every push to main in an app repo: `make release` (one rolling GitHub release).
 
 ## Scripts are human first
@@ -36,7 +39,9 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 - Every command that changes the machine goes through `run`: it prints `$ the command`, and on
   failure prints it again to retry by hand.
 - One plain command per `run`: no pipes, here-strings or `$(…)` inside it.
-- `setup.sh plan` prints every command `install` would run, without running any.
+- `setup.sh plan` prints every command `install` would run, without running any (hooks too: `DRY=1`).
+- The helpers (`ok bad warn dry quote show run try`) are one block, copied byte for byte between the
+  `# ---- shared helpers v1` markers in dotfiles and every app hook. `./setup.sh check` flags a copy that drifts.
 - Comments: one line + a usage line.
 
 ## Logs
@@ -50,7 +55,7 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 - bansho: settings in `~/.config/bansho-local/` (target `~/external/bansho/`); app home is
   `~/.config/bansho`; logs in `~/.config/bansho/logs/DATE` and `~/.cache/{ws-*,jira,confluence}*.log`;
   `~/.cache/bansho/config-<hash>.json` never pruned.
-- bansho, murmur: install steps (launch agent, old names, privacy panes) still live in dotfiles `setup.sh apps`.
+- bansho, murmur: no "Paths" section in the README yet.
 - twigly: config lookup has 4 fallbacks (`src/config.rs`); target is `~/external/twigly.toml` only. No log file.
 - murmur: settings in UserDefaults (not `~/external/murmur.toml`).
 - dotfiles: `WORKTREE_ON_CREATE` is a bashrc export in `~/external/.bashrc` (target `~/external/dotfiles.toml`);
