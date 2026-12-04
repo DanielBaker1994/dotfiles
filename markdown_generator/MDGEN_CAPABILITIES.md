@@ -4,10 +4,11 @@ Single tool (`~/.dotfiles/markdown_generator/mdgen.py`, shell wrapper `mdgen` in
 
 ## Commands & Neovim keys
 - `mdgen email NOTE.md [OUT] [--open] [--no-clipboard] [--lint]`
-  - Builds `OUT.email.html` + `OUT.eml` (`X-Unsent: 1`, inline CID PNGs, attachments) and copies rich HTML to the macOS clipboard.
+  - Builds `OUT.email.html` + `OUT.eml` (`X-Unsent: 1`, deduplicated inline CID PNGs, attachments) and copies rich HTML to the macOS clipboard.
   - `--open` launches `OUT.eml` directly as an editable draft in Legacy Outlook for Mac.
   - Neovim: `<leader>mdr` / `:EmailPolish [note]` (herdr agent `email` polishes the file in place; rules in `email_agent/CLAUDE.md`), `<leader>mde` (build + open Outlook draft, also on the clipboard for replies).
-- `mdgen build NOTE.md [OUT] [--open html|pdf|none] [--html-only]` — `OUT.html` + `.pdf` + `.png` (`<leader>mdo` / `<leader>mdw`).
+- `mdgen preview NOTE.md [OUT_DIR] [--slice N] [--open]` — local Outlook visual & DOM audit harness: renders side-by-side PNGs of **Outlook Web / New Outlook (real Microsoft RoosterJS paste)**, **Classic Outlook (Word engine simulator)**, **Raw `.eml` (CID-resolved)**, and **Outlook Dark Mode**, plus `audit.json` (`caniemail`, paste survival, `.eml` integrity) without touching the clipboard.
+- `mdgen build NOTE.md [OUT] [--open html|pdf|none] [--html-only]` — `OUT.html` + `.pdf` + `.png` (`<leader>mdo`).
 - `mdgen confluence NOTE.md [OUT]` — `OUT.confluence.html` + `.confluence/` attachments + `.json` (`<leader>mdc`).
 - Legacy shell aliases: `EXTERNAL_BUILD_EMAIL`, `EXTERNAL_BUILD_AND_OPEN_PDF`, `EXTERNAL_BUILD_CONFLUENCE`.
 
@@ -60,7 +61,7 @@ All blocks below are tested against Legacy Outlook (Word engine), Outlook Web, a
 
 6. **Task lists** — `- [x] done` / `- [ ] todo` (rendered as clean `☑` / `☐` lines with no stray bullets).
 
-7. **Code & diff blocks** — fenced with language tag (```` ```sql ````, ```` ```bash ````, ```` ```python ````, ```` ```diff ````, ```` ```log ````, ```` ```json ````, ```` ```yaml ````). Auto-labeled with language name; `diff` highlights `+`/`-`/hunks. Use inline `` `code` `` for identifiers, tables, paths, flags.
+7. **Code & diff blocks** — fenced with language tag (```` ```sql ````, ```` ```bash ````, ```` ```python ````, ```` ```lua ````, ```` ```cpp ````, ```` ```diff ````, ```` ```log ````, ```` ```file ````, ```` ```json ````, ```` ```yaml ````). Rendered as a 2-row card with a crisp 2× PNG language icon + colored accent stripe + language label (no Nerd Font needed by recipients); `diff` highlights `+`/`-`/hunks and `log` highlights `[ERROR]`/`[WARN]`/`[INFO]`/`[OK]`/`[DEBUG]`. Use inline `` `code` `` for identifiers, tables, paths, flags.
 
 8. **Diagrams & math (auto-rendered to 2× inline PNGs in email)**:
    - ```` ```mermaid ```` (flowchart, sequence, state, gantt, etc.), ```` ```dot ```` / ```` ```graphviz ````, ```` ```d2 ```` — **write nodes & edges only; never hardcode colors** (auto-themed from `theme:`).

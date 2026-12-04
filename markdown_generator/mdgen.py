@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""mdgen.py: the markdown tool behind nvim <leader>mdo/mdw/mde/mdc and the EXTERNAL_BUILD_* shell wrappers.
+"""mdgen.py: the markdown tool behind nvim <leader>mdo/mde/mdc and the EXTERNAL_BUILD_* shell wrappers.
 
   mdgen.py build NOTE.md [OUT] [--open html|pdf|none] [--html-only]   → OUT.html (+ OUT.pdf, OUT.png)
   mdgen.py email NOTE.md [OUT] [--open] [--no-clipboard] [--lint]     → OUT.email.html + OUT.eml, clipboard (+ Outlook draft)
+  mdgen.py preview NOTE.md [OUT_DIR] [--slice N] [--open]             → Outlook Web (RoosterJS), Classic Word, Raw .eml & Dark Mode PNGs + audit
   mdgen.py confluence NOTE.md [OUT]                                     → OUT.confluence.html (storage format)
                                                                           + OUT.confluence/ attachments + .json
   mdgen.py polish NOTE.md [--lines A-B] [--note TEXT]                herdr agent "email" rewrites NOTE.md in place
@@ -362,10 +363,14 @@ def eml(doc, text, subject, headers=None, attachments=None):
     msg['Subject'] = subject
     msg.set_content(text)
     images = []
+    seen = {}
 
     def cid(m):
-        images.append(base64.b64decode(m.group(1)))
-        return f'cid:img{len(images)}@mdo'
+        b64 = m.group(1)
+        if b64 not in seen:
+            images.append(base64.b64decode(b64))
+            seen[b64] = f'cid:img{len(images)}@mdo'
+        return seen[b64]
     msg.add_alternative(re.sub(r'data:image/png;base64,([A-Za-z0-9+/=]+)', cid, doc), subtype='html')
     part = next(p for p in msg.iter_parts() if p.get_content_type() == 'text/html')
     for i, data in enumerate(images, 1):
@@ -399,6 +404,66 @@ def eml_problems(data):
     if len(re.sub(r'<[^>]+>', '', page).strip()) < 20:
         problems.append('HTML body is empty')
     return problems
+
+
+def preview(src, out_dir=None, slice_h=1100, open_app=False, silent=False):
+    """Render Outlook Web (real RoosterJS paste), Classic Outlook (Word engine), Raw .eml,
+    and Outlook Dark Mode side-by-side PNGs + DOM/CSS audit. Does not touch the clipboard."""
+    need('pandoc', 'node')
+    if not CHROME.exists():
+        raise Fail('Google Chrome.app is needed for preview (brew install --cask google-chrome)', 1)
+    if not node_setup():
+        raise Fail('node helpers missing (see above)', 1)
+    out_dir = Path(out_dir).expanduser().resolve() if out_dir else (Path(tempfile.gettempdir()) / f'mdgen-preview-{src.stem}')
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as d:
+        work = Path(d)
+        stem = work / src.stem
+        email(src, stem, clipboard=False, open_app=False, lint=False)
+        email_html = with_ext(stem, '.email.html')
+        eml_path = with_ext(stem, '.eml')
+        raw_eml = eml_path.read_bytes()
+        problems = eml_problems(raw_eml)
+        msg = message_from_bytes(raw_eml, policy=policy.default)
+        html_part = msg.get_body(('html',))
+        plain_part = msg.get_body(('plain',))
+        cid_map = {}
+        for p in msg.walk():
+            if p['Content-ID'] and p.get_content_maintype() == 'image':
+                cid_id = p['Content-ID'].strip('<>')
+                cid_map[cid_id] = f'data:{p.get_content_type()};base64,{base64.b64encode(p.get_content()).decode()}'
+        eml_html = re.sub(r'cid:([^"\'\s>]+)', lambda m: cid_map.get(m.group(1), m.group(0)), html_part.get_content())
+        eml_resolved_path = work / 'eml-resolved.html'
+        eml_resolved_path.write_text(eml_html)
+        plain_path = work / 'plain.txt'
+        plain_path.write_text(plain_part.get_content() if plain_part else '')
+        r = subprocess.run(
+            ['node', str(GEN / 'preview.mjs'), str(NODE_DIR), str(email_html),
+             str(eml_resolved_path), str(plain_path), str(out_dir), '--slice', str(slice_h)],
+            capture_output=True, text=True,
+        )
+        if r.returncode:
+            raise Fail('preview.mjs failed:\n' + (r.stderr or r.stdout).strip())
+        audit = json.loads(r.stdout.strip().splitlines()[-1])
+        audit['eml'] = {'bytes': len(raw_eml), 'cidImages': len(cid_map), 'problems': problems}
+        (out_dir / 'audit.json').write_text(json.dumps(audit, indent=2) + '\n')
+    rooster = audit['rooster']
+    if not silent:
+        print(f'Preview written to: {out_dir}')
+        print(f'  .eml: {audit["eml"]["bytes"]:,} bytes, {audit["eml"]["cidImages"]} CID PNGs, '
+              f'problems={len(problems)}' + (f' ({"; ".join(problems)})' if problems else ''))
+        print(f'  RoosterJS paste: source={rooster.get("pasteSource")} imgs={rooster["imgCount"]}/{audit["input"]["imgCount"]} '
+              f'(broken={rooster["brokenImgs"]}, zeroW={rooster["zeroSizeImgs"]}) '
+              f'pre={rooster["preCount"]}/{audit["input"]["preCount"]} '
+              f'newlines_ok={rooster["preNewlinesPreserved"]}')
+        for client, errs in (audit.get('caniemail') or {}).items():
+            if isinstance(errs, list) and errs:
+                print(f'  caniemail[{client}]: {len(errs)} issues ({errs[0]})')
+        print('  Compare slices (Outlook Web vs Word): ' + ', '.join(str(out_dir / f) for f in audit['slices']['compare']))
+        print('  Dark/Raw slices (Raw .eml vs Dark):   ' + ', '.join(str(out_dir / f) for f in audit['slices']['dark']))
+    if open_app and audit['slices']['compare']:
+        subprocess.run(['open', str(out_dir / audit['slices']['compare'][0])])
+    return audit
 
 
 # ── confluence: storage format (XHTML + ac:/ri: macros) for the Confluence skill ──
@@ -596,8 +661,22 @@ def test(update=False):
                      '>38%<' in page and not re.search(r'<li[^>]*border-top', page)),
                     ('tile gap is a % cell (50%+50% squeezed a px gap to 1px)', '<td width="2.0%"' in page),
                     ('720px column is a table (Outlook web drops max-width on a div)',
-                     bool(re.search(r'<table[^>]*max-width:720px', page)))]:
+                     bool(re.search(r'<table[^>]*max-width:720px', page))),
+                    ('language, alert & callout icons rendered as 2x PNGs',
+                     len(re.findall(r'<img\b[^>]*>', page)) >= 4),
+                    ('code card has header bar with language label',
+                     bool(re.search(r'border-left:3px solid #[0-9a-f]{6}.*?>sql<', page, re.S)))]:
                     check(f'email_theme: {what}', ok)
+                # Real RoosterJS paste round-trip check (Outlook Web / New Outlook)
+                err_p, _ = quiet(preview, FIXTURES['email_theme'], work / 'preview_theme', silent=True)
+                check('email_theme: RoosterJS preview runs cleanly', not err_p, str(err_p) if err_p else '')
+                if not err_p:
+                    aud = json.loads((work / 'preview_theme/audit.json').read_text())
+                    r = aud['rooster']
+                    check('email_theme: RoosterJS detects WordDesktop paste', r.get('pasteSource') == 'WordDesktop', str(r.get('pasteSource')))
+                    check('email_theme: RoosterJS keeps all images (0 lost, 0 broken)',
+                          r.get('imagesLost') == 0 and r.get('brokenImgs') == 0, str(r))
+                    check('email_theme: RoosterJS keeps <pre> line breaks', bool(r.get('preNewlinesPreserved')))
             else:
                 check('email_dark: dark theme falls back to light (no #1a1b26)', '#1a1b26' not in page.lower())
 
@@ -795,6 +874,11 @@ def main(argv=None):
             p.add_argument('--open', action='store_true', help='open the .eml draft directly in Legacy Outlook')
             p.add_argument('--no-clipboard', action='store_true')
             p.add_argument('--lint', action='store_true', help='run caniemail (doiuse-email) CSS lint')
+    p = sub.add_parser('preview', help='render Outlook Web (RoosterJS), Classic Word, Raw .eml & Dark Mode PNGs + audit')
+    p.add_argument('src', type=Path)
+    p.add_argument('out_dir', nargs='?', help='directory for PNG slices & audit.json (default: /tmp/mdgen-preview-<stem>)')
+    p.add_argument('--slice', type=int, default=1100, help='slice height in px (default: 1100)')
+    p.add_argument('--open', action='store_true', help='open the first comparison PNG')
     p = sub.add_parser('polish', help='herdr agent "email" rewrites the file in place, prints its reply')
     p.add_argument('src', type=Path)
     p.add_argument('--lines', help='A-B: only these lines (partial selection)')
@@ -821,6 +905,9 @@ def main(argv=None):
             raise Fail(f'no such file: {src}', 1)
         if a.cmd == 'polish':
             polish(src, a.lines, a.note)
+            return 0
+        if a.cmd == 'preview':
+            preview(src, a.out_dir, slice_h=a.slice, open_app=a.open)
             return 0
         out = Path(a.out).expanduser().resolve() if a.out else src.with_suffix('')
         if a.cmd == 'build':
