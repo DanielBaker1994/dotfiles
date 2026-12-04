@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
 # agent-tabs.sh sync | focus | startup | toggle   (focus = sync; kept for the manifest)
+# agent-tabs.sh bar   one line for config.toml tab_bar_right: the focused agent's model, effort, tokens, title
 #
 # Every tab with an agent gets "<status> <agent> " in front of its label; the
 # prefix is stripped and re-applied on each sync, so a manual rename keeps
@@ -28,15 +29,18 @@
 #   claude = ✻
 #   status.working = ●
 # State ($HERDR_PLUGIN_STATE_DIR): off = indicators turned off;
-# meta/PANE_ID = the $tab_name, $agent_icon, $ws last reported for that pane.
+# meta/PANE_ID = the $tab_name, $agent_icon, $ws last reported for that pane;
+# focused = "agent<TAB>session<TAB>title" of the focused pane, read by `bar`.
 
 set -euo pipefail
-# handler timing -> herdr/herdr-prof.sh (no-op if missing)
+# handler timing -> herdr/herdr-prof.sh (no-op if missing); not for `bar`, which runs every 2 s
 # shellcheck source=../prof.sh
-source "$HOME/.dotfiles/herdr/plugins/prof.sh" 2>/dev/null || prof_end() { :; }
+[ "${1:-}" = bar ] && prof_end() { :; } ||
+    source "$HOME/.dotfiles/herdr/plugins/prof.sh" 2>/dev/null || prof_end() { :; }
 
 herdr="${HERDR_BIN_PATH:-herdr}"
-state="${HERDR_PLUGIN_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/herdr-agent-tabs}"
+# same folder herdr gives the plugin, so `bar` (run by the server, outside the plugin) finds it
+state="${HERDR_PLUGIN_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/herdr/plugins/local.agent-tabs}"
 config="${HERDR_PLUGIN_CONFIG_DIR:-$HOME/.config/herdr/plugins/config/local.agent-tabs}"
 [ -d "$state/meta" ] || mkdir -p "$state/meta"
 
@@ -129,6 +133,7 @@ procs() {
                | add // {})'
 }
 
+# "focus<TAB>AGENT<TAB>SESSION<TAB>TITLE" for the focused pane ("-" = none),
 # "tab<TAB>TAB_ID<TAB>NEW_LABEL" for every tab whose label must change,
 # "meta<TAB>PANE_ID<TAB>PLAIN_LABEL<TAB>AGENT_ICON<TAB>PADDED_WS" for every agent pane
 plan() {
@@ -161,7 +166,9 @@ plan() {
         # own .number is a creation counter that keeps gaps after moves/closes
         | (reduce $tabs[] as $x ({n: {}, pos: {}};
              .n[$x.workspace_id] += 1 | .pos[$x.tab_id] = .n[$x.workspace_id]) | .pos) as $pos
-        | $tabs[] as $tab
+        | (([$panes[] | select(.focused)][0] // {}) as $fp
+           | "focus\t\($fp.agent // "-")\t\($fp.agent_session.value // "-")\t\($fp.terminal_title_stripped // "" | gsub("\t"; " ") | if . == "" then "-" else . end)"),
+          ($tabs[] as $tab
         | ($tab.label | sub("^((" + $any + ")+ )+"; "")) as $base
         # default label = "<space>_<position>" (dotfiles_3); a bare number or any
         # "<name>_<number>" (also an old space name after a rename) counts as default
@@ -184,7 +191,7 @@ plan() {
            end) as $prefix
         | (if $prefix == "" then $base else $prefix + " " + $base end) as $label
         | (if $label != $tab.label then "tab\t\($tab.tab_id)\t\($label)" else empty end),
-          ($agents[] | "meta\t\(.pane_id)\t\($short)\t\($icons[.agent] // $icons["agent.default"])\t\($wsname[.workspace_id] // "" | ws($width))\t\(if .agent == "claude" then .agent_session.value // "-" else "-" end)")'
+          ($agents[] | "meta\t\(.pane_id)\t\($short)\t\($icons[.agent] // $icons["agent.default"])\t\($wsname[.workspace_id] // "" | ws($width))\t\(if .agent == "claude" then .agent_session.value // "-" else "-" end)"))'
 }
 
 # effort_of SESSION_ID -> "<model>\t<effort>\t<usage>" for a claude session.
@@ -217,6 +224,7 @@ sync() {
     [ -e "$state/off" ] && off=1
     while IFS=$'\t' read -r kind id label icon ws sess; do
         case "$kind" in
+            focus) printf '%s\t%s\t%s\n' "$id" "$label" "$icon" >"$state/focused.$$" && mv -f "$state/focused.$$" "$state/focused" ;;
             tab) "$herdr" tab rename "$id" "$label" >/dev/null 2>&1 || true ;;
             meta)
                 seen+="$id "
@@ -243,6 +251,26 @@ sync() {
         [[ $seen == *" ${f##*/} "* ]] || rm -f "$f"
     done
 }
+
+# bar: "opus 5.5 medium 123k · <title>", or nothing when the focused pane has no agent
+# (herdr shows tab_bar_right as plain text: no colors, and long lines push the tabs into scrolling)
+bar() {
+    local agent sess title info model rest effort usage out
+    IFS=$'\t' read -r agent sess title 2>/dev/null <"$state/focused" || return 0
+    [ "${agent:--}" = "-" ] && return 0
+    [ "$title" = "-" ] && title=""
+    ((${#title} > 32)) && title="${title:0:31}…"
+    out="$agent"
+    if [ "$agent" = claude ] && [ "${sess:--}" != "-" ]; then
+        info="$(effort_of "$sess")"
+        model="${info%%$'\t'*}" rest="${info#*$'\t'}"
+        effort="${rest%%$'\t'*}" usage="${rest#*$'\t'}" usage="${usage%% tok*}"
+        out="$model${effort:+ $effort}${usage:+ $usage}"
+    fi
+    echo "$out${title:+ · $title}"
+}
+
+[ "${1:-}" = bar ] && { bar; exit 0; }
 
 # pending marks: .pending-full (every pane's process asked) wins over .pending
 mode="${1:-sync}"

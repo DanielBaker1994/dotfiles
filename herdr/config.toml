@@ -110,6 +110,9 @@ status_indicators = "symbols"
 agent_panel_sort = "priority"
 # name the agent on each split's border
 show_agent_labels_on_pane_borders = true
+# right end of the tab bar: the focused agent's model, effort, tokens, title
+# (agent-tabs.sh bar; reads the focused pane agent-tabs saves on each sync)
+tab_bar_right = [{ type = "command", command = "~/.dotfiles/herdr/plugins/agent-tabs/agent-tabs.sh bar", interval_seconds = 2, timeout_seconds = 1 }]
 [ui.toast.clipboard]
 enabled = true
 position = "bottom-center"
