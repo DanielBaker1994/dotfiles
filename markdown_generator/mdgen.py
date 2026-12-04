@@ -5,7 +5,7 @@
   mdgen.py email NOTE.md [OUT] [--open] [--no-clipboard] [--lint]     → OUT.email.html + OUT.eml, clipboard (+ Outlook draft)
   mdgen.py confluence NOTE.md [OUT]                                     → OUT.confluence.html (storage format)
                                                                           + OUT.confluence/ attachments + .json
-  mdgen.py polish NOTE.md [--lines A-B] [--selection] [--note TEXT]   herdr agent "email" rewrites NOTE.md in place
+  mdgen.py polish NOTE.md [--lines A-B] [--note TEXT]                herdr agent "email" rewrites NOTE.md in place
                                                                           (rules: email_agent/CLAUDE.md), prints its reply
   mdgen.py test [--update]                                              regression check (./setup.sh test)
   mdgen.py node | node-check                                            npm install the node helpers / is it done
@@ -667,7 +667,7 @@ def test(update=False):
 
 
 # ── polish: the herdr agent "email" (rules: email_agent/CLAUDE.md) ───────────
-# Callers: nvim <leader>mdr / :EmailPolish, bansho Hyper+E + AI view. Watch it: herdr prefix+a → email.
+# Callers: nvim <leader>mdr / :EmailPolish, bansho's AI view (Polish). Watch it: herdr prefix+a → email.
 AGENT = 'email'
 AGENT_DIR = GEN / 'email_agent'
 
@@ -731,8 +731,8 @@ def last_reply(screen):
     return '\n'.join(out).strip()
 
 
-def polish(src, lines=None, selection=False, note=None):
-    req = f'polish {src}' + (f' lines {lines}' if lines else '') + (' selection' if selection else '')
+def polish(src, lines=None, note=None):
+    req = f'polish {src}' + (f' lines {lines}' if lines else '')
     req += f' — {note.strip()}' if note and note.strip() else ''
     before = src.stat().st_mtime_ns
     agent_ensure()
@@ -771,7 +771,6 @@ def main(argv=None):
     p = sub.add_parser('polish', help='herdr agent "email" rewrites the file in place, prints its reply')
     p.add_argument('src', type=Path)
     p.add_argument('--lines', help='A-B: only these lines (partial selection)')
-    p.add_argument('--selection', action='store_true', help='a snippet copied from an app (reply, chat message)')
     p.add_argument('--note', help='extra instruction, e.g. "shorter"')
     sub.add_parser('test').add_argument('--update', action='store_true', help='record the current output as the baseline')
     sub.add_parser('node', help='install the node helpers now, npm output on screen (./setup.sh)')
@@ -794,7 +793,7 @@ def main(argv=None):
         if not src.is_file():
             raise Fail(f'no such file: {src}', 1)
         if a.cmd == 'polish':
-            polish(src, a.lines, a.selection, a.note)
+            polish(src, a.lines, a.note)
             return 0
         out = Path(a.out).expanduser().resolve() if a.out else src.with_suffix('')
         if a.cmd == 'build':
