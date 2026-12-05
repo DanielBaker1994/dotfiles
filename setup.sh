@@ -22,6 +22,7 @@ BIN="$DOT/sesh/bin/herdr-pick"
 #   WHAT (command, or a path for apps/fonts) | brew formula, "cask:NAME", or "-" (manual) | what needs it
 DEPS=(
     "git|git|everything"
+    "gh|gh|setup.sh apps: release downloads, private repos too (gh auth login once)"
     "herdr|-|terminal multiplexer, prefix keys + plugins (https://herdr.dev)"
     "/Applications/Herdr.app|cask:herdr-app|herdr desktop app"
     "/Applications/Ghostty.app|cask:ghostty|terminal"
@@ -461,7 +462,13 @@ fix_plugins() {
     return 0
 }
 # latest_tag owner/repo: the newest release tag (rN-sha), empty when offline
-latest_tag() { { curl -fsSL -m 5 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null || true; } | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1; }
+# gh_ok: gh is installed and logged in (then releases come through gh: private repos work, no API rate limit)
+gh_ok() { command -v gh >/dev/null 2>&1 && gh auth token >/dev/null 2>&1; }
+latest_tag() {
+    local t
+    if gh_ok; then t="$(gh api "repos/$1/releases/latest" -q .tag_name 2>/dev/null)" && printf '%s\n' "$t"; return 0; fi
+    { curl -fsSL -m 5 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null || true; } | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1
+}
 st_app() {
     local app dst h v tag repo; repo="$(grep "^$1|" <<<"$APPS" | cut -d'|' -f2)"; app="$(grep "^$1|" <<<"$APPS" | cut -d'|' -f4)"
     dst="/Applications/$app.app"; h="$dst/Contents/Resources/setup.sh"
@@ -633,14 +640,18 @@ apps() (
         local name=$1 repo=$2 asset=$3 app=$4 zip=$5
         local dst="/Applications/$app.app" tmp old="" new="" want="" got tag url
         # the exact latest tag from the API: the releases/latest redirect can lag minutes behind a new release
-        tag="$({ curl -fsSL "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null || true; } | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+        tag="$(latest_tag "$repo")"
         if [ -n "$tag" ]; then url="https://github.com/$repo/releases/download/$tag/$asset"
         else url="https://github.com/$repo/releases/latest/download/$asset"; fi
         printf '\n\033[1;36m== %s %s ==\033[0m\n' "$name" "${zip:+(from $zip)}${zip:-${tag:-latest}}"
         tmp="$(mktemp -d)"
         if [ -z "$zip" ]; then
             zip="$tmp/$asset"
-            run curl -fsSL --retry 3 --retry-all-errors -o "$zip" "$url" || { FAILED+=("$url"); rm -rf "$tmp"; return 0; }
+            if [ -n "$tag" ] && gh_ok; then
+                run gh release download "$tag" -R "$repo" -p "$asset" -D "$tmp" || { FAILED+=("$url"); rm -rf "$tmp"; return 0; }
+            else
+                run curl -fsSL --retry 3 --retry-all-errors -o "$zip" "$url" || { FAILED+=("$url"); rm -rf "$tmp"; return 0; }
+            fi
         fi
         run ditto -x -k "$zip" "$tmp"
         dry || [ -d "$tmp/$app.app" ] || die "$zip has no $app.app"
