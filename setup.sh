@@ -9,10 +9,10 @@
 #   ./setup.sh fix           repair symlinks, create missing ~/external files (dotfiles.toml from dotfiles.example.toml)
 #   ./setup.sh build         build herdr-pick (sesh/bin/herdr-pick; prefix+w also rebuilds it when stale)
 #   ./setup.sh node          npm install the markdown node helpers (log: ~/.local/share/markdown_generator/npm-install.log)
-#   ./setup.sh apps [NAME|ZIP]  install/update bansho, twigly, murmur from their GitHub release (or a downloaded zip)
+#   ./setup.sh apps [NAME|ZIP]  install/update bansho, twigly, murmur, lens from their GitHub release (or a downloaded zip)
 #   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
 #   ./setup.sh sudo-cache    one sudo password lasts 60 min in every terminal (off: sudo rm /etc/sudoers.d/dotfiles)
-#   ./setup.sh logs [NAME]   every log file (dotfiles, mdgen, bansho, twigly, murmur); NAME: its last 40 lines
+#   ./setup.sh logs [NAME]   every log file (dotfiles, mdgen, bansho, twigly, murmur, lens); NAME: its last 40 lines
 #   ./setup.sh test          markdown regression check: mdgen.py test (--update records a new baseline)
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -414,7 +414,7 @@ EOF
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
 # st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
-ITEMS="deps node links settings build plugins bansho twigly murmur sudo macos"
+ITEMS="deps node links settings build plugins bansho twigly murmur lens sudo macos"
 
 st_deps() {
     local d w m=()
@@ -476,9 +476,11 @@ st_app() {
 st_bansho() { st_app bansho; }
 st_twigly() { st_app twigly; }
 st_murmur() { st_app murmur; }
+st_lens() { st_app lens; }
 fix_bansho() { apps bansho; }
 fix_twigly() { apps twigly; }
 fix_murmur() { apps murmur; }
+fix_lens() { apps lens; }
 st_sudo() {
     [ "$(setting sudo_cache)" = false ] && { echo "ok|off (sudo_cache = false)"; return; }
     sudo_cache_ok && echo "ok|one password, 60 min, every terminal" || echo "bad|sudo asks every 5 min in every tab"
@@ -523,7 +525,7 @@ install() {
     dry || sudo_keepalive || exit 1   # one password prompt for the whole run
     if ! dry && [ ! -t 0 ]; then   # the apps need a person for the privacy panes
         todo=(deps node links settings build plugins sudo macos); echo "Non-interactive: skipping the apps. Run: $DOT/setup.sh apps"
-    elif ! ask "Install/update bansho, twigly and murmur from GitHub releases too?"; then
+    elif ! ask "Install/update bansho, twigly, murmur and lens from GitHub releases too?"; then
         todo=(deps node links settings build plugins sudo macos)
     fi
     run_items "${todo[@]}" || true
@@ -563,7 +565,7 @@ menu() {
 
 # ---- logs: every log the dotfiles and the apps write ----
 
-# logs [NAME]: list them; with NAME (dotfiles, mdgen, bansho, twigly, murmur), the last 40 lines of each
+# logs [NAME]: list them; with NAME (dotfiles, mdgen, bansho, twigly, murmur, lens), the last 40 lines of each
 logs_cmd() {
     local name app h f
     {
@@ -584,7 +586,7 @@ logs_cmd() {
     done
 }
 
-# ---- apps: bansho, twigly, murmur from the one GitHub release each repo's `make release` publishes ----
+# ---- apps: bansho, twigly, murmur, lens from the one GitHub release each repo's `make release` publishes ----
 # Per app: download → unzip → xattr -cr → stop it → sudo swap /Applications/X.app → the app's own
 # Contents/Resources/setup.sh install. Everything app-specific (login items, old names, privacy panes)
 # lives in that hook (CONVENTIONS.md); this file only knows where each release is. On a signature change
@@ -595,6 +597,7 @@ APPS="
 bansho|DanielBaker1994/bansho|bansho.zip|bansho
 twigly|DanielBaker1994/twigly|Twigly.zip|Twigly
 murmur|DanielBaker1994/murmur-youtube|dbVoiceAnywhere.zip|dbVoiceAnywhere
+lens|DanielBaker1994/lens|Lens.zip|Lens
 "
 AGENTS="$HOME/Library/LaunchAgents"
 
@@ -618,7 +621,7 @@ stop_app() {
     try pkill -9 -f "$pat"; sleep 0.3
 }
 
-# apps [bansho|twigly|murmur|FILE.zip ...]: none = all three, latest release
+# apps [bansho|twigly|murmur|lens|FILE.zip ...]: none = all of them, latest release
 apps() (
     set -euo pipefail
     export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -670,18 +673,18 @@ apps() (
 
     for a in "$@"; do
         case "$a" in
-        bansho|twigly|murmur) WANT+=("$a|") ;;
+        bansho|twigly|murmur|lens) WANT+=("$a|") ;;
         *.zip)
             [ -f "$a" ] || die "no such file: $a"
             case "$(basename "$a")" in   # browsers may add " (1)"
                 bansho*) WANT+=("bansho|$a") ;; Twigly*) WANT+=("twigly|$a") ;;
-                dbVoiceAnywhere*) WANT+=("murmur|$a") ;;
-                *) die "$a is not bansho.zip, Twigly.zip or dbVoiceAnywhere.zip" ;;
+                dbVoiceAnywhere*) WANT+=("murmur|$a") ;; Lens*) WANT+=("lens|$a") ;;
+                *) die "$a is not bansho.zip, Twigly.zip, dbVoiceAnywhere.zip or Lens.zip" ;;
             esac ;;
-        *) die "unknown argument: $a (bansho | twigly | murmur | FILE.zip)" ;;
+        *) die "unknown argument: $a (bansho | twigly | murmur | lens | FILE.zip)" ;;
         esac
     done
-    [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "murmur|")
+    [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "murmur|" "lens|")
     [ "$(id -u)" != 0 ] || die "run as yourself — it asks for the password itself"
     dry || sudo_keepalive || die "sudo failed"
 

@@ -1,4 +1,4 @@
-# Conventions: dotfiles, bansho, twigly, murmur
+# Conventions: dotfiles, bansho, twigly, murmur, lens
 
 One set of rules for the repos `~/.dotfiles/setup.sh` installs. Each repo's `CLAUDE.md` imports this
 file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not met yet = **Known gaps**.

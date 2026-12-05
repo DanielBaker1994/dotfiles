@@ -8,7 +8,7 @@
   `./setup.sh` offers to brew install it. Add the line in the same change that starts using the tool.
 - Anything else a machine needs (symlink, build, `~/external` file, setting) must be checked by `./setup.sh check`
   and offered as a question by `./setup.sh` (interactive), so the user never has to remember steps.
-- Human version of these rules: `README.md`. Rules shared with bansho/twigly/murmur (repos in `~/src/<repo>`,
+- Human version of these rules: `README.md`. Rules shared with bansho/twigly/murmur/lens (repos in `~/src/<repo>`,
   `run`, paths, logs): @CONVENTIONS.md
 - When asked how to run something, answer with the command first. Comments: one line + usage.
 
@@ -29,6 +29,15 @@ worktree PAY-1234 ~/src/twigly        # no questions
 Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).
 herdr prefix+n makes worktrees too when `worktree_on_create = true` is in `~/external/dotfiles.toml`.
 Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
+
+## Lens (app-aware popup, ~/src/lens)
+
+```bash
+hyper+space                       # popup over any app: polish the email/field/selection, act on the path/URL/ticket under the mouse
+~/.dotfiles/setup.sh apps lens    # install/update;  /Applications/Lens.app/Contents/MacOS/Lens probe  = what it sees
+```
+
+Settings + own actions: `~/external/lens.toml`. Details: `~/src/lens/README.md`.
 
 ## Neovim
 
