@@ -224,11 +224,122 @@ local function build_chart(el)
   return pandoc.RawBlock('html', table.concat(out))
 end
 
--- ── fenced divs: callouts, alerts, page breaks, progress, charts ───────────
+local function build_steps(el)
+  local lists = {}
+  for _, b in ipairs(el.content) do
+    if b.t == 'BulletList' then
+      lists[#lists + 1] = b
+    elseif b.t == 'Div' and has_class(b, 'task-list') and b.content[1] and b.content[1].t == 'BulletList' then
+      lists[#lists + 1] = b.content[1]
+    end
+  end
+  if #lists == 0 then return nil end
+  local steps = {}
+  for _, list in ipairs(lists) do
+    for _, item in ipairs(list.content) do
+      local first = item[1]
+      local state, label
+      if first and (first.t == 'Plain' or first.t == 'Para') and first.content[1]
+          and first.content[1].t == 'RawInline' and first.content[1].format == 'html'
+          and first.content[1].text:match('task%-box') then
+        state = first.content[1].text:match('done') and 'done' or 'pending'
+        local rest = {}
+        for i = 2, #first.content do rest[#rest + 1] = first.content[i] end
+        label = stringify(pandoc.Plain(rest)):gsub('^%s+', ''):gsub('%s+$', '')
+      else
+        local raw = stringify(item):gsub('^%s+', ''):gsub('%s+$', '')
+        if raw:match('^☒%s*') then
+          state, label = 'done', raw:gsub('^☒%s*', '')
+        elseif raw:match('^☐%s*') then
+          state, label = 'pending', raw:gsub('^☐%s*', '')
+        elseif raw:match('^%[[xX]%]%s*') then
+          state, label = 'done', raw:gsub('^%[[xX]%]%s*', '')
+        elseif raw:match('^%[[>%*~]%]%s*') then
+          state, label = 'active', raw:gsub('^%[[>%*~]%]%s*', '')
+        elseif raw:match('^%[ %]%s*') then
+          state, label = 'pending', raw:gsub('^%[ %]%s*', '')
+        else
+          state, label = 'pending', raw
+        end
+      end
+      if label and label ~= '' then
+        steps[#steps + 1] = { state = state, label = label }
+      end
+    end
+  end
+  if #steps == 0 then return nil end
+  local out = { '<div class="steps">' }
+  for i, st in ipairs(steps) do
+    local icon = st.state == 'done' and '✓' or (st.state == 'active' and '●' or tostring(i))
+    local lbl = html_escape(st.label)
+    out[#out + 1] = string.format(
+      '<div class="step %s" data-state="%s" data-step="%d" data-label="%s">' ..
+      '<div class="step-dot">%s</div><div class="step-label">%s</div></div>',
+      st.state, st.state, i, lbl, icon, lbl)
+  end
+  out[#out + 1] = '</div>'
+  return pandoc.RawBlock('html', table.concat(out))
+end
+
+local function build_sparkline(el)
+  local rows = parse_metric_rows(el)
+  if not rows then return nil end
+  local out = { '<div class="sparkline">' }
+  local any = false
+  for _, r in ipairs(rows) do
+    local vals, raw_strs = {}, {}
+    for tok in r.val:gmatch('[^,%s]+') do
+      local n = tonumber(tok)
+      if n then
+        vals[#vals + 1] = n
+        raw_strs[#raw_strs + 1] = tok
+      end
+    end
+    if #vals >= 2 then
+      any = true
+      local minv, maxv = vals[1], vals[1]
+      for _, v in ipairs(vals) do
+        if v < minv then minv = v end
+        if v > maxv then maxv = v end
+      end
+      local first, last = vals[1], vals[#vals]
+      local delta = ''
+      if first ~= 0 then
+        local pct = math.floor((last - first) / math.abs(first) * 100 + (last >= first and 0.5 or -0.5))
+        delta = (pct >= 0 and '+' or '') .. tostring(pct) .. '%'
+      else
+        delta = (last >= 0 and '+' or '') .. raw_strs[#raw_strs]
+      end
+      local trend = last > first and 'up' or (last < first and 'down' or 'flat')
+      local bars = {}
+      local span = maxv - minv
+      for i, v in ipairs(vals) do
+        local h = span > 0 and math.floor(15 + ((v - minv) / span) * 85 + 0.5) or 60
+        local cls = i == #vals and 'spark-bar last' or 'spark-bar'
+        bars[#bars + 1] = string.format('<span class="%s" style="height:%d%%"></span>', cls, h)
+      end
+      local lbl = html_escape(r.label)
+      out[#out + 1] = string.format(
+        '<div class="spark-row" data-label="%s" data-vals="%s" data-latest="%s" data-delta="%s" data-trend="%s">' ..
+        '<span class="spark-label">%s</span>' ..
+        '<span class="spark-bars">%s</span>' ..
+        '<span class="spark-meta"><strong class="spark-latest">%s</strong> <span class="spark-delta %s">%s</span></span></div>',
+        lbl, table.concat(raw_strs, ','), html_escape(raw_strs[#raw_strs]), html_escape(delta), trend,
+        lbl, table.concat(bars), html_escape(raw_strs[#raw_strs]), trend, html_escape(delta))
+    end
+  end
+  if not any then return nil end
+  out[#out + 1] = '</div>'
+  return pandoc.RawBlock('html', table.concat(out))
+end
+
+-- ── fenced divs: callouts, alerts, page breaks, progress, charts, steps, sparklines ──
 local function div(el)
   if has_class(el, 'pagebreak') and #el.content == 0 then return PAGEBREAK end
   if has_class(el, 'progress') then return build_progress(el) end
   if has_class(el, 'chart') then return build_chart(el) end
+  if has_class(el, 'steps') then return build_steps(el) end
+  if has_class(el, 'sparkline') then return build_sparkline(el) end
   local title = el.attributes.title
   for _, c in ipairs(el.classes) do
     if ALERTS[c] then

@@ -176,6 +176,26 @@ async function renderEmail(browser, src, out, lint) {
               `- ${r.getAttribute('data-label')}: ${r.getAttribute('data-val')} ${bar(Number(r.getAttribute('data-pct')) || 0)}`);
             return lines.join('\n') + '\n\n';
           }
+          if (node.classList.contains('steps')) {
+            const parts = [...node.querySelectorAll('.step')].map((s) => {
+              const st = s.getAttribute('data-state');
+              const mark = st === 'done' ? '[x]' : (st === 'active' ? '[>]' : '[ ]');
+              return `${mark} ${s.getAttribute('data-label')}`;
+            });
+            return parts.join(' -> ') + '\n\n';
+          }
+          if (node.classList.contains('sparkline')) {
+            const BLOCKS = '▁▂▃▄▅▆▇█';
+            const lines = [...node.querySelectorAll('.spark-row')].map((r) => {
+              const vals = (r.getAttribute('data-vals') || '').split(',').map(Number).filter((n) => !Number.isNaN(n));
+              const min = Math.min(...vals), max = Math.max(...vals), span = max - min;
+              const glyphs = vals.map((v) => BLOCKS[span > 0 ? Math.min(7, Math.floor(((v - min) / span) * 7.99)) : 4]).join('');
+              const latest = r.getAttribute('data-latest') || '';
+              const delta = r.getAttribute('data-delta') || '';
+              return `- ${r.getAttribute('data-label')}: ${glyphs} ${latest}${delta ? ` (${delta})` : ''}`;
+            });
+            return lines.join('\n') + '\n\n';
+          }
           if (node.classList.contains('stats')) {
             const lines = [...node.querySelectorAll('li')].map((li) => {
               const num = li.querySelector('strong')?.textContent.trim() || '';
@@ -413,6 +433,15 @@ async function renderEmail(browser, src, out, lint) {
       root.querySelectorAll('.badge').forEach((el) => {
         const [r, g, b] = getComputedStyle(el).color.match(/[\d.]+/g).map(Number);
         el.style.backgroundColor = `rgb(${[r, g, b].map((v) => Math.round(v * 0.16 + 255 * 0.84)).join(',')})`;
+        el.prepend('\u00a0'); el.append('\u00a0');
+      });
+      // <kbd> keycaps: Outlook drops border/padding on inline tags → padded mono tint chip
+      root.querySelectorAll('kbd').forEach((el) => {
+        el.style.backgroundColor = PAL.s1;
+        el.style.color = PAL.text;
+        el.style.fontWeight = '600';
+        el.style.border = '0';
+        el.style.padding = '0';
         el.prepend('\u00a0'); el.append('\u00a0');
       });
       // task checkboxes: color ☑ green and ☐ muted so task lists scan clearly
@@ -779,6 +808,111 @@ async function renderEmail(browser, src, out, lint) {
         card.before(spacer('10px'));
         card.after(spacer('12px'));
       });
+      // Milestone stepper (::: steps): 1-row percentage table with colored top status bar
+      root.querySelectorAll('.steps').forEach((box) => {
+        const items = [...box.querySelectorAll('.step')];
+        if (!items.length) return;
+        const t = document.createElement('table');
+        t.setAttribute('width', '100%'); t.setAttribute('cellpadding', '0'); t.setAttribute('cellspacing', '0');
+        t.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+        const tr = t.insertRow();
+        const colW = Math.floor((100 - 2 * (items.length - 1)) / items.length);
+        const gapW = items.length > 1 ? `${((100 - colW * items.length) / (items.length - 1)).toFixed(1)}%` : '0';
+        items.forEach((st, i) => {
+          if (i) {
+            const gap = tr.insertCell();
+            gap.setAttribute('width', gapW);
+            gap.setAttribute('style', `width:${gapW};font-size:1px`);
+            gap.innerHTML = '&nbsp;';
+          }
+          const state = st.getAttribute('data-state') || 'pending';
+          const num = st.getAttribute('data-step') || String(i + 1);
+          const lbl = (st.getAttribute('data-label') || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          const bg = state === 'done' ? PAL.successTint : (state === 'active' ? PAL.s1 : PAL.s0);
+          const topBar = state === 'done' ? PAL.success : (state === 'active' ? PAL.accent : PAL.rule);
+          const dotColor = state === 'done' ? PAL.success : (state === 'active' ? PAL.accent : PAL.dim);
+          const lblColor = state === 'pending' ? PAL.dim : PAL.text;
+          const icon = state === 'done' ? '✓' : (state === 'active' ? '●' : '○');
+          const statusTag = state === 'done' ? 'DONE' : (state === 'active' ? 'ACTIVE' : `STEP ${num}`);
+          const td = tr.insertCell();
+          td.setAttribute('width', `${colW}%`); td.setAttribute('valign', 'top');
+          td.setAttribute('bgcolor', bg); td.setAttribute('data-wrapped', '');
+          td.setAttribute('style',
+            `width:${colW}%;background-color:${bg};border-top:3px solid ${topBar};` +
+            `border-right:1px solid ${PAL.rule};border-bottom:1px solid ${PAL.rule};border-left:1px solid ${PAL.rule};` +
+            'padding:8px 10px;vertical-align:top');
+          td.innerHTML =
+            `<div style="margin:0 0 3px 0"><span style="color:${dotColor};font-family:${bodyFont};font-size:11px;font-weight:700;letter-spacing:0.04em">${icon} ${statusTag}</span></div>` +
+            `<div style="margin:0"><span style="color:${lblColor};font-family:${bodyFont};font-size:13px;font-weight:${state === 'pending' ? '500' : '700'}">${lbl}</span></div>`;
+        });
+        box.replaceWith(t);
+        t.before(spacer('10px'));
+        t.after(spacer('12px'));
+      });
+      // Sparklines (::: sparkline): zero-image vertical bar mini-charts inside a bordered card
+      root.querySelectorAll('.sparkline').forEach((box) => {
+        const rows = [...box.querySelectorAll('.spark-row')];
+        if (!rows.length) return;
+        const card = document.createElement('table');
+        card.setAttribute('width', '100%'); card.setAttribute('cellpadding', '0'); card.setAttribute('cellspacing', '0');
+        card.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+        const cell = card.insertRow().insertCell();
+        cell.setAttribute('bgcolor', PAL.s0); cell.setAttribute('data-wrapped', '');
+        cell.setAttribute('style', `background-color:${PAL.s0};border:1px solid ${PAL.rule};padding:12px 14px`);
+        const tbl = document.createElement('table');
+        tbl.setAttribute('width', '100%'); tbl.setAttribute('cellpadding', '0'); tbl.setAttribute('cellspacing', '0');
+        tbl.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+        rows.forEach((r, idx) => {
+          const vals = (r.getAttribute('data-vals') || '').split(',').map(Number).filter((n) => !Number.isNaN(n));
+          if (vals.length < 2) return;
+          const lbl = (r.getAttribute('data-label') || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          const latest = (r.getAttribute('data-latest') || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          const delta = (r.getAttribute('data-delta') || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          const trend = r.getAttribute('data-trend') || 'flat';
+          const deltaColor = trend === 'up' ? PAL.success : (trend === 'down' ? PAL.danger : PAL.dim);
+          const min = Math.min(...vals), max = Math.max(...vals), span = max - min;
+          const padB = idx < rows.length - 1 ? '10px' : '0';
+          const tr = tbl.insertRow();
+          const tdL = tr.insertCell();
+          tdL.setAttribute('width', '34%'); tdL.setAttribute('valign', 'middle');
+          tdL.setAttribute('style', `width:34%;padding:0 10px ${padB} 0;vertical-align:middle`);
+          tdL.innerHTML = `<span style="color:${PAL.text};font-family:${bodyFont};font-size:13px;font-weight:600">${lbl}</span>`;
+          const tdB = tr.insertCell();
+          tdB.setAttribute('width', '42%'); tdB.setAttribute('valign', 'bottom');
+          tdB.setAttribute('style', `width:42%;padding:0 10px ${padB} 0;vertical-align:bottom`);
+          const bt = document.createElement('table');
+          bt.setAttribute('width', '100%'); bt.setAttribute('cellpadding', '0'); bt.setAttribute('cellspacing', '0');
+          bt.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+          const btr = bt.insertRow();
+          const barW = `${Math.floor(100 / vals.length)}%`;
+          vals.forEach((v, bi) => {
+            const hPx = span > 0 ? Math.max(4, Math.round(4 + ((v - min) / span) * 22)) : 14;
+            const fill = bi === vals.length - 1 ? PAL.accent : PAL.rule;
+            const btd = btr.insertCell();
+            btd.setAttribute('width', barW); btd.setAttribute('valign', 'bottom');
+            btd.setAttribute('style', `width:${barW};padding:0 ${bi < vals.length - 1 ? '3px' : '0'} 0 0;vertical-align:bottom`);
+            const col = document.createElement('table');
+            col.setAttribute('width', '100%'); col.setAttribute('cellpadding', '0'); col.setAttribute('cellspacing', '0');
+            col.setAttribute('style', 'width:100%;border-collapse:collapse;margin:0');
+            const ctd = col.insertRow().insertCell();
+            ctd.setAttribute('bgcolor', fill);
+            ctd.setAttribute('style', `background-color:${fill};height:${hPx}px;line-height:${hPx}px;font-size:1px;mso-line-height-rule:exactly;padding:0`);
+            ctd.innerHTML = '&nbsp;';
+            btd.append(col);
+          });
+          tdB.append(bt);
+          const tdV = tr.insertCell();
+          tdV.setAttribute('width', '24%'); tdV.setAttribute('valign', 'middle'); tdV.setAttribute('align', 'right');
+          tdV.setAttribute('style', `width:24%;padding:0 0 ${padB} 0;text-align:right;vertical-align:middle`);
+          tdV.innerHTML =
+            `<span style="color:${PAL.text};font-family:${bodyFont};font-size:13px;font-weight:700">${latest}</span>` +
+            (delta ? ` <span style="color:${deltaColor};font-family:${bodyFont};font-size:12px;font-weight:700">${delta}</span>` : '');
+        });
+        cell.append(tbl);
+        box.replaceWith(card);
+        card.before(spacer('10px'));
+        card.after(spacer('12px'));
+      });
       // metric tiles (::: stats): Outlook drops border/padding on <li> and border-spacing → one row of cells
       root.querySelectorAll('.stats ul').forEach((ul) => {
         const t = document.createElement('table');
@@ -848,9 +982,9 @@ async function renderEmail(browser, src, out, lint) {
       });
       const maxPreLineLen = Math.max(0, ...[...root.querySelectorAll('pre')].flatMap((p) =>
         (p.textContent || '').split('\n').map((l) => l.length)));
-      // HTML5 tags → div / span (unknown to the Word engine; <details> opens: no JS in mail)
-      root.querySelectorAll('figure, figcaption, header, footer, section, article, aside, main, nav, details, summary, mark, time').forEach((e) => {
-        const d = document.createElement(/^(MARK|TIME)$/.test(e.tagName) ? 'span' : 'div');
+      // HTML5 & RoosterJS-unsafe tags → div / span (Word doesn't know HTML5; RoosterJS treats <kbd> as block)
+      root.querySelectorAll('figure, figcaption, header, footer, section, article, aside, main, nav, details, summary, mark, time, kbd').forEach((e) => {
+        const d = document.createElement(/^(MARK|TIME|KBD)$/.test(e.tagName) ? 'span' : 'div');
         d.setAttribute('style', e.getAttribute('style') || '');
         d.append(...e.childNodes);
         e.replaceWith(d);

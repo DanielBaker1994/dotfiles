@@ -95,14 +95,11 @@ int main(){ std::cout << "hello"; }
 ## Log block
 
 ```log
-[WARN] example warning
-[ERROR] example error
-[WARN] example warning
-[ERROR] example error
-[WARN] example warning
-[ERROR] example error
-[WARN] example warning
-[ERROR] example error
+[INFO] starting worker pool (workers=4)
+[OK] connected to primary db in 12ms
+[WARN] retry budget at 80% for shard-3
+[ERROR] timeout waiting for lock on orders_2026
+[DEBUG] backoff=250ms attempt=2
 ```
 
 ----
@@ -113,6 +110,33 @@ int main(){ std::cout << "hello"; }
 ```file
 /path/to/some/file.txt
 ~/.config/markdown_generator/friendly_document_styling.css
+```
+
+----
+
+## Diff, SQL & JSON blocks
+
+```diff
+@@ -18,3 +18,4 @@
+-max_connections: 100
++max_connections: 250
++pool_timeout: 5s
+```
+
+```sql
+SELECT o.id, o.total, c.email
+FROM orders o
+JOIN customers c ON c.id = o.customer_id
+WHERE o.created_at >= '2026-11-01'  -- 4.2M rows
+ORDER BY o.total DESC;
+```
+
+```json
+{
+  "service": "orders-backfill",
+  "workers": 4,
+  "dry_run": false
+}
 ```
 
 ----
@@ -158,13 +182,23 @@ int main(){ std::cout << "hello"; }
 
 ----
 
-## Inline code, links & plain quotes
+## Inline code, links, shortcuts & plain quotes
 
-Here is `inline code` rendered as a chip, next to [a link to pandoc.org](https://pandoc.org)
-and ordinary text.
+Here is `inline code` rendered as a chip, next to [a link to pandoc.org](https://pandoc.org),
+<mark>highlighted text</mark>, ~~strikethrough~~, superscript x<sup>2</sup>, keyboard shortcuts
+<kbd>Cmd</kbd>+<kbd>V</kbd> / <kbd>&lt;leader&gt;mde</kbd>, and a footnote[^demo].
 
 > A plain blockquote without a `[!NOTE]`-style first line keeps standard markdown
 > styling: muted text behind a soft blue left bar.
+
+<details>
+<summary>Expandable details block (collapsible on web; open in PDF &amp; email)</summary>
+
+Hidden context, verbose stack traces, or secondary notes live cleanly inside `<details>`.
+
+</details>
+
+[^demo]: Footnotes collect automatically at the bottom of HTML, PDF, and email output.
 
 ----
 
@@ -194,7 +228,8 @@ pandoc -f gfm+definition_lists+fenced_divs+attributes+implicit_figures
   → weasyprint .pdf → pdftoppm .png (background)
 ```
 
-nvim: `<leader>mdo` build + open HTML · `<leader>mdi` insert a snippet.
+nvim: `<leader>mdo` build + open HTML · `<leader>mde` build Outlook `.eml` + clipboard · `<leader>mdr` AI polish · `<leader>mdc` Confluence · `<leader>mdi` insert snippet.
+CLI: `mdgen preview FILE.md` renders Outlook Web (real RoosterJS paste), Classic Word, Raw `.eml`, and Dark Mode side-by-side PNGs + audit.
 Warnings (missing image, bad mermaid / math) arrive as a WARN notification
 even when the build succeeds. `MDGEN_OPEN=html|pdf|none` picks what opens when
 run from a shell.
@@ -251,11 +286,13 @@ is a red box with mermaid's message. Prices like $5 and $10 stay text.
 Snippets: `markdown_mermaid_*` (flowchart, sequence, state, er, class, gantt,
 pie, mindmap, timeline), `markdown_math_inline`, `_math_block`, `_math_aligned`.
 
-## Report building blocks
+## Report & email building blocks
 
 ::: tldr
 Lead with the conclusion: `::: tldr` / `::: summary`.
 :::
+
+[Approve Cutover](https://example.com/approve){.button .ok} [Open Runbook](https://example.com/runbook){.button} [View Diff](https://example.com/diff){.button .secondary} [Hold](https://example.com/hold){.button .warn} [Rollback](https://example.com/rollback){.button .bad}
 
 ::: stats
 - **38%** p95 latency
@@ -263,14 +300,96 @@ Lead with the conclusion: `::: tldr` / `::: summary`.
 - **12** services
 :::
 
+### Milestone stepper (`::: steps`)
+
+::: steps
+- [x] Design review
+- [x] Staging soak
+- [>] Prod canary
+- [ ] Full rollout
+:::
+
+### Progress meters (`::: progress`)
+
+::: progress
+- Database migration: 80%
+- API gateway cutover: 3/5
+- Worker fleet upgrade: 100%
+- Legacy proxy drain: 15%
+:::
+
+### Horizontal bar chart (`::: chart`)
+
+::: chart
+- Direct API: 4,200 req/s
+- Mobile SDK: 3,150 req/s
+- Web dashboard: 1,480 req/s
+- Webhooks: 620 req/s
+:::
+
+### Sparklines (`::: sparkline`)
+
+::: sparkline
+- Weekly deploys: 12, 19, 15, 27, 24, 31, 38
+- Error rate (ppm): 42, 35, 28, 30, 18, 12, 9
+:::
+
+### Two-column layout (`:::: columns`)
+
+:::: columns
+::: column
+#### What shipped
+- Zero-downtime shard migration
+- Automated canary rollback
+- Read-replica failover verified
+
+::: action
+Confirm final DNS TTL cutover with Infra.
+:::
+:::
+::: column
+#### Open risks
+- Shard-3 tail latency spikes at 09:00 UTC
+- Legacy webhook consumer still on v1
+
 ::: {.risk title="Custom title"}
 Any callout or alert as a fenced div: `::: risk`, `::: warning`,
 `::: {.decision title="…"}`.
+:::
+:::
+::::
+
+### Status badges & semantic callouts
+
+| Service | Status | Owner |
+| --- | --- | --- |
+| Auth API | <span class="badge ok">Shipped</span> | Dan |
+| Billing worker | <span class="badge warn">At risk</span> | Priya |
+| Legacy proxy | <span class="badge bad">Blocked</span> | Infra |
+| Search index | <span class="badge info">In review</span> | Sam |
+| Old cron | <span class="badge muted">Deferred</span> | Ops |
+| Telemetry v2 | <span class="badge accent">New</span> | Platform |
+
+::: decision
+Keep PostgreSQL partitioning on monthly boundaries rather than sharding early.
+:::
+
+::: breaking
+v1 webhook payload removes `legacy_id` starting May 1.
+:::
+
+::: rollback
+Set `USE_NEW_ROUTER=0` and redeploy release `2026.12.01`.
 :::
 
 ```csv
 Block,Syntax
 Metric tiles,::: stats + a bullet list of **number** label
+CTA buttons,[Label](url){.button} (.secondary .ok .warn .bad)
+Progress meters,::: progress + "- Label: 80%" or "3/5"
+Bar charts,::: chart + "- Label: 4,200 req/s"
+Sparklines,::: sparkline + "- Series: 12, 19, 15, 27"
+Milestone stepper,::: steps + "- [x] Done" / "- [>] Active" / "- [ ] Next"
 Two columns,:::: columns / ::: column
 Captioned image,![caption](img.png){width=60%}
 CSV table,```csv fence (first row = header)
@@ -322,6 +441,15 @@ copied CSV / TSV into a table. Skeleton snippets: `markdown_doc_report`,
 `markdown_api_endpoint`, `markdown_changelog_entry`.
 
 ## Diagrams (Graphviz, D2, Mermaid)
+
+```dot
+digraph G {
+  rankdir=LR;
+  Markdown -> Pandoc -> Email [label="mdgen"];
+  Pandoc -> PDF;
+  Pandoc -> Confluence;
+}
+```
 
 ` ```dot ` / ` ```graphviz ` (Graphviz), ` ```d2 ` and ` ```mermaid ` fences
 become diagrams coloured from the document's style (no style = the plain

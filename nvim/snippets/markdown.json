@@ -2066,5 +2066,108 @@
       "```",
       "$0"
     ]
+  },
+  "markdown_button": {
+    "prefix": "markdown_button",
+    "category": "Email & Report",
+    "description": "CTA button link (.button, .secondary, .ok, .warn, .bad)",
+    "body": [
+      "[${1:Open Runbook}](${2:https://example.com}){.button${3| , .secondary, .ok, .warn, .bad|}}$0"
+    ]
+  },
+  "markdown_buttons_row": {
+    "prefix": "markdown_buttons_row",
+    "category": "Email & Report",
+    "description": "Side-by-side CTA buttons (approve / review / rollback)",
+    "body": [
+      "[${1:Approve}](${2:https://example.com/approve}){.button .ok} [${3:Review}](${4:https://example.com/review}){.button} [${5:Cancel}](${6:https://example.com/cancel}){.button .secondary}$0"
+    ]
+  },
+  "markdown_progress": {
+    "prefix": "markdown_progress",
+    "category": "Email & Report",
+    "description": "Zero-image progress bars (::: progress)",
+    "body": [
+      "::: progress",
+      "- ${1:Migration}: ${2:80%}",
+      "- ${3:Cutover}: ${4:3/5}",
+      "- ${5:Cleanup}: ${6:15%}",
+      ":::",
+      "$0"
+    ]
+  },
+  "markdown_chart": {
+    "prefix": "markdown_chart",
+    "category": "Email & Report",
+    "description": "Zero-image horizontal bar chart (::: chart)",
+    "body": [
+      "::: chart",
+      "- ${1:Direct API}: ${2:4,200 req/s}",
+      "- ${3:Mobile SDK}: ${4:3,150 req/s}",
+      "- ${5:Webhooks}: ${6:620 req/s}",
+      ":::",
+      "$0"
+    ]
+  },
+  "markdown_sparkline": {
+    "prefix": "markdown_sparkline",
+    "category": "Email & Report",
+    "description": "Zero-image sparkline trend bars (::: sparkline)",
+    "body": [
+      "::: sparkline",
+      "- ${1:Weekly deploys}: ${2:12, 19, 15, 27, 24, 31, 38}",
+      "- ${3:Error rate (ppm)}: ${4:42, 35, 28, 30, 18, 12, 9}",
+      ":::",
+      "$0"
+    ]
+  },
+  "markdown_steps": {
+    "prefix": "markdown_steps",
+    "category": "Email & Report",
+    "description": "Milestone stepper pipeline (::: steps)",
+    "body": [
+      "::: steps",
+      "- [x] ${1:Design review}",
+      "- [x] ${2:Staging soak}",
+      "- [>] ${3:Prod canary}",
+      "- [ ] ${4:Full rollout}",
+      ":::",
+      "$0"
+    ]
+  },
+  "markdown_columns": {
+    "prefix": "markdown_columns",
+    "category": "Email & Report",
+    "description": "Two-column layout (works in Outlook email + PDF)",
+    "body": [
+      ":::: columns",
+      "::: column",
+      "### ${1:Left column}",
+      "- ${2:Item one}",
+      ":::",
+      "::: column",
+      "### ${3:Right column}",
+      "- ${4:Item two}",
+      ":::",
+      "::::",
+      "$0"
+    ]
+  },
+  "markdown_email_frontmatter": {
+    "prefix": "markdown_email_frontmatter",
+    "category": "Front matter",
+    "description": "Email YAML front matter (to, cc, subject, preheader, theme, signature, attach)",
+    "body": [
+      "---",
+      "to: ${1:team@example.com}",
+      "cc: ${2:}",
+      "subject: \"${3:Status update}\"",
+      "preheader: \"${4:Key takeaway in one line}\"",
+      "theme: ${5|executive,paper,catppuccin-latte,solarized-light|}",
+      "signature: ${6:work}",
+      "---",
+      "",
+      "$0"
+    ]
   }
 }

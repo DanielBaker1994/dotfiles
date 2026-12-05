@@ -45,7 +45,7 @@ same way. A `polish` of a different file is a new email: carry nothing over from
 ## Formatting (`mdgen email` / Outlook-safe Markdown)
 
 - Follow the mdgen reference below, including its Restraint rule.
-- Upgrade structure only when the draft clearly benefits (`::: stats` for 2–4 headline KPIs, `::: progress` / `::: chart` for completion or ranked metrics, `[Label](url){.button}` for a primary call to action, tables with `<span class="badge ...">` chips for multi-item status, `::: decision` / `::: risk` / `> [!WARNING]` for critical callouts, `- [ ]` for action items, language-tagged code fences).
+- Upgrade structure only when the draft clearly benefits (`::: stats` for 2–4 headline KPIs, `::: progress` / `::: chart` / `::: sparkline` / `::: steps` for completion, trends, or milestones, `[Label](url){.button}` for a primary call to action, tables with `<span class="badge ...">` chips for multi-item status, `::: decision` / `::: risk` / `> [!WARNING]` for critical callouts, `- [ ]` for action items, language-tagged code fences).
 - Keep brief/casual emails plain: no decorative boxes, tiles, or headings on a short note.
 - Keep URLs, image embeds, `mermaid`/`dot`/`d2` fences, and `$math$` verbatim.
 

@@ -73,7 +73,7 @@ All blocks below are tested against Legacy Outlook (Word engine), Outlook Web, a
 
 10. **CTA buttons** — `[Open Runbook](https://...){.button}` (variants: `.secondary`, `.ok`, `.warn`, `.bad`). Multiple buttons on one line render side-by-side as bulletproof Outlook table cells.
 
-11. **Zero-image progress bars (`::: progress`) & bar charts (`::: chart`)** — pure percentage-width table cells (work even when images are blocked, Dark Mode native, ASCII fallback in `text/plain`):
+11. **Zero-image progress bars (`::: progress`), bar charts (`::: chart`), sparklines (`::: sparkline`) & milestone steppers (`::: steps`)** — pure HTML table cells (work even when images are blocked, Dark Mode native, clean ASCII/Unicode fallback in `text/plain`):
     ```markdown
     ::: progress
     - Database migration: 80%
@@ -83,6 +83,16 @@ All blocks below are tested against Legacy Outlook (Word engine), Outlook Web, a
     ::: chart
     - Direct traffic: 4,200
     - Organic search: 3,100
+    :::
+
+    ::: sparkline
+    - Weekly deploys: 12, 19, 15, 27, 24, 31, 38
+    :::
+
+    ::: steps
+    - [x] Design
+    - [>] Canary
+    - [ ] Rollout
     :::
     ```
     (`::: progress` accepts optional `.ok`, `.warn`, `.bad`, `.info` color variants.)

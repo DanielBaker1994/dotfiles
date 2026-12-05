@@ -782,6 +782,14 @@ def test(update=False):
             '- Direct: 4,200\n'
             '- Organic: 3,100\n'
             ':::\n\n'
+            '::: sparkline\n'
+            '- Deploys: 12, 19, 15, 27, 38\n'
+            ':::\n\n'
+            '::: steps\n'
+            '- [x] Design\n'
+            '- [>] Canary\n'
+            '- [ ] Rollout\n'
+            ':::\n\n'
             ':::: columns\n'
             '::: column\n'
             'Left column details.\n'
@@ -818,6 +826,8 @@ def test(update=False):
                 ('buttons rendered as table cells', 'Approve release' in clip_html_txt and 'padding:8px 18px' in clip_html_txt),
                 ('progress bar rendered as % table cells', 'width="80%"' in clip_html_txt and 'width="60%"' in clip_html_txt),
                 ('chart rendered as 3-col table', 'width="52%"' in clip_html_txt and '4,200' in clip_html_txt),
+                ('sparkline rendered as vertical bar table + delta', '+217%' in clip_html_txt and 'Deploys:' in plain_txt),
+                ('steps rendered as pipeline cards', 'ACTIVE' in clip_html_txt and '[>] Canary' in plain_txt),
                 ('columns rendered as side-by-side table', 'Left column details.' in clip_html_txt and 'width="48%"' in clip_html_txt),
             ]:
                 check(f'email_rich: {what}', ok)
