@@ -95,6 +95,8 @@ vim.keymap.set('n', '<leader>mdr', function() db.markdown_email_polish() end,
     { desc = 'Markdown: polish email file in place (herdr agent "email")' })
 vim.keymap.set('x', '<leader>mdr', ":<C-u>'<,'>EmailPolish<CR>",
     { desc = 'Markdown: polish selected email lines (herdr agent "email")' })
+vim.api.nvim_create_user_command('EmailDraft', function() db.markdown_email() end,
+    { desc = 'Build .eml + clipboard and open draft in Outlook' })
 vim.keymap.set('n', '<leader>mde', db.markdown_email, { desc = 'Markdown: open email draft in Outlook (+ clipboard & .eml)' })
 vim.keymap.set('n', '<leader>mdc', db.markdown_confluence, { desc = 'Markdown: Confluence storage format (+ attachments)' })
 

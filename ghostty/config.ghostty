@@ -61,6 +61,9 @@ selection-foreground = #c0caf5
 # Command palette: types `close_spaces` + Enter into the focused shell (herdr workspaces)
 command-palette-entry = title:"Close Spaces",description:"Close the herdr workspaces listed in CLOSE_SPACES_DEFAULT.",action:"text:close_spaces\n"
 command-palette-entry = title:"Refresh AeroSpace",description:"Kill and reopen AeroSpace so all windows fall back into place.",action:"text:refresh_aerospace\n"
+# Neovim markdown email actions (uses the active Neovim buffer via mdgen.py)
+command-palette-entry = title:"Email: Polish",description:"Polish the active Neovim markdown buffer in place via the email agent (<leader>mdr).",action:"text:\x1b:EmailPolish\r"
+command-palette-entry = title:"Email: Build & Open Draft (.eml)",description:"Build .eml + clipboard and open Outlook draft from the active Neovim buffer (<leader>mde).",action:"text:\x1b:EmailDraft\r"
 
 # ---- shell integration / agents ----
 # Ping (macOS notification) when a command finishes after 30s while Ghostty is

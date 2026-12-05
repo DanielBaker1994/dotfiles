@@ -66,9 +66,11 @@ LINKS=(
     ".config/aerospace/aerospace.toml|aerospace/aerospace.toml"
     ".config/borders/bordersrc|borders/bordersrc"
     ".local/bin/mdgen|markdown_generator/mdgen.py"
-    "Library/Application Support/com.mitchellh.ghostty/config.ghostty|ghostty/config.ghostty"
 )
-STALE_LINKS=(.kitty .config/kitty tmux_connect.sh .local/bin/apps-update)
+STALE_LINKS=(
+    .kitty .config/kitty tmux_connect.sh .local/bin/apps-update
+    "Library/Application Support/com.mitchellh.ghostty/config.ghostty"
+)
 # sesh/sesh.toml imports these; sesh panics (breaking prefix+w) when one is missing
 SESH_TOMLS=("$HOME/external/sesh.toml" "$HOME/external/sesh-created.toml")
 
@@ -186,12 +188,12 @@ shadowed() {
     { [ -e "$f" ] || [ -L "$f" ]; } && [ "$(readlink "$f" 2>/dev/null)" != "$DOT/aerospace/aerospace.toml" ]
 }
 
-# old links into this repo whose source is gone
+# retired links into this repo (broken, or duplicate like Ghostty's App Support link)
 stale_links() {
     local l
     for l in "${STALE_LINKS[@]}"; do
         l="$HOME/$l"
-        [ -L "$l" ] && [ ! -e "$l" ] && [[ $(readlink "$l") == "$DOT"/* ]] && echo "$l"
+        [ -L "$l" ] && [[ $(readlink "$l") == "$DOT"/* ]] && echo "$l"
     done
 }
 
