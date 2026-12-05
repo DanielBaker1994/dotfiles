@@ -59,7 +59,7 @@ curl -fsSL https://terminal-browser.sh/install | bash   # terminal-browser
 brew install tealdeer && tldr rg                        # tldr pages
 ```
 
-Ghostty: `macos-titlebar-style = hidden`; command palette on `ctrl+shift+p` (`ghostty/config.ghostty`) uses `command-palette-entry = clear` to keep custom entries at the top, backed by `bash/lx.sh`.
+Ghostty: `macos-titlebar-style = hidden`; `ctrl+shift+p` (AeroSpace) opens `bash/lx.sh popup` in a floating Ghostty window (`lx-popup`), and `cmd+shift+p` opens Ghostty's command palette (`ghostty/config.ghostty`, custom entries first).
 
 ## ripgrep
 

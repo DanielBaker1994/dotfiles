@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# lx: Raycast-style terminal launcher (Ghostty palette + fzf pickers).
-#   lx [menu|tabs|marks|hist|ssh|clip|timer|help]
+# lx: Raycast-style terminal launcher (Ghostty floating popup + fzf pickers).
+#   lx [menu|popup|tabs|marks|hist|ssh|clip|timer|help]
 
 # Paths (CONVENTIONS.md: state under ~/Library/Application Support/lx, custom hosts in ~/external)
 _lx_state_dir() {
@@ -180,6 +180,7 @@ _lx_tabs() {
                 done
                 _lx_copy "chrome-tab" "$urls"
                 echo "Copied URL to clipboard."
+                LX_POPUP_HOLD=1
                 return 0
                 ;;
             *)
@@ -257,6 +258,7 @@ _lx_marks() {
     if [[ "$key" == ctrl-y ]]; then
         _lx_copy "bookmark" "$url"
         echo "Copied: $url"
+        LX_POPUP_HOLD=1
     else
         open -a "Google Chrome" "$url"
     fi
@@ -315,6 +317,7 @@ _lx_hist() {
     if [[ "$key" == ctrl-y ]]; then
         _lx_copy "chrome-hist" "$url"
         echo "Copied: $url"
+        LX_POPUP_HOLD=1
     else
         open -a "Google Chrome" "$url"
     fi
@@ -535,6 +538,7 @@ _lx_ssh() {
                 IFS=$'\t' read -r target src note <<<"$row"
                 _lx_copy "ssh" "$target"
                 echo "Copied: $target"
+                LX_POPUP_HOLD=1
                 return 0
                 ;;
             *)
@@ -655,6 +659,7 @@ _lx_clip() {
             *)
                 printf '%s' "$text" | command pbcopy
                 echo "Copied back to clipboard."
+                LX_POPUP_HOLD=1
                 return 0
                 ;;
         esac
@@ -738,6 +743,7 @@ APPLESCRIPT
 
     printf '%s\t%s\t%s\t%s\n' "$pid" "$end_epoch" "$dur" "${label//$'\t'/ }" >"$state_file"
     printf 'Timer set: %s (ends %s) — %s [pid %s]\n' "$dur" "$end_hm" "$label" "$pid"
+    LX_POPUP_HOLD=1
 }
 
 _lx_timer_list() {
@@ -836,10 +842,10 @@ _lx_parse_palette_entries() {
                 act = substr(line, RSTART + 13, RLENGTH - 14)
             } else next
             # Skip Neovim escape actions and the Launcher entry itself
-            if (act ~ /^\\x1b/ || act == "lx\\n") next
+            if (act ~ /^\\x1b/ || act ~ /^lx\\[rn]$/) next
             mode = "run"
-            if (act ~ /\\n$/) {
-                sub(/\\n$/, "", act)
+            if (act ~ /\\[rn]$/) {
+                sub(/\\[rn]$/, "", act)
             } else {
                 mode = "edit"
             }
@@ -934,6 +940,7 @@ _lx_menu() {
         ctrl-y)
             _lx_copy "lx" "$sel_cmd"
             echo "Copied: $sel_cmd"
+            LX_POPUP_HOLD=1
             ;;
         ctrl-e)
             local full
@@ -952,12 +959,74 @@ _lx_menu() {
     esac
 }
 
+# ---- Floating Ghostty popup launcher (triggered globally via ctrl+shift+p) ----
+
+_lx_ghostty_popup() {
+    local sub="${1:-menu}"
+    export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+
+    # If an lx-popup Ghostty window is already open, focus it instead of opening a second one
+    if command -v aerospace >/dev/null 2>&1; then
+        local wid
+        wid=$(aerospace list-windows --all --format '%{window-id}|%{window-title}' 2>/dev/null |
+            awk -F'|' '$2 == "lx-popup" { print $1; exit }')
+        if [[ -n "$wid" ]]; then
+            aerospace focus --window-id "$wid" 2>/dev/null && return 0
+        fi
+    fi
+
+    local bash_bin="/opt/homebrew/bin/bash"
+    [[ -x "$bash_bin" ]] || bash_bin="$(command -v bash)"
+    local self="${BASH_SOURCE[0]}"
+
+    /usr/bin/open -na Ghostty.app --args \
+        --title=lx-popup \
+        --window-width=110 \
+        --window-height=30 \
+        --window-save-state=never \
+        --confirm-close-surface=false \
+        --quit-after-last-window-closed=true \
+        --shell-integration=none \
+        -e "$bash_bin" "$self" __popup_run "$sub"
+}
+
+_lx_popup_run() {
+    local sub="${1:-menu}"
+    export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$HOME/.local/bin:${PATH:-}"
+    shopt -s expand_aliases
+    # Load user's functions, aliases, and exports (non-interactive skips slow prompt/init hooks)
+    if [[ -f "$HOME/.bash_profile" ]]; then
+        source "$HOME/.bash_profile"
+    elif [[ -f "$HOME/.bashrc" ]]; then
+        source "$HOME/.bashrc"
+    fi
+    # Fill the floating popup window instead of .bash_profile's 40% inline height
+    export FZF_DEFAULT_OPTS="--height=100% --layout=reverse --info=inline --border --margin=0 --padding=0 --bind 'ctrl-n:down,ctrl-p:up'"
+
+    local orig_pwd="$PWD" rc=0
+    LX_POPUP_HOLD=0
+    lx "$sub" || rc=$?
+
+    if ((rc != 0)); then
+        printf '\n\033[2mPress any key to close…\033[0m'
+        read -rsn1 || true
+    elif [[ "$PWD" != "$orig_pwd" ]]; then
+        # Command cd'd (e.g. worktree, cddot): drop into an interactive shell there
+        local bash_bin="/opt/homebrew/bin/bash"
+        [[ -x "$bash_bin" ]] || bash_bin="$(command -v bash)"
+        exec "$bash_bin" -il
+    elif ((LX_POPUP_HOLD)); then
+        sleep 0.9
+    fi
+}
+
 _lx_help() {
     cat <<'EOF'
-lx — terminal launcher (Ghostty palette + fzf pickers)
+lx — terminal launcher (Ghostty floating popup + fzf pickers)
 
 Usage:
   lx                 Menu: Ghostty palette entries first, then your shell functions
+  lx popup [SUB]     Open lx in a floating Ghostty popup window (bound to ctrl+shift+p)
   lx tabs            Chrome open tabs (enter: focus, ctrl-x: close, ctrl-y: copy URL)
   lx marks           Chrome bookmarks search (enter: open, ctrl-y: copy URL)
   lx hist            Chrome history search (enter: open, ctrl-y: copy URL)
@@ -973,6 +1042,8 @@ lx() {
     (($# > 0)) && shift
     case "$sub" in
         menu) _lx_menu "$@" ;;
+        popup) _lx_ghostty_popup "$@" ;;
+        __popup_run) _lx_popup_run "$@" ;;
         tabs) _lx_tabs "$@" ;;
         marks|bookmarks) _lx_marks "$@" ;;
         hist|history) _lx_hist "$@" ;;
