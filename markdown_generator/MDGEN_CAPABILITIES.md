@@ -71,9 +71,9 @@ All blocks below are tested against Legacy Outlook (Word engine), Outlook Web, a
 
 9. **Images** — `![](~/path/to/img.png)` or relative paths (resolved from `.md` folder or `$ASSET_PICTURES_DIRECTORY_GLOBAL`, auto-sized for Outlook, oversized opaque photos automatically downscaled & JPEG-compressed to keep `.eml` and clipboard payloads small).
 
-10. **CTA buttons** — `[Open Runbook](https://...){.button}` (variants: `.secondary`, `.ok`, `.warn`, `.bad`). Multiple buttons on one line render side-by-side as bulletproof Outlook table cells.
+10. **CTA buttons** — `[Open Runbook](https://...){.button}` (variants: `.secondary`, `.ok`, `.warn`, `.bad`). Put buttons on **their own paragraph** (never mid-sentence) so they render as full bulletproof Outlook table-cell buttons (multiple buttons on one line sit side-by-side).
 
-11. **Zero-image progress bars (`::: progress`), bar charts (`::: chart`), sparklines (`::: sparkline`) & milestone steppers (`::: steps`)** — pure HTML table cells (work even when images are blocked, Dark Mode native, clean ASCII/Unicode fallback in `text/plain`):
+11. **Zero-image progress bars (`::: progress`), bar charts (`::: chart`), sparklines (`::: sparkline`) & milestone steppers (`::: steps`)** — pure HTML table cells (work even when images are blocked, Dark Mode native, clean ASCII/Unicode fallback in `text/plain`). Every bullet in `progress`/`chart`/`sparkline` must use `- Label: value`; `steps` uses `- [x]` (done), `- [>]` (active), `- [ ]` (pending):
     ```markdown
     ::: progress
     - Database migration: 80%
@@ -102,5 +102,5 @@ All blocks below are tested against Legacy Outlook (Word engine), Outlook Web, a
 13. **Structured `text/plain`** — automatically generated with preserved link URLs (`label (url)`), aligned tables, `[x]`/`[ ]` tasks, and ASCII bars for progress/charts.
 
 ## Restraint rule (match format to weight)
-- **Quick / routine email (1–5 sentences):** Plain prose + optional short bullet list. Do NOT add `theme:`, callout boxes, stats tiles, or badges to a casual note.
-- **Status update / technical writeup / exec summary:** Use `::: tldr` or `::: stats` for headline metrics, tables + `<span class="badge ...">` for status rows, `::: decision` / `::: risk` / `> [!WARNING]` for critical callouts, and `- [ ]` for action items — only where the draft's content genuinely calls for them.
+- **Quick / routine email (1–5 sentences):** Plain prose + optional short bullet list. Do NOT add `theme:`, callout boxes, stats tiles, buttons, progress/charts, or badges to a casual note.
+- **Status update / technical writeup / exec summary:** Pick at most 1–2 visual blocks that genuinely fit the draft's existing data (`::: tldr` or `::: stats` for headline metrics, `::: progress`/`::: chart`/`::: sparkline`/`::: steps` only when real numbers/series/milestones are present, standalone `{.button}` for a primary action link, tables + `<span class="badge ...">` for status rows, `::: decision` / `::: risk` / `> [!WARNING]` for critical callouts, `- [ ]` for action items). Never invent numbers or percentages to fill a visual block.
