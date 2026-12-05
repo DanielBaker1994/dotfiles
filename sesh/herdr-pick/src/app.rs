@@ -676,6 +676,14 @@ impl App {
                 self.load_list(&mode, true);
             }
             "kill" => self.do_kill(),
+            "save" => {
+                if let Some(it) = self.current().cloned() {
+                    let msg = data::save_item(&self.cfg, &self.model, &it);
+                    self.set_status(&msg);
+                    let mode = self.mode.clone();
+                    self.load_list(&mode, true);
+                }
+            }
             "clear-query" => {
                 self.query.clear();
                 self.refilter(0);

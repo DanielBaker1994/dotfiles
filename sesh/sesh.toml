@@ -1,5 +1,5 @@
 # Machine-local sessions (e.g. the private ~/src/home_server repo symlinks its
-# sessions file here). sesh-created.toml = spaces made with herdr prefix+n
+# sessions file here). sesh-created.toml (not in git) = prefix+n spaces + ^o in prefix+w
 # (^d on a saved row in prefix+w removes one). sesh PANICS if an import is missing, so the dotfiles
 # setup (setup.sh fix) creates an empty ~/external/sesh.toml when there is none.
 import = ["~/external/sesh.toml", "~/external/sesh-created.toml"]
@@ -9,21 +9,4 @@ name = "dotfiles"
 path = "~/.dotfiles"
 startup_command = "nvim ~/.dotfiles"
 
-[[session]]
-name = "GrammarCheck"
-path = "/tmp/"
 
-[[session]]
-name = "murmur"
-path = "~/src/murmur-youtube"
-startup_command = "nvim ~/src/murmur-youtube"
-
-[[session]]
-name = "bansho"
-path = "~/src/bansho"
-startup_command = "nvim ~/.config/bansho"
-
-[[session]]
-name = "twigly"
-path = "~/src/twigly"
-startup_command = "nvim ~/src/twigly"

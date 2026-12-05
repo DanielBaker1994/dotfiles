@@ -889,11 +889,11 @@ fn toml_str(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// prefix+n: save the space as a sesh session in paths.sesh_created (machine-local, imported by sesh.toml), unless a saved session already has its name or folder.
-pub fn remember_session(cfg: &Config, name: &str, path: &str) {
+/// prefix+n / ^o: save the space as a sesh session in paths.sesh_created (machine-local, imported by sesh.toml), unless a saved session already has its name or folder. True if written.
+pub fn remember_session(cfg: &Config, name: &str, path: &str) -> bool {
     let file = cfg.path("sesh_created");
     if file.is_empty() || name.is_empty() {
-        return;
+        return false;
     }
     let out = proc::run(&cfg.bins.sesh, &cfg.cmd("sesh_list_config"), timeout_ms(cfg, "list_timeout_ms", 15000));
     let v: Value = out.ok().and_then(|o| serde_json::from_str(o.stdout.trim()).ok()).unwrap_or_else(|| json!([]));
@@ -902,13 +902,30 @@ pub fn remember_session(cfg: &Config, name: &str, path: &str) {
             || s.get("Path").and_then(|x| x.as_str()).map(norm_dir) == Some(norm_dir(path))
     });
     if taken {
-        return;
+        return false;
     }
     let entry = format!("\n[[session]]\nname = {}\npath = {}\n", toml_str(name), toml_str(&home_rel(&norm_dir(path))));
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
-        use std::io::Write;
-        let _ = f.write_all(entry.as_bytes());
-    }
+    let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) else { return false };
+    use std::io::Write;
+    f.write_all(entry.as_bytes()).is_ok()
+}
+
+/// ^o: save the selected space (name + its active folder) or folder as a sesh session; the status line text.
+pub fn save_item(cfg: &Config, model: &Model, item: &Item) -> String {
+    let (name, path) = match item.kind {
+        ItemKind::Ws | ItemKind::Tab | ItemKind::Pane | ItemKind::Agent => {
+            let Some(p) = model.entry_pane(item.kind.as_str(), &item.target) else {
+                return cfg.text("save_none");
+            };
+            let label = model.ws(&p.ws_id).map(|w| w.label.clone()).unwrap_or_default();
+            let name = if label.is_empty() { base_name(&p.cwd) } else { label };
+            (name, p.cwd.clone())
+        }
+        ItemKind::Dir => (base_name(&item.target), item.target.clone()),
+        _ => return cfg.text("save_none"),
+    };
+    let key = if remember_session(cfg, &name, &path) { "save_done" } else { "save_taken" };
+    proc::subst_str(&cfg.text(key), &[("name", &name), ("file", &home_rel(&cfg.path("sesh_created")))])
 }
 
 /// ^d on a saved row: drop its [[session]] block from paths.sesh_created. False if it isn't there.

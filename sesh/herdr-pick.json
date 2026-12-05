@@ -102,6 +102,7 @@
       { "key": "^m", "label": "expand", "alt": "collapse", "modes": ["ws", "all"] },
       { "key": "^g", "label": "move", "modes": ["ws", "all"] },
       { "key": "^z", "label": "undo move", "modes": ["ws", "all"] },
+      { "key": "^o", "label": "save", "modes": ["ws", "all", "dirs"] },
       { "key": "^d", "label": "close", "modes": ["ws", "all", "dirs"] },
       { "key": "?", "label": "help", "modes": ["ws", "all", "dirs"] }
     ],
@@ -180,7 +181,10 @@
     "new_pick": "type a path (~/…) or a name — zoxide dirs below",
     "new_exists": "open",
     "new_create": "create",
-    "forget_saved_ro": "{name} isn't from prefix+n; remove it from its sesh toml",
+    "forget_saved_ro": "{name} isn't in ~/external/sesh-created.toml; remove it from its sesh toml",
+    "save_done": "saved {name} → {file}",
+    "save_taken": "{name} (or its folder) is already a saved session",
+    "save_none": "nothing to save here: pick a space or a folder",
     "new_none": "(no matching directory — enter creates what you typed)",
     "new_hint": "enter|open / create  tab ^y|complete  ↑↓|choose  esc|cancel",
     "shell": "shell",
@@ -209,6 +213,7 @@
       "ctrl+s": "mode:ws",
       "ctrl+r": "sort",
       "ctrl+d": "kill",
+      "ctrl+o": "save",
       "ctrl+u": "clear-query",
       "ctrl+w": "delete-word",
       "backspace": "backspace",
@@ -327,5 +332,5 @@
     "pulse_steps": 4
   },
 
-  "help": "{b}What's in the list{r}\n\n  {y}●{r} {B}name{r}        {b}open{r}    a herdr workspace that is running now\n     ├ {m}2{r} {o}claude{r}           its tabs, with the agent running in each\n     │   ├ {d}⠿{r} ○ {o}claude{r}     and each tab's splits (enter focuses the tab)\n  {d}\ue615{r} {y}name{r}  {d}saved{r}           a session from sesh/sesh.toml: opens a\n                          workspace at its path + runs its startup command\n  {c}\uf114{r} path  {d}recent{r}          a directory you use a lot (zoxide):\n                          opens a new workspace there\n\n{b}Directories{r}\n  ^a lists frecent folders in paths.dir_roots (~, ~/jira, /tmp) and one level\n  below, not already open or saved (top {max_dirs}). ^x lists every zoxide folder with scores. ^d on a\n  directory forgets it in zoxide for good (also for z / cd).\n\n{b}Moving splits{r}\n  drag a {d}⠿{r} split row, or a whole tab row, with the mouse onto a workspace (→ new tab\n  there) or a tab / another split (→ split into that tab). It moves\n  as soon as you let go (a tab's splits move together and land side by\n  side; moving a tab does not undo). Keys instead: select the row,\n  ^g, ↑/↓ to a workspace or tab, enter.\n\n{b}Agent status{r}\n  {y}●{r} working   {g}○{r} idle   {g}✓{r} done   {red}▲{r} needs input\n\n{b}Keys{r}\n  enter     switch to it (workspace / tab / agent), or create it\n  alt+1-9   open that tab of the selected space (the numbers in the preview);\n            bare digits always type into the search\n  ^s        spaces     only the open herdr workspaces (the start view)\n  ^a        all        open workspaces + saved sessions + your main folders\n  ^m        expand     show every workspace's tabs + splits (drag to move);\n                       again to collapse back to one line per workspace\n                       (^e does the same where the terminal can't tell ^m from enter)\n  ^z        undo       put the last moved split back\n  ^g        move       move the selected split with the keys (↑/↓, enter)\n  ^x        dirs       every zoxide directory, with its score\n  ^r        sort       open workspaces: recent → name → status\n  ^d        close      close workspace / tab, forget a directory or a prefix+n saved session\n  tab ^n    down       shift-tab ^p   up\n  esc       quit       ? this help (move the cursor to go back)\n"
+  "help": "{b}What's in the list{r}\n\n  {y}●{r} {B}name{r}        {b}open{r}    a herdr workspace that is running now\n     ├ {m}2{r} {o}claude{r}           its tabs, with the agent running in each\n     │   ├ {d}⠿{r} ○ {o}claude{r}     and each tab's splits (enter focuses the tab)\n  {d}\ue615{r} {y}name{r}  {d}saved{r}           a session from sesh/sesh.toml: opens a\n                          workspace at its path + runs its startup command\n  {c}\uf114{r} path  {d}recent{r}          a directory you use a lot (zoxide):\n                          opens a new workspace there\n\n{b}Directories{r}\n  ^a lists frecent folders in paths.dir_roots (~, ~/jira, /tmp) and one level\n  below, not already open or saved (top {max_dirs}). ^x lists every zoxide folder with scores. ^d on a\n  directory forgets it in zoxide for good (also for z / cd).\n\n{b}Moving splits{r}\n  drag a {d}⠿{r} split row, or a whole tab row, with the mouse onto a workspace (→ new tab\n  there) or a tab / another split (→ split into that tab). It moves\n  as soon as you let go (a tab's splits move together and land side by\n  side; moving a tab does not undo). Keys instead: select the row,\n  ^g, ↑/↓ to a workspace or tab, enter.\n\n{b}Agent status{r}\n  {y}●{r} working   {g}○{r} idle   {g}✓{r} done   {red}▲{r} needs input\n\n{b}Keys{r}\n  enter     switch to it (workspace / tab / agent), or create it\n  alt+1-9   open that tab of the selected space (the numbers in the preview);\n            bare digits always type into the search\n  ^s        spaces     only the open herdr workspaces (the start view)\n  ^a        all        open workspaces + saved sessions + your main folders\n  ^m        expand     show every workspace's tabs + splits (drag to move);\n                       again to collapse back to one line per workspace\n                       (^e does the same where the terminal can't tell ^m from enter)\n  ^z        undo       put the last moved split back\n  ^g        move       move the selected split with the keys (↑/↓, enter)\n  ^x        dirs       every zoxide directory, with its score\n  ^r        sort       open workspaces: recent → name → status\n  ^o        save       save the space / folder as a session in ~/external/sesh-created.toml (not in git)\n  ^d        close      close workspace / tab, forget a directory or a session saved by ^o / prefix+n\n  tab ^n    down       shift-tab ^p   up\n  esc       quit       ? this help (move the cursor to go back)\n"
 }
