@@ -27,7 +27,7 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 - `make` = developer verbs only: `make`, `make test`, `make install`, `make release`.
 - Anything that changes a Mac goes through `~/.dotfiles/setup.sh` (one menu, one `check`).
 - An app ships its own machine steps as `Contents/Resources/setup.sh` with six verbs: `install` (links,
-  login items, launch, one-time moves), `check`, `permissions` (privacy panes, one at a time), `stop`,
+  login items, launch, one-time moves), `check`, `permissions` (the app raises each macOS prompt itself; see Permissions), `stop`,
   `logs` (prints its log file paths; `./setup.sh logs` lists them all), `uninstall`.
   `setup.sh apps` downloads, stops the app (any LaunchAgent that names it, then pkill), swaps
   `/Applications/<App>.app`, runs `install`, and on a signature change resets grants and runs `permissions`.
@@ -45,6 +45,14 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
   `# ---- shared helpers v1` markers in dotfiles and every app hook. `./setup.sh check` flags a copy that drifts.
 - Comments: one line + a usage line.
 
+## Permissions (hard rule)
+
+- Never tell the user to open System Settings, search Privacy & Security, drag the app in or click "+".
+- The running app asks macOS itself, so the prompt lists it and the user only flips the switch / clicks Allow:
+  `AXIsProcessTrustedWithOptions(prompt)`, `CGRequestScreenCaptureAccess()`, `AVCaptureDevice.requestAccess`.
+- If a pane has to open: the exact pane, brought to the front (`aerospace focus --window-id` when AeroSpace runs).
+- Hook `permissions` runs that request (e.g. `Lens permissions`), never prints navigation steps.
+
 ## Logs
 
 - `~/Library/Logs/<app>/`: one `<app>.log` (line format `2026-12-03T21:14:02 INFO component: message`,
@@ -52,6 +60,9 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 - Errors name the file and the command to rerun.
 
 ## Known gaps (fix when touching the code; delete the line when done)
+
+- bansho, twigly, murmur: hook `permissions` still prints "Turn ON … in Privacy & Security (drag it in)" and opens a
+  pane; make the app raise its own prompt (Permissions rule) and bring the window forward.
 
 - dotfiles: `bash/worktree.sh` still reads an old `export WORKTREE_ON_CREATE=` line from `~/external/.bashrc`;
   delete that fallback once every Mac has run `./setup.sh fix` (it moves the value to `~/external/dotfiles.toml`).
