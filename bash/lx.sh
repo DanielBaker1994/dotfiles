@@ -15,10 +15,6 @@ _lx_ssh_hosts_file() {
     printf '%s' "${LX_SSH_HOSTS:-$HOME/external/ssh-hosts.txt}"
 }
 
-_lx_ghostty_config() {
-    printf '%s' "${LX_GHOSTTY_CONFIG:-$HOME/.dotfiles/ghostty/config.ghostty}"
-}
-
 # ---- clipboard log helpers ----
 
 _lx_encode() {
@@ -819,53 +815,41 @@ _lx_timer() {
     done
 }
 
-# ---- Launcher menu (Ghostty palette entries pinned first, then shell functions) ----
+# ---- Launcher menu (pinned utilities first, then shell functions) ----
 
-_lx_parse_palette_entries() {
-    local cfg
-    cfg=$(_lx_ghostty_config)
-    [[ -r "$cfg" ]] || return 0
-    # Parse custom command-palette-entry lines (stops at `# ---- Ghostty built-ins`)
-    awk '
-        /^[[:space:]]*#[[:space:]]*----[[:space:]]*Ghostty built-ins/ { exit }
-        /^[[:space:]]*command-palette-entry[[:space:]]*=/ {
-            line = $0
-            if (line !~ /action:"text:/) next
-            if (match(line, /title:"[^"]*"/)) {
-                title = substr(line, RSTART + 7, RLENGTH - 8)
-            } else next
-            desc = ""
-            if (match(line, /description:"[^"]*"/)) {
-                desc = substr(line, RSTART + 13, RLENGTH - 14)
-            }
-            if (match(line, /action:"text:[^"]*"/)) {
-                act = substr(line, RSTART + 13, RLENGTH - 14)
-            } else next
-            # Skip Neovim escape actions and the Launcher entry itself
-            if (act ~ /^\\x1b/ || act ~ /^lx\\[rn]$/) next
-            mode = "run"
-            if (act ~ /\\[rn]$/) {
-                sub(/\\[rn]$/, "", act)
-            } else {
-                mode = "edit"
-            }
-            printf "%d\t%s\t%s\t%s\t%s\n", NR, title, desc, act, mode
-        }
-    ' "$cfg"
+_lx_pinned_entries() {
+    # Format: title<TAB>description<TAB>cmd<TAB>mode (run|edit)
+    cat <<'EOF'
+Chrome: Tabs	Search open Chrome tabs — enter: focus, ctrl-x: close, ctrl-y: copy URL	lx tabs	run
+Chrome: Bookmarks	Search Chrome bookmarks — enter: open, ctrl-y: copy URL	lx marks	run
+Chrome: History	Search Chrome history — enter: open, ctrl-y: copy URL	lx hist	run
+SSH: Connect	Pick an SSH host (~/external/ssh-hosts.txt + ~/.ssh/config + known_hosts)	lx ssh	run
+Clip: Terminal Copies	Browse recent terminal copies (prefix+f, f ctrl-y, pbcopy)	lx clip	run
+Timer: Start…	Type duration and optional label, e.g. 25m tea (macOS notification)	lx timer 	edit
+Timer: Active	List or cancel running timers (or start a new one)	lx timer	run
+Shell: Windows (AeroSpace)	Fuzzy-switch to any AeroSpace window (win)	win	run
+Shell: Search Functions	Fuzzy-search your shell functions with bat preview (funcsearch)	funcsearch	run
+Shell: New Worktree	Create a Twigly ticket worktree and cd into it (worktree)	worktree	run
+Shell: Close Spaces	Close the herdr workspaces listed in CLOSE_SPACES	close_spaces	run
+Shell: Refresh AeroSpace	Kill and reopen AeroSpace so all windows fall back into place	refresh_aerospace	run
+Edit: .bashrc	Open ~/.bashrc in Neovim (bopen)	bopen	run
+Edit: external .bashrc	Open ~/external/.bashrc in Neovim (ebopen)	ebopen	run
+Edit: Neovim init	Open ~/.config/nvim/init.lua in Neovim (vopen)	vopen	run
+EOF
 }
 
 _lx_menu() {
-    local dir cfg had=0
+    local dir self had=0
     dir=$(mktemp -d) || return 1
-    cfg=$(_lx_ghostty_config)
+    self="${BASH_SOURCE[0]}"
 
     local -a items=()
     local -A pinned_cmds=()
     local idx=0
 
-    # 1. Pinned Ghostty command-palette entries first
-    local line_no title desc cmd mode base_cmd
-    while IFS=$'\t' read -r line_no title desc cmd mode; do
+    # 1. Pinned reach-for utilities first
+    local title desc cmd mode base_cmd
+    while IFS=$'\t' read -r title desc cmd mode; do
         [[ -n "$cmd" ]] || continue
         idx=$((idx + 1))
         base_cmd="${cmd%% *}"
@@ -874,14 +858,13 @@ _lx_menu() {
             printf '# %s\n' "$title"
             [[ -n "$desc" ]] && printf '# %s\n' "$desc"
             printf '# command: %s\n' "$cmd"
-            printf '# ghostty: vim +%s %s\n' "$line_no" "$cfg"
             if declare -f "$base_cmd" >/dev/null 2>&1; then
                 printf '\n'
                 declare -f "$base_cmd"
             fi
         } >"$dir/$idx"
-        items+=("$(printf '%d\t★ %s\t%s\t%s\t%s\t%s\t%s' "$idx" "$title" "$desc" "$cmd" "$mode" "$cfg" "$line_no")")
-    done < <(_lx_parse_palette_entries)
+        items+=("$(printf '%d\t★ %s\t%s\t%s\t%s\t%s\t%s' "$idx" "$title" "$desc" "$cmd" "$mode" "$self" "1")")
+    done < <(_lx_pinned_entries)
 
     # 2. All user shell functions (same scope as funcsearch)
     shopt -q extdebug && had=1
@@ -965,14 +948,22 @@ _lx_ghostty_popup() {
     local sub="${1:-menu}"
     export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
-    # If an lx-popup Ghostty window is already open, focus it instead of opening a second one
+    # Check whether lx-popup is already focused (toggle closed) or stale on another workspace (close & reopen here)
+    local was_focused=0
     if command -v aerospace >/dev/null 2>&1; then
-        local wid
-        wid=$(aerospace list-windows --all --format '%{window-id}|%{window-title}' 2>/dev/null |
-            awk -F'|' '$2 == "lx-popup" { print $1; exit }')
-        if [[ -n "$wid" ]]; then
-            aerospace focus --window-id "$wid" 2>/dev/null && return 0
-        fi
+        local focused_title
+        focused_title=$(aerospace list-windows --focused --format '%{window-title}' 2>/dev/null || true)
+        [[ "$focused_title" == "lx-popup" ]] && was_focused=1
+    fi
+
+    # Kill any existing lx-popup Ghostty instance so we never leave stuck windows or jump workspaces
+    local pids
+    pids=$(pgrep -f -- '--title=lx-popup' 2>/dev/null || true)
+    if [[ -n "$pids" ]]; then
+        # shellcheck disable=SC2086  # intentional word splitting of PIDs
+        kill $pids 2>/dev/null || true
+        ((was_focused)) && return 0
+        sleep 0.1
     fi
 
     local bash_bin="/opt/homebrew/bin/bash"

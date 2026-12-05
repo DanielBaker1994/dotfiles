@@ -137,7 +137,7 @@ N = ['main']
     alt-shift-w = 'move-node-to-workspace W --focus-follows-window'
 
     # Global floating Ghostty launcher (`lx` menu: Chrome, SSH, clip, timers, bash functions)
-    ctrl-shift-p = 'exec-and-forget /opt/homebrew/bin/bash ~/.dotfiles/bash/lx.sh popup'
+    ctrl-shift-p = 'exec-and-forget /opt/homebrew/bin/bash "$HOME/.dotfiles/bash/lx.sh" popup'
 
     alt-tab = 'workspace-back-and-forth'
 

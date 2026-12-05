@@ -40,10 +40,10 @@ Brewfile or brew list next to it. `./setup.sh check` fails if one shows up.
 
 ## Launcher (`lx` & Ghostty)
 
-`ctrl+shift+p` (global via `aerospace/aerospace.toml`) opens `lx` in a floating Ghostty popup window that runs commands directly and auto-closes when done. `cmd+shift+p` opens Ghostty's own command palette with your entries pinned first (`ghostty/config.ghostty`).
+`ctrl+shift+p` (global via `aerospace/aerospace.toml`) opens `lx` in a floating Ghostty popup window that runs commands directly without needing a bash prompt focused, and closes when done. Pressing `ctrl+shift+p` again toggles it closed.
 
 ```bash
-lx                 # fuzzy menu: palette entries first, then all your shell functions
+lx                 # fuzzy menu: pinned utilities first, then all your shell functions
 lx popup           # launch lx in a floating Ghostty popup window
 lx tabs            # open Chrome tabs (enter: focus, ctrl-x: close, ctrl-y: copy URL)
 lx marks           # Chrome bookmarks (enter: open, ctrl-y: copy URL)
