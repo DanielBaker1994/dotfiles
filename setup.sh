@@ -587,7 +587,7 @@ logs_cmd() {
 }
 
 # ---- apps: bansho, twigly, murmur, lens from the one GitHub release each repo's `make release` publishes ----
-# Per app: download → unzip → xattr -cr → stop it → sudo swap /Applications/X.app → the app's own
+# Per app: download → unzip → xattr -cr → stop it → swap /Applications/X.app (sudo only if not writable) → the app's own
 # Contents/Resources/setup.sh install. Everything app-specific (login items, old names, privacy panes)
 # lives in that hook (CONVENTIONS.md); this file only knows where each release is. On a signature change
 # (first install) stale grants are reset and the hook's `permissions` opens the panes.
@@ -648,14 +648,16 @@ apps() (
         if ! dry; then
             new="$(req "$tmp/$app.app")"; old="$([ -e "$dst" ] && req "$dst" || true)"; want="$(plist "$tmp/$app.app" CFBundleShortVersionString)"
         fi
+        # sudo only when this user can't replace the bundle (admins own /Applications/X.app: no password, runs unattended)
+        local S=(); { [ -w /Applications ] && { [ ! -e "$dst" ] || [ -w "$dst" ]; }; } || S=(sudo)
         stop_app "$dst"
         dry || ! pgrep -f "/$app.app/Contents/MacOS/" >/dev/null || die "$app is still running; quit it and re-run"
         # flush the old bundle completely, and prove it is gone before the new one goes in
         if [ -e "$dst" ]; then
-            run sudo rm -rf "$dst"
+            run ${S[@]+"${S[@]}"} rm -rf "$dst"
             dry || [ ! -e "$dst" ] || die "could not remove $dst"
         fi
-        run sudo mv "$tmp/$app.app" "$dst"
+        run ${S[@]+"${S[@]}"} mv "$tmp/$app.app" "$dst"
         rm -rf "$tmp"
         if ! dry; then
             got="$(plist "$dst" CFBundleShortVersionString)"
@@ -686,7 +688,7 @@ apps() (
     done
     [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "murmur|" "lens|")
     [ "$(id -u)" != 0 ] || die "run as yourself — it asks for the password itself"
-    dry || sudo_keepalive || die "sudo failed"
+    dry || [ -w /Applications ] || sudo_keepalive || die "sudo failed"
 
     for w in "${WANT[@]}"; do
         IFS='|' read -r name repo asset app <<<"$(grep "^${w%%|*}|" <<<"$APPS")"
