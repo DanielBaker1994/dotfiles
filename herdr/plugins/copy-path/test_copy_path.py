@@ -452,5 +452,231 @@ class PromptShapesTest(unittest.TestCase):
         self.check("~/proj ❯ ", ["~/proj/a.txt"], cmd="echo in /etc", dir_="~/proj")
 
 
+class ProdPromptShapesTest(unittest.TestCase):
+    """Common prod/remote single-line, multi-line, prefixed, and wrapped PS1 shapes."""
+
+    def check_remote(self, prompt, expected_dir, cmd="ls", out="app.log  app.log.1  Makefile"):
+        lines = prompt.split("\n")
+        rows = screen(lines[:-1] + [lines[-1] + cmd, out] + lines[:-1] + [lines[-1]])
+        region = cp.find_region(rows, CFG)
+        self.assertEqual((region.start, region.end), (len(lines), len(lines) + 1), f"bad region for {prompt!r}")
+        self.assertEqual(region.dir, expected_dir, f"bad dir for {prompt!r}")
+        hits = cp.find_paths(rows, region, CFG, local_cwd=None)
+        if expected_dir and expected_dir.startswith("/"):
+            self.assertEqual(copies(hits), [f"{expected_dir}/app.log", f"{expected_dir}/app.log.1", f"{expected_dir}/Makefile"])
+
+    def test_single_line_prod_prompts(self):
+        for prompt, expected_dir in [
+            ("user@prod-01:/var/log $ ", "/var/log"),
+            ("[user@prod-01:/var/log]$ ", "/var/log"),
+            ("[user@prod-01 /var/log] $ ", "/var/log"),
+            ("user@prod-01 [/var/log]$ ", "/var/log"),
+            ("user@prod-01:/var/log> ", "/var/log"),
+            ("user@prod-01:/opt/app (main)$ ", "/opt/app"),
+            ("[12:34:56] user@prod-01:/var/log$ ", "/var/log"),
+            ("12:34:56 user@prod-01:/var/log$ ", "/var/log"),
+            ("2026-12-05 12:34:56 user@prod-01:/var/log$ ", "/var/log"),
+            ("[prod] user@prod-01:/var/log$ ", "/var/log"),
+            ("[0] user@prod-01:/var/log$ ", "/var/log"),
+            ("prod-01:/var/log# ", "/var/log"),
+            ("prod-01:/var/log> ", "/var/log"),
+            ("(prod) [user@prod-01 /var/log]$ ", "/var/log"),
+            ("-bash-4.2$ ", None),
+        ]:
+            with self.subTest(prompt=prompt):
+                self.check_remote(prompt, expected_dir)
+
+    def test_multiline_prod_prompts(self):
+        for prompt, expected_dir in [
+            ("user@prod-01:/var/log\n$ ", "/var/log"),
+            ("user@prod-01 /var/log\n$ ", "/var/log"),
+            ("[user@prod-01:/var/log]\n$ ", "/var/log"),
+            ("prod-01:/var/log\n# ", "/var/log"),
+            ("/var/log\n$ ", "/var/log"),
+            ("╭─user@prod-01:/var/log\n╰─$ ", "/var/log"),
+            ("┌─[user@prod-01] - [/var/log] - [12:34]\n└─[$] ", "/var/log"),
+            ("a/b/c/d/e  main\n(INS) ❯ ", "a/b/c/d/e"),
+        ]:
+            with self.subTest(prompt=prompt):
+                self.check_remote(prompt, expected_dir)
+
+    def test_wrapped_long_prompt(self):
+        rows = screen([
+            "user@prod-east-01:/opt/services/payments/deployments/curr",
+            "ent$ ls",
+            "app.log  Makefile",
+            "user@prod-east-01:/opt/services/payments/deployments/curr",
+            "ent$ ",
+        ])
+        region = cp.find_region(rows, CFG)
+        self.assertEqual((region.start, region.end), (2, 3))
+        self.assertEqual(region.dir, "/opt/services/payments/deployments/current")
+        hits = cp.find_paths(rows, region, CFG, local_cwd=None)
+        self.assertEqual(copies(hits), [
+            "/opt/services/payments/deployments/current/app.log",
+            "/opt/services/payments/deployments/current/Makefile",
+        ])
+
+
+class RemoteFallbackAndCommandsTest(unittest.TestCase):
+    def test_title_dir_fallback_for_basename_prompt(self):
+        rows = screen(["[ec2-user@prod-01 nginx]$ ls", "access.log  nginx.conf", "[ec2-user@prod-01 nginx]$ "])
+        region = cp.find_region(rows, CFG)
+        hits = cp.find_paths(rows, region, CFG, local_cwd=None, title="ec2-user@prod-01:/etc/nginx")
+        self.assertEqual(copies(hits), ["/etc/nginx/access.log", "/etc/nginx/nginx.conf"])
+        # Stale title with different basename is rejected
+        stale = cp.find_paths(rows, region, CFG, local_cwd=None, title="ec2-user@prod-01:/var/tmp")
+        self.assertEqual(copies(stale), ["access.log", "nginx.conf"])
+        # Editor title is ignored
+        self.assertIsNone(cp.title_dir("vim /etc/nginx/nginx.conf"))
+
+    def test_scrollback_pwd_cd_tracking_and_home_learning(self):
+        scroll = screen([
+            "[ec2-user@prod-01 ~]$ pwd",
+            "/home/ec2-user",
+            "[ec2-user@prod-01 ~]$ cd /opt/services/payments/current",
+            "[ec2-user@prod-01 current]$ cd /does-not-exist",
+            "-bash: cd: /does-not-exist: No such file or directory",
+            "[ec2-user@prod-01 current]$ cd ../shared/nginx",
+            "[ec2-user@prod-01 nginx]$ ls",
+            "access.log  error.log.1",
+            "[ec2-user@prod-01 nginx]$ ",
+        ])
+        meta = cp.track_scrollback(scroll, CFG)
+        self.assertEqual(meta["tracked_dir"], "/opt/services/payments/shared/nginx")
+        self.assertEqual(meta["remote_home"], "/home/ec2-user")
+        region = cp.find_region(scroll, CFG)
+        hits = cp.find_paths(scroll, region, CFG, local_cwd=None, scroll_meta=meta)
+        self.assertEqual(copies(hits), [
+            "/opt/services/payments/shared/nginx/access.log",
+            "/opt/services/payments/shared/nginx/error.log.1",
+        ])
+
+    def test_scrollback_resets_on_host_change(self):
+        scroll = screen([
+            "[dan@box-a ~]$ cd /var/log/nginx",
+            "[dan@box-b nginx]$ ls",
+            "access.log",
+            "[dan@box-b nginx]$ ",
+        ])
+        meta = cp.track_scrollback(scroll, CFG)
+        self.assertIsNone(meta["tracked_dir"])
+
+    def test_remote_home_template(self):
+        c = cfg(remote_home_template="/home/{user}")
+        rows = screen(["dbaker@prod:~/app$ ls", "run.sh", "dbaker@prod:~/app$ "])
+        region = cp.find_region(rows, c)
+        hits = cp.find_paths(rows, region, c, local_cwd=None)
+        self.assertEqual(copies(hits), ["/home/dbaker/app/run.sh"])
+
+    def test_sudo_and_piped_ls_and_scrolled_off_long_ls(self):
+        for cmd in ("sudo ls /var/log", "ls /var/log | grep log", "sudo -u root ls -la /var/log | tail"):
+            rows = screen([
+                f"user@prod:/home/user$ {cmd}",
+                "-rw-r--r-- 1 root root 1024 Dec 5 11:00 app.log",
+                "-rw-r--r-- 1 root root 2048 Dec 5 11:00 syslog",
+                "user@prod:/home/user$ ",
+            ])
+            region = cp.find_region(rows, CFG)
+            hits = cp.find_paths(rows, region, CFG, local_cwd=None)
+            self.assertEqual(copies(hits), ["/var/log/app.log", "/var/log/syslog"], cmd)
+
+        # Prompt scrolled off top of visible screen, only ls -la rows remain
+        scrolled = screen([
+            "-rw-r--r-- 1 root root 1024 Dec 5 11:00 app.log",
+            "-rw-r--r-- 1 root root 2048 Dec 5 11:00 syslog",
+            "drwxr-xr-x 2 root root 4096 Dec 5 11:00 nginx",
+            "root@prod:/var/log# ",
+        ])
+        region = cp.find_region(scrolled, CFG)
+        hits = cp.find_paths(scrolled, region, CFG, local_cwd=None)
+        self.assertEqual(copies(hits), ["/var/log/app.log", "/var/log/syslog", "/var/log/nginx"])
+
+    def test_rotated_logs_outside_ls(self):
+        rows = screen([
+            "user@prod:/var/log$ grep -l ERROR *",
+            "app.log",
+            "app.log.1",
+            "app.log.2026-12-05",
+            "user@prod:/var/log$ ",
+        ])
+        region = cp.find_region(rows, CFG)
+        hits = cp.find_paths(rows, region, CFG, local_cwd=None)
+        self.assertEqual(copies(hits), [
+            "/var/log/app.log",
+            "/var/log/app.log.1",
+            "/var/log/app.log.2026-12-05",
+        ])
+
+
+class ModesAndActionsTest(unittest.TestCase):
+    def test_find_net_ids_and_lines(self):
+        rows = [
+            "GET https://api.example.com/v1/orders from 10.0.1.42:8080",
+            'req="abc-123" uuid=550e8400-e29b-41d4-a716-446655440000 sha=deadbeef1234',
+        ]
+        reg = cp.Region(0, 2)
+        self.assertEqual(copies(cp.find_net(rows, reg)), ["https://api.example.com/v1/orders", "10.0.1.42:8080"])
+        self.assertEqual(copies(cp.find_ids(rows, reg)), [
+            "abc-123", "550e8400-e29b-41d4-a716-446655440000", "deadbeef1234"
+        ])
+        self.assertEqual(copies(cp.find_lines(rows, reg)), rows)
+
+    def test_extract_last_output(self):
+        rows = screen([
+            "user@prod:/etc$ cat foo.conf",
+            "line one",
+            "line two",
+            "",
+            "user@prod:/etc$ ",
+        ])
+        text, cmd = cp.extract_last_output(rows, CFG)
+        self.assertEqual(text, "line one\nline two")
+        self.assertEqual(cmd, "cat foo.conf")
+
+    def test_collect_grab_items(self):
+        rows = screen([
+            "user@prod:/var/log$ ls",
+            "app.log",
+            "user@prod:/var/log$ echo https://example.com/ok",
+            "https://example.com/ok",
+            "user@prod:/var/log$ ",
+        ])
+        items = cp.collect_grab_items(rows, CFG, local_cwd=None)
+        kinds_vals = [(k, v) for k, v, _ in items]
+        self.assertIn(("net", "https://example.com/ok"), kinds_vals)
+        self.assertIn(("path", "/var/log/app.log"), kinds_vals)
+        self.assertIn(("line", "app.log"), kinds_vals)
+
+    def test_overlay_shift_paste_and_dot_pwd(self):
+        rows = ["user@prod:/var/log$ ls", "app.log", "user@prod:/var/log$ "]
+        region, hits = run(rows)
+        hits = cp.assign_labels(hits, CFG["alphabet"])
+        full = {"x": 0, "y": 0, "width": 80, "height": 4}
+
+        # Shift+A sets paste_picked=True
+        ui = cp.Overlay(rows, region, hits, {"rect": full, "area": full}, CFG, base="/var/log")
+        master, slave = pty.openpty()
+        threading.Timer(0.02, os.write, (master, b"A")).start()
+        with open(slave, "r") as stdin, \
+                mock.patch.object(cp.sys, "stdin", stdin), \
+                mock.patch.object(cp.sys, "stdout", io.StringIO()):
+            got = ui.run()
+        os.close(master)
+        self.assertEqual(got.copy, "/var/log/app.log")
+        self.assertTrue(ui.paste_picked)
+
+        # '.' immediately returns the resolved PWD
+        ui2 = cp.Overlay(rows, region, hits, {"rect": full, "area": full}, CFG, base="/var/log")
+        master, slave = pty.openpty()
+        threading.Timer(0.02, os.write, (master, b".")).start()
+        with open(slave, "r") as stdin, \
+                mock.patch.object(cp.sys, "stdin", stdin), \
+                mock.patch.object(cp.sys, "stdout", io.StringIO()):
+            got2 = ui2.run()
+        os.close(master)
+        self.assertEqual(got2.copy, "/var/log")
+
+
 if __name__ == "__main__":
     unittest.main()

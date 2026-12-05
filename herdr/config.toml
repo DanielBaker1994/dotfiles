@@ -135,12 +135,29 @@ type = "plugin_action"
 command = "local.last.workspace"
 description = "last workspace"
 
-# copy a path from the last output (plugin: ~/.dotfiles/herdr/plugins/copy-path)
+# copy a path (or URL/ID/line) from the focused pane (plugin: ~/.dotfiles/herdr/plugins/copy-path)
+# In overlay: lowercase = copy, SHIFT = paste into pane, Tab = output/screen, / = abs/raw, . = pwd, 1-4 = mode
 [[keys.command]]
 key = "prefix+f"
 type = "plugin_action"
 command = "local.copy-path.open"
-description = "copy path"
+description = "copy path / hint overlay"
+
+# copy the last command's full unwrapped output from scrollback (works over locked-down ssh)
+[[keys.command]]
+key = "prefix+y"
+type = "plugin_action"
+command = "local.copy-path.copy_output"
+description = "copy last command output"
+
+# fuzzy-find paths, URLs, IDs, or lines from unwrapped scrollback (enter = copy, ctrl-p = paste)
+[[keys.command]]
+key = "prefix+shift+f"
+type = "popup"
+command = "~/.dotfiles/herdr/plugins/copy-path/copy-path.py grab"
+width = "85%"
+height = "80%"
+description = "grab from scrollback (fzf)"
 
 [[keys.command]]
 key = "prefix+l"

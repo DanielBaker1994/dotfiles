@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""copy-path — herdr overlay that hints file paths in the last command's
-output and copies the one you pick.
+"""copy-path — herdr plugin for copying paths, tokens, lines, and command output.
 
-  copy-path.py open   plugin action: capture the focused pane, open the overlay
-  copy-path.py        overlay pane: read, hint, copy, exit
+  copy-path.py open         plugin action: capture the focused pane, open the hint overlay
+  copy-path.py              overlay pane: hint, copy/paste, exit
+  copy-path.py copy-output  plugin action: copy the last command's full unwrapped output
+  copy-path.py grab         popup: fzf scrollback grabber (paths, tokens, lines)
 
-Everything is decided from the pane's visible text (prompt shape, the dir the
-prompt prints, regex rules), so it works the same inside an ssh session.
+Everything is decided locally from the pane's text and metadata (prompt shape,
+PS1 dir, terminal title, recent scrollback pwd/cd), so it works identically
+inside locked-down ssh sessions where remote clipboard / vim / OSC 52 are blocked.
 Settings: config.toml next to this file.
 """
 
@@ -15,6 +17,7 @@ import os
 import posixpath
 import re
 import select
+import shlex
 import signal
 import socket
 import subprocess
@@ -28,47 +31,74 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 PLUGIN_ID = os.environ.get("HERDR_PLUGIN_ID", "local.copy-path")
 CTX_ENV = "COPY_PATH_CTX"
 
-# ❯ (starship/pure/p10k), user@host:dir$ / user@host dir % / [user@host dir]$ /
-# fish user@host ~/x>, a dir-first "~/x $" / "/x>" (optional "(venv) "),
-# Kali/Parrot "└─$" / "└──╼ $", macOS bash "host:dir user$", robbyrussell
-# "➜  dir git:(main) ✗", and dir-less "bash-5.2$".
-MODE = r"(?:\(\S+\) ?)*"   # vi-mode "(INS) " (readline show-mode-in-prompt), "(venv) "
-END = r"(?: |$)"          # pane.read drops the space after an empty prompt
-PROMPT_REGEX = (r"❯ ?"
-                rf"|^{MODE}\[?[\w.-]+@[\w.-]+[: ] ?\S*\s?[$#%>]\]? ?"
-                rf"|^{MODE}[~/]\S*\s?[$#%>]{END}"
-                rf"|^{MODE}└─+(?:╼ )?[$#] ?"
-                rf"|^{MODE}[\w.-]+:\S+ [\w.-]+[$#]{END}"
-                rf"|^{MODE}➜\s+\S+(?: git:\(\S+\))?(?: ✗)?{END}"
-                rf"|^{MODE}(?:ba|z|k|da)?sh-[\d.]+[$#]{END}")
-# Git Bash's "$" alone on the row under its user@HOST header: only a prompt under one.
-BARE_PROMPT_REGEX = rf"^{MODE}[$#]{END}"
-# dir in the input row's prompt text; the first (?P<dir>…) match wins
-DIR_REGEX = [rf"^{MODE}[\w.-]+:(?P<dir>\S+) [\w.-]+[$#]",            # macOS bash: host:dir user$
-             r":(?P<dir>~[^\s$#%]*|/[^\s$#%]*)[$#%]",           # bash: user@host:~/dir$
-             r"[\w.-]+@[\w.-]+ (?P<dir>[^\s\]$#%>]+)\]?\s?[$#%>]",  # zsh/fish/fedora: user@host dir %
-             rf"^{MODE}➜\s+(?P<dir>\S+)",                              # oh-my-zsh robbyrussell
-             r"(?:^|[\s\[(])(?P<dir>~[^\s\])$#%>❯]*|/[^\s\])$#%>❯]*)"]   # any ~/ or / word: "~/x ❯"
-# dir in the rows above an input row that has none (multi-line prompts)
-HEADER_REGEX = [r"[-─]\[(?P<dir>[^\]]+)\]\s*$",                 # Kali/Parrot: ┌──(u㉿h)-[~/x]
-                r"^\S+@\S+ (?:MINGW|MSYS|UCRT|CLANG)\S* (?P<dir>\S+)",   # Git Bash
-                r"^(?:.* in )?(?P<dir>[~/]\S*)",                # starship/pure: "~/x via …", "root in host in ~"
-                r"^(?P<dir>[^\s/~]\S*)(?: (?:on|via|is|took)\s|$)"]  # starship truncated: "a/proj on  main"
+# Leading prompt prefixes: vi-mode "(INS) ", "(venv) ", "[prod] ", "[12:34:56] ",
+# "[2026-12-05 12:34:56] ", "[0] ", or bare timestamps "12:34:56 ".
+# Bracketed prefixes exclude '@' and '/' so "[user@host /dir]" isn't eaten as a tag.
+PREFIX = r"(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*"
+END = r"(?: |$)"  # pane.read drops the trailing space after an empty prompt
+
+# Prompt input-row shapes:
+#   - starship/pure/p10k: "❯ ", "(INS) ❌ 130 ❯ "
+#   - user@host (bash/zsh/fedora/fish/prod): "u@h:/x$", "[u@h:/x]$", "[u@h x]$",
+#     "u@h:/x $", "u@h:/x (main)$", "u@h [/x]$", "u@h ~/x>", "u@h x %"
+#   - host:/dir without user@ (alpine/containers/csh): "prod:/var/log# ", "[prod:/var/log]$ "
+#   - dir-first: "~/x $", "/var/log #", "[/var/log]$", "~/x (main) $"
+#   - Kali/Parrot/box-drawing: "└─$", "└──╼ $", "╰─$", "└─[$]"
+#   - macOS bash: "host:dir user$"
+#   - oh-my-zsh robbyrussell: "➜  dir git:(main) ✗"
+#   - dir-less shell: "bash-5.2$", "-bash-4.2$", "sh-5.1#"
+PROMPT_REGEX = (
+    r"❯ ?"
+    rf"|^{PREFIX}\[?[\w.-]+@[\w.-]+(?:[: ]\s*[^\s\]$#%>]*(?:\s+(?:\([^)\n]+\)|\[[^\]\n]+\]|git:\(\S+\)))*)?\]?\s?[$#%>] ?"
+    rf"|^{PREFIX}\[?[\w.-]+:(?:~|/)[^\s\]$#%>]*(?:\s+(?:\([^)\n]+\)|\[[^\]\n]+\]))?\]?\s?[$#%>]{END}"
+    rf"|^{PREFIX}\[?[~/][^\s\]$#%>]*(?:\s+(?:\([^)\n]+\)|\[[^\]\n]+\]))?\]?\s?[$#%>]{END}"
+    rf"|^{PREFIX}[└╰]─+(?:╼ )?\[?[$#%❯]\]? ?"
+    rf"|^{PREFIX}[\w.-]+:\S+ [\w.-]+[$#]{END}"
+    rf"|^{PREFIX}➜\s+\S+(?:\s+git:\(\S+\))?(?:\s+[✗✘])?{END}"
+    rf"|^{PREFIX}-?(?:ba|z|k|da|c|tc)?sh-[\d.]+[$#%>]{END}"
+)
+# Bare "$ ", "# ", "% ", "> " on line 2 of a multi-line prompt (only when a header sits above).
+BARE_PROMPT_REGEX = rf"^{PREFIX}[$#%>]{END}"
+
+# Dir inside an input row's prompt text (after stripping the command); first (?P<dir>…) wins.
+DIR_REGEX = [
+    rf"^{PREFIX}[\w.-]+:(?P<dir>[^\s\]$#%>]+) [\w.-]+[$#]",            # macOS bash: host:dir user$
+    r":(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))",            # user@host:/dir$, [u@h:/dir]$, host:/dir#
+    r"\[(?P<dir>(?:~(?:/[^\s\]]*)?|/[^\s\]]*))\]",                     # user@host [/dir]$, [/dir]$
+    r"(?:^|[\s(])(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))",  # "~/x ❯", "u@h /dir %", "u@h ~/c/x>"
+    rf"^{PREFIX}➜\s+(?P<dir>\S+)",                                     # oh-my-zsh robbyrussell
+    r"[\w.-]+@[\w.-]+\s+(?P<dir>[^\s\[\]()$#%>]+)",                    # [u@h proj]$, u@h proj %
+    r"[\w.-]+@[\w.-]+:(?P<dir>[^\s\[\]()$#%>]+)",                      # u@h:proj$
+]
+
+# Dir in the header row(s) above a symbol-only input row (multi-line prompts).
+HEADER_REGEX = [
+    r"[-─]\s*\[(?P<dir>(?:~(?:/[^\s\]]*)?|/[^\s\]]*))\]",              # Kali/Parrot: ┌──(u㉿h)-[~/x]
+    r":(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))",            # u@h:/dir, [u@h:/dir], [12:34] u@h:~/x
+    r"^\S+@\S+\s+(?:MINGW|MSYS|UCRT|CLANG)\S*\s+(?P<dir>\S+)",         # Git Bash
+    r"[\w.-]+@[\w.-]+\s+\[?(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))",  # u@h /dir, [u@h /dir]
+    r"^(?:.*\sin\s)?(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))",         # starship/pure: "~/x via …", "root in h in ~"
+    r"^(?P<dir>[^\s/~:@\[]\S*)(?:\s+(?:on|via|is|took||git:|\()|$)",            # starship truncated: "a/proj  main"
+]
+
 # A pane running one of these is on another machine: its prompt's ~ isn't ours.
 REMOTE_COMMANDS = ["ssh", "mosh", "mosh-client", "autossh", "et", "telnet", "docker",
                    "podman", "kubectl", "lxc", "multipass", "vagrant", "tsh", "gcloud", "aws"]
 
 DEFAULTS = {
     "scope": "output",
-    "timeout_ms": 5000,
+    "timeout_ms": 8000,
     "prompt_regex": PROMPT_REGEX,
     "bare_prompt_regex": BARE_PROMPT_REGEX,
-    "prompt_height": 2,
+    "prompt_height": 3,
     "use_ps1": False,
     "ps1_dir_regex": DIR_REGEX,
     "ps1_header_regex": HEADER_REGEX,
     "remote_commands": REMOTE_COMMANDS,
-    "list_commands": ["ls", "ll", "la", "l", "eza", "exa", "lsd", "fd", "find"],
+    "remote_home_template": "",
+    "scrollback_lines": 400,
+    "toast_copied": True,
+    "list_commands": ["ls", "ll", "la", "l", "eza", "exa", "lsd", "fd", "find", "tree"],
     "ignore_regex": r"^(\w+://|-|[\d.,:_/-]+$|[0-9a-f]{7,40}$)",
     "check_exists": False,
     "alphabet": "asdfghjklwertyuiopzxcvbnm",
@@ -100,9 +130,13 @@ def load_config(path=os.path.join(HERE, "config.toml")):
 # herdr socket API
 
 
+def socket_path():
+    return os.environ.get("HERDR_SOCKET_PATH") or os.path.expanduser("~/.config/herdr/herdr.sock")
+
+
 def call(method, params):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(os.environ["HERDR_SOCKET_PATH"])
+        s.connect(socket_path())
         s.sendall((json.dumps({"id": "1", "method": method, "params": params}) + "\n").encode())
         buf = b""
         while not buf.endswith(b"\n"):
@@ -120,12 +154,26 @@ def call(method, params):
 def log(message):
     state = os.environ.get("HERDR_PLUGIN_STATE_DIR")
     if state:
-        with open(os.path.join(state, "copy-path.log"), "a") as f:
-            f.write(f"{time.strftime('%F %T')} {message}\n")
+        try:
+            with open(os.path.join(state, "copy-path.log"), "a") as f:
+                f.write(f"{time.strftime('%F %T')} {message}\n")
+        except OSError:
+            pass
 
 
 def focused_pane_id():
-    return json.loads(os.environ.get("HERDR_PLUGIN_CONTEXT_JSON", "{}")).get("focused_pane_id")
+    ctx_id = json.loads(os.environ.get("HERDR_PLUGIN_CONTEXT_JSON", "{}")).get("focused_pane_id")
+    if ctx_id:
+        return ctx_id
+    env_id = os.environ.get("HERDR_PANE_ID")
+    if env_id:
+        return env_id
+    try:
+        return call("pane.current", {})["pane"]["pane_id"]
+    except Exception:
+        panes = call("pane.list", {})["panes"]
+        focused = next((p["pane_id"] for p in panes if p.get("focused")), None)
+        return focused or (panes[0]["pane_id"] if panes else None)
 
 
 def is_remote(pane_id, cfg):
@@ -142,7 +190,7 @@ def is_remote(pane_id, cfg):
 
 def open_overlay():
     """Plugin action: remember the source pane's rect (the overlay covers the
-    whole tab), cwd and whether it is local, then open the overlay pane."""
+    whole tab), cwd, terminal title and whether it is local, then open the overlay pane."""
     cfg = load_config()
     pane_id = focused_pane_id()
     layout = call("pane.layout", {"pane_id": pane_id})["layout"]
@@ -154,8 +202,15 @@ def open_overlay():
     rect["x"] -= area["x"]
     rect["y"] -= area["y"]
     pane = call("pane.get", {"pane_id": pane_id})["pane"]
-    ctx = {"pane_id": pane_id, "area": area, "rect": rect, "cwd": pane.get("cwd"),
-           "agent": pane.get("agent"), "local": not is_remote(pane_id, cfg)}
+    ctx = {
+        "pane_id": pane_id,
+        "area": area,
+        "rect": rect,
+        "cwd": pane.get("cwd"),
+        "title": pane.get("terminal_title_stripped") or pane.get("terminal_title"),
+        "agent": pane.get("agent"),
+        "local": not is_remote(pane_id, cfg),
+    }
     opened = call("plugin.pane.open", {"plugin_id": PLUGIN_ID, "entrypoint": "overlay",
                                        "env": {CTX_ENV: json.dumps(ctx)}})
     # herdr can keep the split-sized PTY until an explicit zoom
@@ -163,32 +218,43 @@ def open_overlay():
 
 
 # ---------------------------------------------------------------------------
-# finding paths (pure: rows of text in, hits out)
+# finding prompts, PWD and paths (pure: rows of text in, hits out)
 
 
 # plain classes, not dataclasses: importing dataclasses costs ~10ms per prefix+f
 class Region:
-    def __init__(self, start, end, command="", dir=None, user=None):
+    def __init__(self, start, end, command="", dir=None, user=None, host=None):
         self.start = start      # first row of the output
         self.end = end          # one past the last row
         self.command = command  # command that produced it ("" = unknown)
         self.dir = dir          # dir shown in the prompt it ran under
         self.user = user        # user shown in that prompt (remote ~ of root is /root)
+        self.host = host        # host shown in that prompt (detects ssh hops)
 
 
 class Hit:
-    def __init__(self, text, copy, spans=None, label=""):
+    def __init__(self, text, copy, spans=None, label="", raw=None):
         self.text = text            # as seen on screen
         self.copy = copy            # what gets copied
+        self.raw = text if raw is None else raw
         self.spans = spans or []    # [(row, start, end)] char indices
         self.label = label
 
 
-def prompt_text(rows, row, cfg):
+def display_width(text):
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+def _match_prompt(row_text, prompt_re):
+    return prompt_re.search(row_text)
+
+
+def prompt_text(rows, row, cfg, joined=None):
     """The input row minus the command typed after the prompt (a path in the
     command is not the prompt's dir)."""
-    m = re.search(cfg["prompt_regex"], rows[row]) or re.match(cfg["bare_prompt_regex"], rows[row])
-    return rows[row][:m.end()] if m else rows[row]
+    line = joined if joined is not None else rows[row]
+    m = re.search(cfg["prompt_regex"], line) or re.match(cfg["bare_prompt_regex"], line)
+    return line[:m.end()] if m else line
 
 
 def second_line(text):
@@ -205,21 +271,45 @@ def first_dir(patterns, text):
     return None
 
 
-def header_dir(rows, row, cfg):
+PROMPT_HEADER_HINT = re.compile(
+    r"@|㉿|┌|╭|\sin\s|MINGW|MSYS|UCRT|CLANG||\svia\s|\son\s|[\w.-]+:[~/]|^\[?~(?:/\S*)?\]?(?:\s|$)"
+)
+
+
+def _is_bare_header(line):
+    """True when `line` plausibly serves as line 1 above a bare `$`/`#`/`%`/`>` prompt."""
+    if PROMPT_HEADER_HINT.search(line):
+        return True
+    # Bare directory line like "/var/log" or "/opt/app (main)", but not "/var/log/foo.log"
+    m = re.match(r"^\s*\[?(?P<p>/[^\s\]]*)\]?(?:\s+(?:\([^)]+\)|\[[^\]]+\]))?\s*$", line)
+    if m:
+        base = posixpath.basename(m.group("p").rstrip("/"))
+        return not (base and "." in base and not base.startswith("."))
+    return False
+
+
+def header_dir(rows, row, cfg, prompt_re=None):
     """(row, dir) of the nearest prompt header above input row `row`, or None."""
-    for r in range(row - 1, row - int(cfg["prompt_height"]), -1):
-        if r >= 0:
-            d = first_dir(cfg["ps1_header_regex"], rows[r])
-            if d:
-                return r, d
+    if prompt_re is None:
+        prompt_re = re.compile(cfg["prompt_regex"])
+    limit = max(-1, row - int(cfg["prompt_height"]))
+    for r in range(row - 1, limit, -1):
+        line = rows[r]
+        if not line.strip():
+            break
+        if prompt_re.search(line):
+            break
+        d = first_dir(cfg["ps1_header_regex"], line)
+        if d:
+            return r, d
     return None
 
 
-def prompt_dir(rows, row, cfg):
+def prompt_dir(rows, row, cfg, joined=None):
     """Dir printed by the prompt whose input row is `row`: the input row
     itself, else a header row above it (a multi-line prompt). It can be a
     full path (/x, ~/x) or only what the prompt shows ("proj", "~/.d/h")."""
-    text = prompt_text(rows, row, cfg)
+    text = prompt_text(rows, row, cfg, joined=joined)
     d = first_dir(cfg["ps1_dir_regex"], text)
     if d or not second_line(text):
         return d
@@ -227,72 +317,362 @@ def prompt_dir(rows, row, cfg):
     return header[1] if header else None
 
 
-USER_REGEX = re.compile(r"(?:^|[\s(\[])([\w.-]+)(?:@|㉿)[\w.-]+|^(\w[\w.-]*) in ")
+USER_HOST_REGEX = re.compile(
+    r"(?:^|[\s(\[])(?P<u1>[\w.-]+)(?:@|㉿)(?P<h1>[\w.-]+)"
+    r"|^(?P<u2>\w[\w.-]*)\s+in\s+(?:[^\w\s]+\s+)?(?P<h2>[\w.-]+)\s+in\s+"
+    r"|^(?P<u3>\w[\w.-]*)\s+in\s+"
+)
+
+
+def prompt_user_host(rows, row, cfg, joined=None):
+    limit = max(-1, row - int(cfg["prompt_height"]))
+    for r in range(row, limit, -1):
+        line = joined if (r == row and joined is not None) else rows[r]
+        if r < row and not line.strip():
+            break
+        m = USER_HOST_REGEX.search(line)
+        if m:
+            user = m.group("u1") or m.group("u2") or m.group("u3")
+            host = m.group("h1") or m.group("h2")
+            return user, host
+    return None, None
 
 
 def prompt_user(rows, row, cfg):
-    for r in range(row, row - int(cfg["prompt_height"]), -1):
-        m = r >= 0 and USER_REGEX.search(rows[r])
-        if m:
-            return m.group(1) or m.group(2)
-    return None
+    return prompt_user_host(rows, row, cfg)[0]
 
 
-def prompt_start(rows, row, cfg):
+def prompt_start(rows, row, cfg, joined=None):
     """First row of the prompt block ending at input row `row`."""
-    text = prompt_text(rows, row, cfg)
+    text = prompt_text(rows, row, cfg, joined=joined)
     if first_dir(cfg["ps1_dir_regex"], text) or not second_line(text):
         return row   # a self-contained "user@host dir $" / "bash-5.2$" prompt is one row
     header = header_dir(rows, row, cfg)
     if header:
         return header[0]
-    return max(0, row - int(cfg["prompt_height"]) + 1)
+    return max(0, row - 1)
 
 
-def find_region(rows, cfg, whole_screen=False):
+def _find_prompt_inputs(rows, cfg, wrap_width=None):
+    """Return list of (start_row, end_row, match, joined_line) for each prompt input row.
+    For an unwrapped prompt, start_row == end_row. For a prompt that wrapped across
+    two visible rows, start_row = i, end_row = i + 1, joined_line = rows[i] + rows[i+1]."""
+    prompt_re = re.compile(cfg["prompt_regex"])
+    bare_re = re.compile(cfg["bare_prompt_regex"])
+    inputs = []
+    i = 0
+    n = len(rows)
+    while i < n:
+        row = rows[i]
+        m = prompt_re.search(row)
+        if m:
+            inputs.append((i, i, m, row))
+            i += 1
+            continue
+        bm = bare_re.match(row)
+        if bm and i > 0:
+            hdr = header_dir(rows, i, cfg, prompt_re=prompt_re)
+            if hdr and _is_bare_header(rows[hdr[0]]):
+                inputs.append((i, i, bm, row))
+                i += 1
+                continue
+        # Wrapped long single-line prompt (e.g. long hostname/path split across 2 rows)
+        if i + 1 < n and row and rows[i + 1]:
+            is_full = (wrap_width is None and len(row) >= 40) or (
+                wrap_width is not None and display_width(row) >= wrap_width
+            )
+            if is_full and not prompt_re.search(rows[i + 1]):
+                joined = row + rows[i + 1]
+                jm = prompt_re.search(joined)
+                if jm and jm.start() < len(row) < jm.end():
+                    inputs.append((i, i + 1, jm, joined))
+                    i += 2
+                    continue
+        i += 1
+    return inputs
+
+
+def find_region(rows, cfg, whole_screen=False, wrap_width=None):
     """Rows holding the last command's output, plus that command and the dir
     its prompt showed. No prompt on screen → the whole screen."""
     content = [i for i, r in enumerate(rows) if r.strip()]
     if not content:
         return Region(0, 0)
     last_content = content[-1]
-    prompt_re = re.compile(cfg["prompt_regex"])
-    bare_re = re.compile(cfg["bare_prompt_regex"])
-
-    def match(i):
-        m = prompt_re.search(rows[i])
-        if not m and bare_re.match(rows[i]) and "@" in rows[i - 1] and header_dir(rows, i, cfg):
-            m = bare_re.match(rows[i])   # Git Bash: "user@HOST MINGW64 ~/x" above
-        return m
-
-    inputs = [i for i in range(len(rows)) if match(i)]
+    inputs = _find_prompt_inputs(rows, cfg, wrap_width=wrap_width)
     if whole_screen or cfg["scope"] == "screen" or not inputs:
+        if inputs:
+            s_row, _, _, joined = inputs[-1]
+            user, host = prompt_user_host(rows, s_row, cfg, joined=joined)
+            return Region(0, last_content + 1, "", prompt_dir(rows, s_row, cfg, joined=joined), user, host)
         return Region(0, last_content + 1)
 
-    def region(start, end, row, cmd=True):
-        return Region(start, end, rows[row][match(row).end():].strip() if cmd else "",
-                      prompt_dir(rows, row, cfg), prompt_user(rows, row, cfg))
+    def make_region(start, end, inp, cmd=True):
+        s_row, _, m, joined = inp
+        user, host = prompt_user_host(rows, s_row, cfg, joined=joined)
+        return Region(
+            start, end,
+            joined[m.end():].strip() if cmd else "",
+            prompt_dir(rows, s_row, cfg, joined=joined),
+            user, host,
+        )
 
-    last = inputs[-1]
-    if last < last_content:
+    last_inp = inputs[-1]
+    if last_inp[1] < last_content:
         # output after the last prompt: a command still running (tail -f, ssh login…)
-        return region(last + 1, last_content + 1, last)
-    end = prompt_start(rows, last, cfg)
+        return make_region(last_inp[1] + 1, last_content + 1, last_inp)
+    end = prompt_start(rows, last_inp[0], cfg, joined=last_inp[3])
     if len(inputs) < 2:
         # the previous prompt scrolled away: output from the top, current prompt's dir
-        return region(0, end, last, cmd=False)
-    prev = inputs[-2]
-    return region(prev + 1, end, prev)
+        return make_region(0, end, last_inp, cmd=False)
+    prev_inp = inputs[-2]
+    return make_region(prev_inp[1] + 1, end, prev_inp)
+
+
+# ---------------------------------------------------------------------------
+# remote PWD inference (terminal title + scrollback pwd/cd tracker)
+
+
+CD_ERROR_RE = re.compile(r"no such file|not a directory|permission denied|cannot|invalid|failed", re.I)
+SHELL_WRAPPERS = {"sudo", "doas", "command", "builtin", "time", "nohup", "nice", "ionice"}
+ABS_DIR_PATTERNS = [
+    r":(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))",
+    r"\[(?P<dir>(?:~(?:/[^\s\]]*)?|/[^\s\]]*))\]",
+    r"(?:^|[\s(])(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))",
+]
+
+
+def _dir_matches_shown(candidate, shown):
+    """True if full path `candidate` is consistent with a partial/basename `shown`."""
+    if not shown:
+        return True
+    if shown == "~":
+        return candidate == "~" or candidate.startswith(("/home/", "/Users/", "/root"))
+    cleaned = shown.lstrip("…").strip("/")
+    if not cleaned:
+        return candidate == "/"
+    cand = candidate.rstrip("/")
+    if cand == "/" + cleaned or cand.endswith("/" + cleaned):
+        return True
+    # fish-style abbreviation (e.g. ~/.d/herdr vs /home/u/.dotfiles/herdr)
+    s_parts = [p for p in cleaned.split("/") if p]
+    c_parts = [p for p in cand.split("/") if p]
+    if len(c_parts) >= len(s_parts) and c_parts[-1] == s_parts[-1]:
+        return all(c.startswith(s) for c, s in zip(c_parts[-len(s_parts):], s_parts))
+    return False
+
+
+def title_dir(title, expected_shown=None):
+    """Extract an absolute/~ path from pane.terminal_title_stripped (e.g. 'u@h:/var/log')."""
+    if not title:
+        return None
+    # Ignore editor/ssh titles that mention a file path rather than the shell's cwd
+    if re.match(r"^\s*(?:n?vim?|vi|less|more|man|tail|cat|nano|emacs)\b", title):
+        return None
+    d = first_dir(ABS_DIR_PATTERNS, title)
+    if not d:
+        return None
+    if expected_shown and not _dir_matches_shown(d, expected_shown):
+        return None
+    return d
+
+
+def _parse_cd_target(cmd):
+    """Return the target directory of a `cd` command, or None if not a simple `cd`."""
+    # Take the last cd in a chain like `cd /a && ls` or plain `cd /a`
+    parts = re.split(r"\s*(?:&&|;)\s*", cmd.strip())
+    targets = []
+    for part in parts:
+        try:
+            words = shlex.split(part)
+        except ValueError:
+            words = part.split()
+        if not words or words[0] != "cd":
+            continue
+        args = [w for w in words[1:] if w not in ("-L", "-P", "--")]
+        if not args:
+            targets.append("~")
+        elif len(args) == 1 and args[0] != "-":
+            targets.append(args[0])
+        else:
+            return None
+    return targets[-1] if targets else None
+
+
+def _apply_cd(cur_dir, target, home):
+    if target == "~" or target.startswith("~/"):
+        return expand_home(target, home)
+    if target.startswith("/"):
+        return posixpath.normpath(target)
+    if cur_dir:
+        base = expand_home(cur_dir, home)
+        if base.startswith(("/", "~")):
+            return posixpath.normpath(posixpath.join(base, target))
+    return None
+
+
+def track_scrollback(rows, cfg):
+    """Scan recent unwrapped scrollback to learn:
+      - tracked_dir: absolute/~ dir at the prompt that produced the last output
+      - remote_home: remote user's $HOME learned from a `pwd` under a `~` prompt
+      - last_command / last_dir / last_user / last_host: metadata for the last output
+    """
+    content = [i for i, r in enumerate(rows) if r.strip()]
+    if not content:
+        return {}
+    last_content = content[-1]
+    inputs = _find_prompt_inputs(rows, cfg)
+    if not inputs:
+        return {}
+
+    # Which prompt produced the last output?
+    if inputs[-1][1] < last_content:
+        target_idx = len(inputs) - 1
+    elif len(inputs) >= 2:
+        target_idx = len(inputs) - 2
+    else:
+        target_idx = 0
+
+    cur_dir = None
+    remote_home = None
+    prev_host = None
+    dir_at_target = None
+    home_at_target = None
+    meta = {}
+
+    for idx, inp in enumerate(inputs):
+        s_row, e_row, m, joined = inp
+        cmd = joined[m.end():].strip()
+        p_dir = prompt_dir(rows, s_row, cfg, joined=joined)
+        p_user, p_host = prompt_user_host(rows, s_row, cfg, joined=joined)
+
+        # Reset tracked state when hopping hosts
+        if p_host and prev_host and p_host != prev_host:
+            cur_dir = None
+            remote_home = None
+        if p_host:
+            prev_host = p_host
+
+        if p_user == "root":
+            remote_home = "/root"
+
+        # Update cur_dir from prompt if prompt gives an absolute or ~ path
+        if p_dir and p_dir.startswith("/"):
+            cur_dir = posixpath.normpath(p_dir)
+        elif p_dir and (p_dir == "~" or p_dir.startswith("~/")):
+            cur_dir = expand_home(p_dir, remote_home)
+        elif p_dir and cur_dir and not _dir_matches_shown(cur_dir, p_dir):
+            cur_dir = None
+
+        if idx == target_idx:
+            dir_at_target = cur_dir
+            home_at_target = remote_home
+            meta = {"command": cmd, "dir": p_dir, "user": p_user, "host": p_host}
+
+        # Inspect this command's output (up to the next prompt) to track `pwd` and `cd`
+        next_start = prompt_start(rows, inputs[idx + 1][0], cfg, joined=inputs[idx + 1][3]) if idx + 1 < len(inputs) else last_content + 1
+        out_lines = [rows[r].strip() for r in range(e_row + 1, next_start) if rows[r].strip()]
+
+        first_word = _strip_wrappers(cmd.split())[0] if cmd.split() else ""
+        if first_word in cfg["remote_commands"] or first_word in ("su",):
+            cur_dir = None
+            remote_home = None
+            continue
+
+        if first_word == "pwd" and len(out_lines) == 1 and out_lines[0].startswith("/"):
+            pwd_val = posixpath.normpath(out_lines[0])
+            cur_dir = pwd_val
+            # Learn remote_home if prompt showed ~ or ~/sub
+            if p_dir == "~":
+                remote_home = pwd_val
+            elif p_dir and p_dir.startswith("~/"):
+                suffix = p_dir[1:]  # "/sub"
+                if pwd_val.endswith(suffix):
+                    remote_home = pwd_val[:-len(suffix)] or "/"
+            if idx == target_idx:
+                dir_at_target = cur_dir
+                home_at_target = remote_home
+            continue
+
+        cd_target = _parse_cd_target(cmd)
+        if cd_target and not any(CD_ERROR_RE.search(line) for line in out_lines):
+            new_dir = _apply_cd(cur_dir, cd_target, remote_home)
+            if new_dir:
+                cur_dir = new_dir
+
+    # If the prompt right after target_idx has an absolute dir and target_idx didn't change dirs
+    if not dir_at_target and target_idx + 1 < len(inputs) and not _parse_cd_target(meta.get("command", "")):
+        after_inp = inputs[target_idx + 1]
+        after_dir = prompt_dir(rows, after_inp[0], cfg, joined=after_inp[3])
+        if after_dir and after_dir.startswith(("/", "~")) and _dir_matches_shown(after_dir, meta.get("dir")):
+            dir_at_target = expand_home(after_dir, home_at_target)
+
+    meta["tracked_dir"] = dir_at_target
+    meta["remote_home"] = home_at_target
+    return meta
+
+
+# ---------------------------------------------------------------------------
+# token / path / net / id / line extraction
 
 
 LONG_LS = re.compile(r"^[-bcdlpsDl][rwxsStT-]{9}[@+.]?\s")
 PATH_CHARS = re.compile(r"^[\w.~@%+#/,=-]+$")
 FILE_EXT = re.compile(r"^[\w@%+~-][\w.@%+~-]*\.[A-Za-z][A-Za-z0-9_]{0,9}$")
+ROTATED_FILE = re.compile(
+    r"^[\w@%+~-][\w.@%+~-]*\.(?:log|txt|conf|cfg|ini|json|ya?ml|xml|csv|sql|out|err|pid|bak|old|gz|bz2|xz|zst|tar|zip|dump|core)(?:\.[\w-]+)+$",
+    re.I,
+)
 LINE_COL = re.compile(r":\d+(?=:|$)")
+PIPE_OPS = {"|", "&&", "||", ";", "&", ">", ">>", "2>", "2>&1", "<"}
+
+# Mode 2 (net): URLs, IPv4[:port][/cidr], host.tld:port, emails
+NET_RE = re.compile(
+    r"\b(?:https?|ftp|s3|gs|ssh|git|tcp|udp|ws|wss)://[^\s'\"<>)\]}]+"
+    r"|\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5}|/\d{1,2})?\b"
+    r"|\b[\w.-]+@[\w.-]+\.[A-Za-z]{2,}\b"
+    r"|\b(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}:\d{1,5}\b"
+)
+# Mode 3 (ids): UUIDs, git SHAs, AWS/cloud/k8s IDs, quoted strings
+ID_RE = re.compile(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+    r"|\barn:[^\s'\"<>)\]}]+"
+    r"|\b(?:i|vol|sg|vpc|subnet|ami|eni|snap|igw|rtb|nat)-[0-9a-f]{8,17}\b"
+    r"|\b[0-9a-f]{7,40}\b"
+    r"|\"([^\"\n]{2,120})\""
+    r"|'([^'\n]{2,120})'"
+)
 
 
-def display_width(text):
-    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+def _strip_wrappers(words):
+    """Strip leading sudo/doas/env/time/command wrappers from a command's words."""
+    i = 0
+    while i < len(words):
+        w = os.path.basename(words[i])
+        if w in SHELL_WRAPPERS:
+            i += 1
+            # skip short flags to sudo/nice (e.g. sudo -u root -E)
+            while i < len(words) and words[i].startswith("-"):
+                flag = words[i]
+                i += 1
+                if flag in ("-u", "-g", "-n", "-h", "-C", "-T") and i < len(words):
+                    i += 1
+            continue
+        if w == "env" or ("=" in words[i] and not words[i].startswith(("/", ".", "-"))):
+            i += 1
+            continue
+        break
+    return words[i:]
+
+
+def _first_pipeline_words(command):
+    """Words of the first command in a pipeline/chain (stopping at |, &&, ;, >)."""
+    words = []
+    for tok in command.split():
+        if tok in PIPE_OPS or tok.startswith((">", "|", ";", "&")):
+            break
+        words.append(tok)
+    return _strip_wrappers(words)
 
 
 def tokens(rows, region, wrap_width=None):
@@ -364,7 +744,7 @@ def is_path(tok, bare_ok, cfg, exists_base=None):
     if "/" in tok and not tok.startswith(("/", "~", ".")) and \
             all(len(part) < 2 for part in tok.split("/")):
         return False   # "y/N", "a/b": prose, not paths
-    if "/" in tok or FILE_EXT.match(tok) or bare_ok:
+    if "/" in tok or FILE_EXT.match(tok) or ROTATED_FILE.match(tok) or bare_ok:
         return True
     return bool(exists_base) and os.path.exists(os.path.join(exists_base, tok))
 
@@ -375,12 +755,27 @@ def expand_home(path, home):
     return path
 
 
-def absolute_dir(shown, local_cwd, home):
+def remote_home_for(region, cfg, learned_home=None):
+    if learned_home:
+        return learned_home
+    if region.user == "root":
+        return "/root"
+    tmpl = cfg.get("remote_home_template") or ""
+    if tmpl and region.user:
+        return tmpl.format(user=region.user)
+    return None
+
+
+def absolute_dir(shown, local_cwd, home, fallback_dir=None):
     """The dir the prompt showed, as a full path when it can be known.
-    local_cwd is the shell's cwd for a local pane, None over ssh (where only
-    the prompt's own text counts and an unknown ~ stays ~)."""
+    local_cwd is the shell's cwd for a local pane, None over ssh (where prompt,
+    terminal title, and scrollback pwd/cd tracking supply the dir)."""
     if local_cwd is None:
-        return expand_home(shown, home) if shown and shown.startswith(("/", "~")) else None
+        if shown and shown.startswith(("/", "~")):
+            return posixpath.normpath(expand_home(shown, home)) if shown.startswith("/") or home else shown
+        if fallback_dir and fallback_dir.startswith(("/", "~")) and _dir_matches_shown(fallback_dir, shown):
+            return posixpath.normpath(expand_home(fallback_dir, home)) if fallback_dir.startswith("/") or home else fallback_dir
+        return None
     if not shown:
         return local_cwd   # a prompt without a dir ("bash-5.2$"): the shell's cwd
     full = expand_home(shown, home)
@@ -415,9 +810,10 @@ def absolute_dir(shown, local_cwd, home):
     return full if full.startswith("/") else None
 
 
-def resolve(tok, base, home, cfg):
+def resolve(tok, base, home, cfg, force_abs=None):
     """What to copy: as seen, or (use_ps1) the full path under the prompt's dir."""
-    if not cfg["use_ps1"]:
+    use_ps1 = cfg["use_ps1"] if force_abs is None else force_abs
+    if not use_ps1:
         return tok
     tok = expand_home(tok, home)
     if base and not tok.startswith(("/", "~")):
@@ -428,18 +824,30 @@ def resolve(tok, base, home, cfg):
     return tok
 
 
-def find_paths(rows, region, cfg, local_cwd=None, wrap_width=None):
+def compute_base(region, cfg, local_cwd=None, title=None, scroll_meta=None):
+    """Resolve (base_dir, home) for `region` using local cwd or remote fallbacks."""
+    scroll_meta = scroll_meta or {}
+    if local_cwd:
+        home = os.path.expanduser("~")
+        return absolute_dir(region.dir, local_cwd, home), home
+    home = remote_home_for(region, cfg, learned_home=scroll_meta.get("remote_home"))
+    fallback = scroll_meta.get("tracked_dir") or title_dir(title, expected_shown=region.dir)
+    base = absolute_dir(region.dir, None, home, fallback_dir=fallback)
+    return base, home
+
+
+def find_paths(rows, region, cfg, local_cwd=None, wrap_width=None,
+               title=None, scroll_meta=None, force_abs=None):
     """local_cwd: the pane's cwd when it is a local shell (not ssh…)."""
-    home = os.path.expanduser("~") if local_cwd else ("/root" if region.user == "root" else None)
-    base = absolute_dir(region.dir, local_cwd, home)
+    base, home = compute_base(region, cfg, local_cwd=local_cwd, title=title, scroll_meta=scroll_meta)
     exists_base = base if cfg["check_exists"] and local_cwd and base and os.path.isdir(base) else None
-    words = region.command.split()
+    words = _first_pipeline_words(region.command)
     ls_context = bool(words) and os.path.basename(words[0]) in cfg["list_commands"]
     row_dir = listed_dirs(rows, region, words) if ls_context else {}
     long_rows = {r for r in range(region.start, region.end) if LONG_LS.match(rows[r])}
-    # ls -l: only each entry's name column is a bare name ("a -> b": a)
+    # ls -l: always treat LONG_LS rows as long-listing (even when the `ls` prompt scrolled off!)
     name_tokens = {}
-    if ls_context and long_rows:
+    if long_rows:
         for r in long_rows:
             found = list(re.finditer(r"\S+", rows[r]))
             texts = [m.group() for m in found]
@@ -453,13 +861,52 @@ def find_paths(rows, region, cfg, local_cwd=None, wrap_width=None):
             bare_ok = name_tokens.get(row) == start
         else:
             bare_ok = ls_context
-        lo, hi = trim(text, ls_context)
+        lo, hi = trim(text, ls_context or bool(long_rows))
         tok = text[lo:hi]
         if is_path(tok, bare_ok, cfg, exists_base):
             path, listed = tok, row_dir.get(row)
             if listed and "/" not in tok.rstrip("/") and tok != posixpath.basename(listed.rstrip("/")):
                 path = posixpath.join(listed, tok)
-            hits.append(Hit(tok, resolve(path, base, home, cfg), slice_spans(spans, lo, hi)))
+            resolved = resolve(path, base, home, cfg, force_abs=force_abs)
+            hits.append(Hit(tok, resolved, slice_spans(spans, lo, hi), raw=tok))
+    return hits
+
+
+def find_net(rows, region):
+    """Find URLs, IPs, host:ports, and emails in `region`."""
+    hits = []
+    for r in range(region.start, region.end):
+        row = rows[r]
+        for m in NET_RE.finditer(row):
+            s = m.group().rstrip(".,;:")
+            if s:
+                hits.append(Hit(s, s, [(r, m.start(), m.start() + len(s))]))
+    return hits
+
+
+def find_ids(rows, region):
+    """Find UUIDs, SHAs, cloud resource IDs, and quoted strings in `region`."""
+    hits = []
+    for r in range(region.start, region.end):
+        row = rows[r]
+        for m in ID_RE.finditer(row):
+            inner = m.group(1) or m.group(2)
+            copy = inner if inner is not None else m.group()
+            hits.append(Hit(m.group(), copy, [(r, m.start(), m.end())]))
+    return hits
+
+
+def find_lines(rows, region):
+    """Hint every non-empty line in `region`."""
+    hits = []
+    for r in range(region.start, region.end):
+        row = rows[r]
+        stripped = row.strip()
+        if not stripped:
+            continue
+        start = len(row) - len(row.lstrip())
+        end = start + len(stripped)
+        hits.append(Hit(stripped, stripped, [(r, start, end)]))
     return hits
 
 
@@ -470,9 +917,19 @@ def listed_dirs(rows, region, words):
     """Row → the dir an ls-style listing shows there: `ls DIR` (one plain
     argument), then each "DIR:" header of `ls A B`. fd/find print paths
     already relative to the cwd."""
-    if os.path.basename(words[0]) in ("fd", "find"):
+    if not words or os.path.basename(words[0]) in ("fd", "find", "tree"):
         return {}
-    args = [w for w in words[1:] if not w.startswith("-")]
+    # Skip options that consume a separate argument (e.g. -I pattern, -w 80, -T 4)
+    args = []
+    i = 1
+    while i < len(words):
+        w = words[i]
+        if w in ("-I", "-w", "-T", "--ignore", "--hide", "--width", "--time-style", "--sort", "--color"):
+            i += 2
+            continue
+        if not w.startswith("-"):
+            args.append(w)
+        i += 1
     current = args[0] if len(args) == 1 and not re.search(r"[*?\[{]", args[0]) else None
     out = {}
     for r in range(region.start, region.end):
@@ -524,11 +981,21 @@ def sgr_color(value, ground):
     return f"{ground}8;5;{int(value)}"
 
 
+MODES = {"1": "paths", "2": "net", "3": "ids", "4": "lines"}
+
+
 class Overlay:
-    def __init__(self, rows, region, hits, ctx, cfg):
+    def __init__(self, rows, region, hits, ctx, cfg, recompute=None,
+                 base=None, whole_screen=False, use_abs=None, mode="paths"):
         self.rows, self.region, self.hits, self.cfg = rows, region, hits, cfg
         self.rect, self.area = ctx["rect"], ctx["area"]
+        self.recompute = recompute
+        self.base = base
+        self.whole_screen = whole_screen
+        self.use_abs = cfg["use_ps1"] if use_abs is None else use_abs
+        self.mode = mode
         self.typed = ""
+        self.paste_picked = False
         st = cfg["style"]
         self.s_dim = f"\x1b[{sgr_color(st['dim_fg'], 3)}m"
         self.s_match = f"\x1b[1;{sgr_color(st['match_fg'], 3)}m"
@@ -563,7 +1030,8 @@ class Overlay:
         return "".join(out) + "\x1b[0m"
 
     def status_pos(self):
-        """(row, col, width), 1-based, of free space outside the source pane."""
+        """(row, col, width), 1-based, of free space outside the source pane,
+        falling back to bottom-right inside a full-tab pane."""
         rect, area = self.rect, self.area
         if rect["y"] + rect["height"] < area["height"]:
             return area["height"], 1, area["width"]
@@ -574,10 +1042,13 @@ class Overlay:
         if rect["x"] + rect["width"] < area["width"]:
             right = rect["x"] + rect["width"]
             return area["height"], right + 1, area["width"] - right
-        # full-tab pane: after the text on its last row, if there's room
+        # full-tab pane: after the text on its last row, else bottom-right overlay
         last = self.rows[rect["height"] - 1] if len(self.rows) >= rect["height"] else ""
         col = display_width(last) + 3
-        return (rect["height"], col, rect["width"] - col) if rect["width"] - col >= 20 else None
+        if rect["width"] - col >= 20:
+            return rect["height"], col, rect["width"] - col
+        width = min(rect["width"], len(self.status_text) + 2)
+        return rect["height"], max(1, rect["width"] - width + 1), width
 
     def draw(self):
         out = ["\x1b[H\x1b[2J"]
@@ -591,6 +1062,13 @@ class Overlay:
             out.append(f"\x1b[{row};{col}H{self.s_status}{text}\x1b[0m")
         sys.stdout.write("".join(out))
         sys.stdout.flush()
+
+    def _refresh(self):
+        if not self.recompute:
+            return
+        self.region, self.hits, self.base = self.recompute(self.mode, self.whole_screen, self.use_abs)
+        self.typed = ""
+        self.paste_picked = False
 
     def run(self, on_pick=None):
         """Hint loop → the picked Hit, or None (Esc, Ctrl-C, timeout).
@@ -631,10 +1109,31 @@ class Overlay:
                 for ch in data:
                     if ch in ("\x7f", "\x08"):
                         self.typed = self.typed[:-1]
+                        if not self.typed:
+                            self.paste_picked = False
                         continue
-                    ch = ch.lower()
-                    if any(h.label.startswith(self.typed + ch) for h in self.hits):
-                        self.typed += ch
+                    if ch == "\t" and self.recompute:
+                        self.whole_screen = not self.whole_screen
+                        self._refresh()
+                        continue
+                    if ch == "/" and self.recompute and self.mode == "paths":
+                        self.use_abs = not self.use_abs
+                        self._refresh()
+                        continue
+                    if ch == "." and (self.base or self.region.dir):
+                        pwd_hit = Hit(self.base or self.region.dir, self.base or self.region.dir)
+                        if on_pick:
+                            on_pick(pwd_hit)
+                        return pwd_hit
+                    if ch in MODES and self.recompute:
+                        self.mode = MODES[ch]
+                        self._refresh()
+                        continue
+                    if ch.isupper():
+                        self.paste_picked = True
+                    low = ch.lower()
+                    if any(h.label.startswith(self.typed + low) for h in self.hits):
+                        self.typed += low
                     picked = [h for h in self.hits if h.label == self.typed]
                     if picked:
                         if on_pick:
@@ -649,30 +1148,16 @@ class Overlay:
 
     def update_status(self):
         n = len({h.copy for h in self.live()})
-        where = self.region.dir or ""
-        self.status_text = f"copy-path · {n} path{'s' * (n != 1)}" + \
-            (f" · {where}" if where else "") + (f" · {self.typed}" if self.typed else "") + " · esc"
-
-
-def log_clip(text, source="copy-path"):
-    if not text or len(text) > 16384:
-        return
-    try:
-        state_dir = os.environ.get("LX_STATE_DIR") or os.path.join(
-            os.path.expanduser("~"), "Library", "Application Support", "lx"
-        )
-        os.makedirs(state_dir, exist_ok=True)
-        enc = (
-            text.replace("\\", "\\\\")
-            .replace("\t", "\\t")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
-        )
-        ts = time.strftime("%Y-%m-%d %H:%M:%S")
-        with open(os.path.join(state_dir, "clip.log"), "a", encoding="utf-8") as fh:
-            fh.write(f"{ts}\t{source}\t{enc}\n")
-    except Exception:
-        pass
+        where = self.base or self.region.dir or "?"
+        scope_tag = "all" if self.whole_screen else "out"
+        parts = [f"{self.mode}({n})", scope_tag]
+        if self.mode == "paths":
+            parts.append("abs" if self.use_abs else "raw")
+        parts.append(where)
+        if self.typed:
+            parts.append(f"[{self.typed}]")
+        parts.append("tab:all /:raw .:pwd 1-4:mode SHIFT:paste")
+        self.status_text = " · ".join(parts)
 
 
 def copy_text(text):
@@ -682,7 +1167,6 @@ def copy_text(text):
         import base64
         sys.stdout.write(f"\x1b]52;c;{base64.b64encode(text.encode()).decode()}\x07")
         sys.stdout.flush()
-    log_clip(text)
 
 
 def toast(title):
@@ -692,37 +1176,303 @@ def toast(title):
         log(f"toast: {e}")
 
 
+def _read_scrollback(pane_id, cfg):
+    try:
+        res = call("pane.read", {
+            "pane_id": pane_id,
+            "source": "recent_unwrapped",
+            "lines": int(cfg.get("scrollback_lines", 400)),
+            "format": "text",
+            "strip_ansi": True,
+        })
+        return res["read"]["text"].split("\n")
+    except Exception as e:
+        log(f"recent_unwrapped: {e}")
+        return []
+
+
 def overlay():
     cfg = load_config()
     ctx = json.loads(os.environ.get(CTX_ENV) or "null")
     if not ctx:
-        # opened without the action: whole terminal, focused pane
         cols, lines = os.get_terminal_size()
         full = {"x": 0, "y": 0, "width": cols, "height": lines}
-        ctx = {"pane_id": focused_pane_id(), "area": full, "rect": full, "cwd": None, "agent": None, "local": False}
-    read = call("pane.read", {"pane_id": ctx["pane_id"], "source": "visible",
+        ctx = {"pane_id": focused_pane_id(), "area": full, "rect": full,
+               "cwd": None, "title": None, "agent": None, "local": False}
+    pane_id = ctx["pane_id"]
+    read = call("pane.read", {"pane_id": pane_id, "source": "visible",
                               "format": "text", "strip_ansi": True})["read"]["text"]
     rows = read.split("\n")[:ctx["rect"]["height"]]
-    # an agent TUI (claude, opencode…) draws its own ❯: no shell prompts to go by
-    region = find_region(rows, cfg, whole_screen=bool(ctx.get("agent")))
     # pane.read moves the wrap-pending last column to the next row
     wrap_width = max(1, ctx["rect"]["width"] - 1)
     local_cwd = ctx.get("cwd") if ctx.get("local") else None
-    hits = assign_labels(find_paths(rows, region, cfg, local_cwd, wrap_width), cfg["alphabet"])
-    log(f"pane={ctx['pane_id']} region={region.start}-{region.end} cmd={region.command!r} "
-        f"dir={region.dir!r} local={bool(local_cwd)} hits={len(hits)}")
-    if not hits:
-        toast("copy-path: no paths in the last output")
+    title = ctx.get("title")
+    agent_screen = bool(ctx.get("agent"))
+
+    # Read recent unwrapped scrollback once for scrolled-off command recovery & remote pwd/cd tracking
+    scroll_rows = _read_scrollback(pane_id, cfg) if not agent_screen else []
+    scroll_meta = track_scrollback(scroll_rows, cfg) if scroll_rows else {}
+
+    def build(mode, whole_screen, use_abs):
+        reg = find_region(rows, cfg, whole_screen=whole_screen, wrap_width=wrap_width)
+        # If the command that produced the visible output scrolled off the top, recover it from scrollback
+        if not whole_screen and not reg.command and scroll_meta.get("command"):
+            reg.command = scroll_meta["command"]
+            if not reg.dir and scroll_meta.get("dir"):
+                reg.dir = scroll_meta["dir"]
+            if not reg.user and scroll_meta.get("user"):
+                reg.user = scroll_meta["user"]
+        base, _ = compute_base(reg, cfg, local_cwd=local_cwd, title=title, scroll_meta=scroll_meta)
+        if mode == "paths":
+            raw_hits = find_paths(rows, reg, cfg, local_cwd=local_cwd, wrap_width=wrap_width,
+                                  title=title, scroll_meta=scroll_meta, force_abs=use_abs)
+        elif mode == "net":
+            raw_hits = find_net(rows, reg)
+        elif mode == "ids":
+            raw_hits = find_ids(rows, reg)
+        else:
+            raw_hits = find_lines(rows, reg)
+        return reg, assign_labels(raw_hits, cfg["alphabet"]), base
+
+    whole = agent_screen or cfg["scope"] == "screen"
+    region, hits, base = build("paths", whole, cfg["use_ps1"])
+    # If last output had no paths (e.g. just ran `cd` or `clear`), auto-widen to visible screen
+    if not hits and not whole:
+        whole = True
+        region, hits, base = build("paths", True, cfg["use_ps1"])
+
+    log(f"pane={pane_id} region={region.start}-{region.end} cmd={region.command!r} "
+        f"dir={region.dir!r} base={base!r} local={bool(local_cwd)} hits={len(hits)}")
+    if not hits and not (base or region.dir):
+        toast("copy-path: nothing to hint on screen")
         return
-    ui = Overlay(rows, region, hits, ctx, cfg)
+
+    ui = Overlay(rows, region, hits, ctx, cfg, recompute=build,
+                 base=base, whole_screen=whole, use_abs=cfg["use_ps1"], mode="paths")
     ui.update_status()
-    ui.run(on_pick=lambda hit: copy_text(hit.copy))
+    picked = ui.run(on_pick=lambda hit: copy_text(hit.copy))
+    if picked:
+        if ui.paste_picked:
+            try:
+                call("pane.send_text", {"pane_id": pane_id, "text": picked.copy})
+            except Exception as e:
+                log(f"send_text: {e}")
+        if cfg.get("toast_copied", True):
+            verb = "Pasted" if ui.paste_picked else "Copied"
+            shown = picked.copy if len(picked.copy) <= 72 else "…" + picked.copy[-71:]
+            toast(f"{verb}: {shown}")
+
+
+# ---------------------------------------------------------------------------
+# copy-output action (prefix+y): copy the last command's full unwrapped output
+
+
+def extract_last_output(rows, cfg):
+    """Return (text, command) for the last command's output in unwrapped scrollback."""
+    region = find_region(rows, cfg)
+    lines = rows[region.start:region.end]
+    # Trim leading/trailing blank lines
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines), region.command
+
+
+def copy_output():
+    cfg = load_config()
+    pane_id = focused_pane_id()
+    if not pane_id:
+        toast("copy-output: no focused pane")
+        return
+    try:
+        res = call("pane.read", {
+            "pane_id": pane_id,
+            "source": "recent_unwrapped",
+            "lines": 2000,
+            "format": "text",
+            "strip_ansi": True,
+        })
+        rows = res["read"]["text"].split("\n")
+    except Exception as e:
+        log(f"copy_output read: {e}")
+        toast(f"copy-output: {e}")
+        return
+    text, cmd = extract_last_output(rows, cfg)
+    if not text:
+        toast("copy-output: last command produced no output")
+        return
+    copy_text(text)
+    n_lines = text.count("\n") + 1
+    label = f" · {cmd[:36]}" if cmd else ""
+    toast(f"Copied {n_lines} line{'s' * (n_lines != 1)}{label}")
+
+
+# ---------------------------------------------------------------------------
+# fzf scrollback grabber popup (prefix+shift+f): fuzzy-find paths/tokens/lines
+
+
+def collect_grab_items(rows, cfg, local_cwd=None, title=None):
+    """Collect deduplicated (kind, copy_value, raw_value) tuples from unwrapped
+    scrollback, most recent first, tracking PWD across prompts."""
+    inputs = _find_prompt_inputs(rows, cfg)
+    scroll_meta = track_scrollback(rows, cfg)
+    items = []
+    seen = set()
+
+    def add(kind, copy_val, raw_val=None):
+        raw_val = copy_val if raw_val is None else raw_val
+        key = (kind, copy_val)
+        if copy_val and key not in seen:
+            seen.add(key)
+            items.append((kind, copy_val, raw_val))
+
+    # Build per-block regions so each command's output gets its own prompt PWD!
+    blocks = []
+    if inputs:
+        # Walk forward tracking dir/home across blocks, then iterate newest-first
+        cur_dir = None
+        remote_home = scroll_meta.get("remote_home")
+        prev_host = None
+        content_end = len(rows)
+        for idx, inp in enumerate(inputs):
+            s_row, e_row, m, joined = inp
+            cmd = joined[m.end():].strip()
+            p_dir = prompt_dir(rows, s_row, cfg, joined=joined)
+            p_user, p_host = prompt_user_host(rows, s_row, cfg, joined=joined)
+            if p_host and prev_host and p_host != prev_host:
+                cur_dir = None
+                remote_home = None
+            if p_host:
+                prev_host = p_host
+            if p_user == "root":
+                remote_home = "/root"
+            if p_dir and p_dir.startswith("/"):
+                cur_dir = posixpath.normpath(p_dir)
+            elif p_dir and (p_dir == "~" or p_dir.startswith("~/")):
+                cur_dir = expand_home(p_dir, remote_home)
+            elif p_dir and cur_dir and not _dir_matches_shown(cur_dir, p_dir):
+                cur_dir = None
+
+            next_start = prompt_start(rows, inputs[idx + 1][0], cfg, joined=inputs[idx + 1][3]) if idx + 1 < len(inputs) else content_end
+            reg = Region(e_row + 1, next_start, cmd, p_dir, p_user, p_host)
+            block_meta = {"tracked_dir": cur_dir, "remote_home": remote_home}
+            blocks.append((reg, block_meta))
+
+            out_lines = [rows[r].strip() for r in range(e_row + 1, next_start) if rows[r].strip()]
+            first_word = _strip_wrappers(cmd.split())[0] if cmd.split() else ""
+            if first_word == "pwd" and len(out_lines) == 1 and out_lines[0].startswith("/"):
+                cur_dir = posixpath.normpath(out_lines[0])
+                if p_dir == "~":
+                    remote_home = cur_dir
+                elif p_dir and p_dir.startswith("~/") and cur_dir.endswith(p_dir[1:]):
+                    remote_home = cur_dir[:-len(p_dir[1:])] or "/"
+            else:
+                cd_target = _parse_cd_target(cmd)
+                if cd_target and not any(CD_ERROR_RE.search(line) for line in out_lines):
+                    nd = _apply_cd(cur_dir, cd_target, remote_home)
+                    if nd:
+                        cur_dir = nd
+    else:
+        blocks.append((Region(0, len(rows)), scroll_meta))
+
+    # Newest block first, newest line first within each block
+    for reg, bmeta in reversed(blocks):
+        if reg.start >= reg.end:
+            continue
+        for hit in reversed(find_paths(rows, reg, cfg, local_cwd=local_cwd, title=title, scroll_meta=bmeta)):
+            add("path", hit.copy, hit.raw)
+        for hit in reversed(find_net(rows, reg)):
+            add("net", hit.copy)
+        for hit in reversed(find_ids(rows, reg)):
+            add("id", hit.copy)
+        for hit in reversed(find_lines(rows, reg)):
+            add("line", hit.copy)
+    return items
+
+
+def grab_scrollback():
+    cfg = load_config()
+    pane_id = focused_pane_id()
+    if not pane_id:
+        print("grab: no focused pane", file=sys.stderr)
+        return 1
+    pane = call("pane.get", {"pane_id": pane_id})["pane"]
+    local_cwd = pane.get("cwd") if not is_remote(pane_id, cfg) else None
+    title = pane.get("terminal_title_stripped") or pane.get("terminal_title")
+    res = call("pane.read", {
+        "pane_id": pane_id,
+        "source": "recent_unwrapped",
+        "lines": 1500,
+        "format": "text",
+        "strip_ansi": True,
+    })
+    rows = res["read"]["text"].split("\n")
+    items = collect_grab_items(rows, cfg, local_cwd=local_cwd, title=title)
+    if not items:
+        toast("grab: nothing in scrollback")
+        return 0
+
+    colors = {"path": "\x1b[33m", "net": "\x1b[36m", "id": "\x1b[35m", "line": "\x1b[90m"}
+    # Format: "<colored tag>\t<copy_val>\t<raw_val>"
+    fzf_lines = []
+    for kind, copy_val, raw_val in items:
+        c = colors.get(kind, "")
+        display = copy_val.replace("\t", " ")
+        fzf_lines.append(f"{c}[{kind:4s}]\x1b[0m\t{display}\t{raw_val.replace(chr(9), ' ')}")
+
+    fzf_bin = next(
+        (p for p in ("fzf", "/opt/homebrew/bin/fzf", "/usr/local/bin/fzf")
+         if (os.path.isabs(p) and os.access(p, os.X_OK)) or (not os.path.isabs(p) and any(
+             os.access(os.path.join(d, p), os.X_OK) for d in os.environ.get("PATH", "").split(os.pathsep) if d
+         ))),
+        "fzf",
+    )
+    proc = subprocess.run(
+        [
+            fzf_bin, "--ansi", "--multi", "--no-sort", "--reverse",
+            "--delimiter=\t", "--with-nth=1,2",
+            "--prompt=grab> ",
+            "--header=enter: copy | ctrl-p: paste to pane | ctrl-y: copy raw | tab: multi | filter: [path] [net] [id] [line]",
+            "--expect=ctrl-p,ctrl-y",
+        ],
+        input=("\n".join(fzf_lines) + "\n").encode(),
+        stdout=subprocess.PIPE,
+    )
+    if proc.returncode != 0:
+        return 0
+    out_lines = proc.stdout.decode(errors="ignore").splitlines()
+    if not out_lines:
+        return 0
+    key = out_lines[0]
+    picked_lines = out_lines[1:]
+    if not picked_lines:
+        return 0
+    col = 2 if key == "ctrl-y" else 1
+    chosen = "\n".join(line.split("\t")[col] for line in picked_lines if "\t" in line)
+    if not chosen:
+        return 0
+    copy_text(chosen)
+    if key == "ctrl-p":
+        call("pane.send_text", {"pane_id": pane_id, "text": chosen})
+        shown = chosen.splitlines()[0][:64]
+        toast(f"Pasted: {shown}")
+    else:
+        n = len(picked_lines)
+        shown = chosen.splitlines()[0][:64] if n == 1 else f"{n} items"
+        toast(f"Copied: {shown}")
+    return 0
 
 
 def main():
     try:
-        if sys.argv[1:] == ["open"]:
+        arg = sys.argv[1:]
+        if arg == ["open"]:
             open_overlay()
+        elif arg == ["copy-output"]:
+            copy_output()
+        elif arg == ["grab"]:
+            return grab_scrollback()
         else:
             overlay()
     except Exception as e:
