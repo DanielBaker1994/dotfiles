@@ -2,7 +2,6 @@
 vim.opt.formatoptions:remove({ 'r', 'o' }) -- stopped the new comment line if on a comment
 
 
-vim.keymap.set('n', '<Esc>', '<cmd>nohlsearch<CR>')
 vim.keymap.set('n', '[d', vim.diagnostic.goto_prev, { desc = 'Go to previous [D]iagnostic message' })
 vim.keymap.set('n', ']d', vim.diagnostic.goto_next, { desc = 'Go to next [D]iagnostic message' })
 vim.keymap.set('n', '<leader>e', vim.diagnostic.open_float, { desc = 'Show diagnostic [E]rror messages' })
@@ -49,10 +48,11 @@ function UserClearNotifications()
     end
 end
 
--- Double-Esc dismisses all notifications (same function <leader><leader> runs
--- first). With a longer <Esc> mapping in play, a single Esc waits up to
--- 'timeoutlen' before clearing the search highlight — see vim.o.timeoutlen.
-vim.keymap.set('n', '<Esc><Esc>', UserClearNotifications, { desc = 'Clear all notifications' })
+-- Esc clears search highlight and all notifications.
+vim.keymap.set('n', '<Esc>', function()
+    vim.cmd.nohlsearch()
+    UserClearNotifications()
+end, { desc = 'Clear search highlight + notifications' })
 
 local telescope_builtin = require('telescope.builtin')
 local user_telescope = require('user.telescope')
@@ -199,9 +199,6 @@ vim.keymap.set('n', '<leader>mlo', function()
     vim.cmd [[Noice all]]
 end, { desc = '[M]essage [L]og [O]pen (all messages Noice)' })
 
-vim.keymap.set('n', '<leader>mda', function()
-    vim.cmd [[Noice dismiss]]
-end, { desc = '[M]essage [D]ismiss [A]ll (clear all popup Noice messages)' })
 
 
 

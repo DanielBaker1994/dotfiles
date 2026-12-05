@@ -18,9 +18,7 @@ vim.opt.smartindent = true
 vim.opt.termguicolors = true
 vim.o.guicursor = "n-v-c-sm:block,i-ci-ve:ver25,r-cr-o:hor20,a:blinkwait700-blinkoff400-blinkon250-Cursor/lCursor"
 vim.o.ttimeoutlen = 0
--- <Esc><Esc> (clear notifications) exists alongside <Esc> (clear search
--- highlight), so keep the ambiguity wait short: a single Esc fires after at
--- most this many ms instead of the 1000ms default.
+-- Short wait for multi-key mappings (default 1000ms).
 vim.o.timeoutlen = 300
 vim.o.tabstop = 4
 vim.o.expandtab = true
