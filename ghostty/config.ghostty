@@ -58,12 +58,26 @@ theme = TokyoNight Night
 selection-background = #33467c
 selection-foreground = #c0caf5
 
-# Command palette: types `close_spaces` + Enter into the focused shell (herdr workspaces)
-command-palette-entry = title:"Close Spaces",description:"Close the herdr workspaces listed in CLOSE_SPACES_DEFAULT.",action:"text:close_spaces\n"
-command-palette-entry = title:"Refresh AeroSpace",description:"Kill and reopen AeroSpace so all windows fall back into place.",action:"text:refresh_aerospace\n"
-# Neovim markdown email actions (uses the active Neovim buffer via mdgen.py)
-command-palette-entry = title:"Email: Polish",description:"Polish the active Neovim markdown buffer in place via the email agent (<leader>mdr).",action:"text:\x1b:EmailPolish\r"
-command-palette-entry = title:"Email: Build & Open Draft (.eml)",description:"Build .eml + clipboard and open Outlook draft from the active Neovim buffer (<leader>mde).",action:"text:\x1b:EmailDraft\r"
+# Command palette (cmd+shift+p): wipe Ghostty's ~100 defaults so custom commands
+# stay pinned at the top (type `!` to filter to custom commands only).
+command-palette-entry = clear
+
+# Custom commands (pinned at top)
+command-palette-entry = title:"! Email: Polish",description:"Polish the active Neovim markdown buffer in place via the email agent (<leader>mdr).",action:"text:\x1b:EmailPolish\r"
+command-palette-entry = title:"! Email: Build & Open Draft (.eml)",description:"Build .eml + clipboard and open Outlook draft from the active Neovim buffer (<leader>mde).",action:"text:\x1b:EmailDraft\r"
+command-palette-entry = title:"! Close Spaces",description:"Close the herdr workspaces listed in CLOSE_SPACES.",action:"text:close_spaces\n"
+command-palette-entry = title:"! Refresh AeroSpace",description:"Kill and reopen AeroSpace so all windows fall back into place.",action:"text:refresh_aerospace\n"
+
+# Minimal Ghostty built-ins kept below custom entries
+command-palette-entry = title:"Reload Config",description:"Reload the config file.",action:"reload_config"
+command-palette-entry = title:"Start Search",description:"Start a search if one isn't already active.",action:"start_search"
+command-palette-entry = title:"Clear Screen",description:"Clear the screen and scrollback.",action:"clear_screen"
+command-palette-entry = title:"Reset Terminal",description:"Reset the terminal to a clean state.",action:"reset"
+command-palette-entry = title:"Increase Font Size",description:"Increase the font size by 1 point.",action:"increase_font_size:1"
+command-palette-entry = title:"Decrease Font Size",description:"Decrease the font size by 1 point.",action:"decrease_font_size:1"
+command-palette-entry = title:"Reset Font Size",description:"Reset the font size to the default.",action:"reset_font_size"
+command-palette-entry = title:"Open Config in New Terminal Window",description:"Open the config file in a new window using $EDITOR or $VISUAL.",action:"open_config:new_window"
+command-palette-entry = title:"Quit",description:"Quit the application.",action:"quit"
 
 # ---- shell integration / agents ----
 # Ping (macOS notification) when a command finishes after 30s while Ghostty is
