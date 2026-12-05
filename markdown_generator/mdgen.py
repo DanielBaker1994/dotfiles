@@ -872,6 +872,8 @@ def test(update=False):
 # Callers: nvim <leader>mdr / :EmailPolish, bansho's AI view (Polish). Watch it: herdr prefix+a → email.
 AGENT = 'email'
 AGENT_DIR = GEN / 'email_agent'
+AGENT_LAST = Path(f'/tmp/mdgen-email-last-{os.getuid()}')
+AGENT_TTL = 600   # auto-/clear when switching files or after 10 min idle
 
 
 def herdr(*args):
@@ -918,9 +920,9 @@ def claude_trust(folder):
 
 
 def agent_ensure():
-    """Start the agent in the herdr workspace "email" (created if missing)."""
+    """Start the agent in the herdr workspace "email" (created if missing). Returns True if freshly started."""
     if herdr('agent', 'get', AGENT)[0]:
-        return
+        return False
     claude_trust(AGENT_DIR)
     ok, ws, _ = herdr('workspace', 'list')
     if not ok:
@@ -943,6 +945,7 @@ def agent_ensure():
     if not ok:
         raise Fail(f'email agent did not start: {s}\nIf claude is stuck there: prefix+a → email, ctrl+c twice, retry', 1)
     time.sleep(1.5)  # the TUI drops input sent the instant it is ready
+    return True
 
 
 def last_reply(screen):
@@ -964,7 +967,20 @@ def polish(src, lines=None, note=None):
     req = f'polish {src}' + (f' lines {lines}' if lines else '')
     req += f' — {note.strip()}' if note and note.strip() else ''
     before = src.stat().st_mtime_ns
-    agent_ensure()
+    if not agent_ensure():
+        try:
+            st = AGENT_LAST.stat()
+            stale = (time.time() - st.st_mtime) > AGENT_TTL or AGENT_LAST.read_text().strip() != str(src)
+        except OSError:
+            stale = False
+        if stale:
+            herdr('agent', 'prompt', AGENT, '/clear')
+            time.sleep(0.8)
+            herdr('agent', 'wait', AGENT, '--until', 'idle', '--timeout', '5000')
+    try:
+        AGENT_LAST.write_text(str(src))
+    except OSError:
+        pass
     for attempt in (1, 2):
         ok, res, code = herdr('agent', 'prompt', AGENT, req, '--wait', '--timeout', '300000')
         if ok or code != 'agent_prompt_stalled' or attempt == 2:
