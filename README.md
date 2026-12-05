@@ -37,3 +37,26 @@ Brewfile or brew list next to it. `./setup.sh check` fails if one shows up.
 ./setup.sh logs [NAME]       # every log file; NAME (dotfiles, mdgen, bansho, twigly, murmur): its last 40 lines
 ./setup.sh test              # markdown regression check
 ```
+
+## Launcher (`lx` & Ghostty palette)
+
+`ctrl+shift+p` (or `cmd+shift+p`) opens Ghostty's command palette with your entries pinned first (`ghostty/config.ghostty`). Each entry runs `bash/lx.sh` (`lx`):
+
+```bash
+lx                 # fuzzy menu: palette entries first, then all your shell functions
+lx tabs            # open Chrome tabs (enter: focus, ctrl-x: close, ctrl-y: copy URL)
+lx marks           # Chrome bookmarks (enter: open, ctrl-y: copy URL)
+lx hist            # Chrome history (enter: open, ctrl-y: copy URL)
+lx ssh             # SSH hosts (~/external/ssh-hosts.txt + ~/.ssh/config + known_hosts; ctrl-a add, ctrl-e edit)
+lx clip            # terminal copy log (herdr prefix+f, f ctrl-y, pbcopy)
+lx timer [25m tea] # start a timer (macOS notification + sound) or list/cancel active timers
+```
+
+## Paths
+
+| Path | Role |
+|---|---|
+| `~/external/dotfiles.toml` | Per-machine settings (`worktree_on_create`, `sudo_cache`) |
+| `~/external/ssh-hosts.txt` | Hand-maintained SSH hosts for `lx ssh` (optional; created on `ctrl-a`/`ctrl-e`) |
+| `~/Library/Application Support/lx/` | `lx` state: `clip.log` (terminal copies) and `timers/` |
+| `~/Library/Logs/dotfiles/` | Logs (`worktree.log`) |

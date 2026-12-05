@@ -654,6 +654,27 @@ class Overlay:
             (f" · {where}" if where else "") + (f" · {self.typed}" if self.typed else "") + " · esc"
 
 
+def log_clip(text, source="copy-path"):
+    if not text or len(text) > 16384:
+        return
+    try:
+        state_dir = os.environ.get("LX_STATE_DIR") or os.path.join(
+            os.path.expanduser("~"), "Library", "Application Support", "lx"
+        )
+        os.makedirs(state_dir, exist_ok=True)
+        enc = (
+            text.replace("\\", "\\\\")
+            .replace("\t", "\\t")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+        )
+        ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        with open(os.path.join(state_dir, "clip.log"), "a", encoding="utf-8") as fh:
+            fh.write(f"{ts}\t{source}\t{enc}\n")
+    except Exception:
+        pass
+
+
 def copy_text(text):
     try:
         subprocess.run(["pbcopy"], input=text.encode(), check=True)
@@ -661,6 +682,7 @@ def copy_text(text):
         import base64
         sys.stdout.write(f"\x1b]52;c;{base64.b64encode(text.encode()).decode()}\x07")
         sys.stdout.flush()
+    log_clip(text)
 
 
 def toast(title):

@@ -58,12 +58,55 @@ theme = TokyoNight Night
 selection-background = #33467c
 selection-foreground = #c0caf5
 
-# Command palette: types `close_spaces` + Enter into the focused shell (herdr workspaces)
-command-palette-entry = title:"Close Spaces",description:"Close the herdr workspaces listed in CLOSE_SPACES_DEFAULT.",action:"text:close_spaces\n"
-command-palette-entry = title:"Refresh AeroSpace",description:"Kill and reopen AeroSpace so all windows fall back into place.",action:"text:refresh_aerospace\n"
+# ---- command palette (ctrl+shift+p, plus default cmd+shift+p) ----
+# `clear` wipes Ghostty's ~100 defaults so custom entries sit at the top;
+# a short list of useful built-ins is re-added below `# ---- Ghostty built-ins`.
+keybind = ctrl+shift+p=toggle_command_palette
+command-palette-entry = clear
+
+# Launcher & reach-for utilities (bash/lx.sh)
+command-palette-entry = title:"Launcher (all commands)",description:"Fuzzy menu: palette entries first, then all shell functions (lx).",action:"text:lx\n"
+command-palette-entry = title:"Chrome: Tabs",description:"Search open Chrome tabs — enter: focus, ctrl-x: close, ctrl-y: copy URL.",action:"text:lx tabs\n"
+command-palette-entry = title:"Chrome: Bookmarks",description:"Search Chrome bookmarks — enter: open, ctrl-y: copy URL.",action:"text:lx marks\n"
+command-palette-entry = title:"Chrome: History",description:"Search Chrome history — enter: open, ctrl-y: copy URL.",action:"text:lx hist\n"
+command-palette-entry = title:"SSH: Connect",description:"Pick an SSH host (~/external/ssh-hosts.txt + ~/.ssh/config + known_hosts).",action:"text:lx ssh\n"
+command-palette-entry = title:"Clip: Terminal Copies",description:"Browse recent terminal copies (prefix+f, f ctrl-y, pbcopy).",action:"text:lx clip\n"
+command-palette-entry = title:"Timer: Start…",description:"Type duration and optional label, e.g. 25m tea (sends macOS notification).",action:"text:lx timer "
+command-palette-entry = title:"Timer: Active",description:"List or cancel running timers (or start a new one).",action:"text:lx timer\n"
+
+# Shell & window utilities
+command-palette-entry = title:"Shell: Windows (AeroSpace)",description:"Fuzzy-switch to any AeroSpace window (win).",action:"text:win\n"
+command-palette-entry = title:"Shell: Search Functions",description:"Fuzzy-search your shell functions with bat preview (funcsearch).",action:"text:funcsearch\n"
+command-palette-entry = title:"Shell: New Worktree",description:"Create a Twigly ticket worktree and cd into it (worktree).",action:"text:worktree\n"
+command-palette-entry = title:"Shell: Close Spaces",description:"Close the herdr workspaces listed in CLOSE_SPACES.",action:"text:close_spaces\n"
+command-palette-entry = title:"Shell: Refresh AeroSpace",description:"Kill and reopen AeroSpace so all windows fall back into place.",action:"text:refresh_aerospace\n"
+command-palette-entry = title:"Shell: Reload Bash",description:"Source ~/.bash_profile in the focused shell (bashr).",action:"text:bashr\n"
+
+# Config quick-edits
+command-palette-entry = title:"Edit: .bashrc",description:"Open ~/.bashrc in Neovim (bopen).",action:"text:bopen\n"
+command-palette-entry = title:"Edit: external .bashrc",description:"Open ~/external/.bashrc in Neovim (ebopen).",action:"text:ebopen\n"
+command-palette-entry = title:"Edit: Neovim init",description:"Open ~/.config/nvim/init.lua in Neovim (vopen).",action:"text:vopen\n"
+
 # Neovim markdown email actions (uses the active Neovim buffer via mdgen.py)
 command-palette-entry = title:"Email: Polish",description:"Polish the active Neovim markdown buffer in place via the email agent (<leader>mdr).",action:"text:\x1b:EmailPolish\r"
 command-palette-entry = title:"Email: Build & Open Draft (.eml)",description:"Build .eml + clipboard and open Outlook draft from the active Neovim buffer (<leader>mde).",action:"text:\x1b:EmailDraft\r"
+
+# ---- Ghostty built-ins (re-added after `clear`; lx stops parsing above this line) ----
+command-palette-entry = title:"Reload Config",description:"Reload the config file.",action:"reload_config"
+command-palette-entry = title:"Start Search",description:"Start a search if one isn't already active.",action:"start_search"
+command-palette-entry = title:"Clear Screen",description:"Clear the screen and scrollback.",action:"clear_screen"
+command-palette-entry = title:"Reset Terminal",description:"Reset the terminal to a clean state.",action:"reset"
+command-palette-entry = title:"Change Tab Title…",description:"Prompt for a new title for the current tab.",action:"prompt_tab_title"
+command-palette-entry = title:"Change Terminal Title…",description:"Prompt for a new title for the current terminal.",action:"prompt_surface_title"
+command-palette-entry = title:"Split Right",description:"Split the terminal to the right.",action:"new_split:right"
+command-palette-entry = title:"Split Down",description:"Split the terminal down.",action:"new_split:down"
+command-palette-entry = title:"New Tab",description:"Open a new tab.",action:"new_tab"
+command-palette-entry = title:"Increase Font Size",description:"Increase the font size by 1 point.",action:"increase_font_size:1"
+command-palette-entry = title:"Decrease Font Size",description:"Decrease the font size by 1 point.",action:"decrease_font_size:1"
+command-palette-entry = title:"Reset Font Size",description:"Reset the font size to the default.",action:"reset_font_size"
+command-palette-entry = title:"Toggle Background Opacity",description:"Toggle the background opacity of a window that started transparent.",action:"toggle_background_opacity"
+command-palette-entry = title:"Open Config in New Terminal Window",description:"Open the config file in a new window using $EDITOR or $VISUAL.",action:"open_config:new_window"
+command-palette-entry = title:"Quit",description:"Quit the application.",action:"quit"
 
 # ---- shell integration / agents ----
 # Ping (macOS notification) when a command finishes after 30s while Ghostty is

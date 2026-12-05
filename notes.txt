@@ -54,11 +54,12 @@ Confluence details: `doc/Confluence.md`.
 ## Terminal
 
 ```bash
+lx                                                       # Ghostty palette (ctrl+shift+p) + fzf pickers (tabs, marks, hist, ssh, clip, timer)
 curl -fsSL https://terminal-browser.sh/install | bash   # terminal-browser
 brew install tealdeer && tldr rg                        # tldr pages
 ```
 
-Ghostty: the only setting that matters is `macos-titlebar-style = hidden`.
+Ghostty: `macos-titlebar-style = hidden`; command palette on `ctrl+shift+p` (`ghostty/config.ghostty`) uses `command-palette-entry = clear` to keep custom entries at the top, backed by `bash/lx.sh`.
 
 ## ripgrep
 
