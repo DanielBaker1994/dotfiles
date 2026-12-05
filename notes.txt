@@ -54,12 +54,11 @@ Confluence details: `doc/Confluence.md`.
 ## Terminal
 
 ```bash
-lx                                                       # Ghostty palette (ctrl+shift+p) + fzf pickers (tabs, marks, hist, ssh, clip, timer)
 curl -fsSL https://terminal-browser.sh/install | bash   # terminal-browser
 brew install tealdeer && tldr rg                        # tldr pages
 ```
 
-Ghostty: `macos-titlebar-style = hidden`; `ctrl+shift+p` (AeroSpace) opens `bash/lx.sh popup` in a floating Ghostty window (`lx-popup`) that executes commands directly.
+Ghostty: the only setting that matters is `macos-titlebar-style = hidden`.
 
 ## ripgrep
 

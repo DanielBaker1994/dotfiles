@@ -44,17 +44,9 @@ close_spaces() {
 # fzf a file: enter opens it in nvim, ctrl-y copies its absolute path (unalias: a stale alias breaks the definition)
 unalias f 2>/dev/null
 f() {
-    local out key sel
-    out=$(fzf --expect=ctrl-y) || return
-    key=$(sed -n '1p' <<<"$out")
-    sel=$(sed -n '2p' <<<"$out")
-    [[ -n "$sel" ]] || return 0
-    if [[ "$key" == ctrl-y ]]; then
-        printf '%s' "$PWD/$sel" | command pbcopy
-        declare -F lx_clip_log >/dev/null && lx_clip_log "f" "$PWD/$sel"
-    else
-        nvim "$PWD/$sel"
-    fi
+    local sel
+    sel=$(fzf --bind 'ctrl-y:execute(printf %s $PWD/{} | command pbcopy)+abort') || return
+    nvim "$PWD/$sel"
 }
 
 alias bashr='source ~/.bash_profile'
@@ -67,15 +59,7 @@ alias vopen='nvim ~/.config/nvim/init.lua'
 alias bat='bat --no-pager'
 alias clear="TERM=xterm /usr/bin/clear" #terminals database is inaccessible
 alias cls="clear && printf '\e[3J'"
-# strip trailing newline on copy and record in `lx clip`
-unalias pbcopy 2>/dev/null
-pbcopy() {
-    local data
-    data=$(perl -pe 'chomp if eof'; printf x)
-    data=${data%x}
-    printf '%s' "$data" | command pbcopy
-    declare -F lx_clip_log >/dev/null && lx_clip_log "pbcopy" "$data"
-}
+alias pbcopy="perl -pe 'chomp if eof' | pbcopy"
 alias cddot="cd ~/.dotfiles"
 # profiling: shellprof help / herdrprof help
 alias shellprof='bash ~/.dotfiles/bash/shellprof.sh'
@@ -85,9 +69,6 @@ alias ..="cd .."
 
 if [ -f "$HOME/.dotfiles/bash/workflow.sh" ]; then
     source "$HOME/.dotfiles/bash/workflow.sh"
-fi
-if [ -f "$HOME/.dotfiles/bash/lx.sh" ]; then
-    source "$HOME/.dotfiles/bash/lx.sh"
 fi
 
 alias ga='git add -u'
