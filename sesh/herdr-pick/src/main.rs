@@ -6,6 +6,7 @@ mod app;
 mod config;
 mod data;
 mod fuzzy;
+mod group;
 mod model;
 mod newspace;
 mod proc;
