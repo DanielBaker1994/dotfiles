@@ -46,13 +46,11 @@
     "dir_roots": "~:~/jira:/tmp",
     "mru_file": "$HOME/.local/state/herdr/plugins/local.last/mru",
     "agent_mru_file": "$HOME/.local/state/herdr/plugins/local.last/agent-mru",
-    "active_group_file": "$HOME/.local/state/herdr-pick/active-group",
     "log_dir": "$HOME/.cache/herdr-pick",
     "herdr_socket": "$HOME/.config/herdr/herdr.sock"
   },
 
   "behavior": {
-    "active_group_min": 10,
     "list_timeout_ms": 15000,
     "herdr_timeout_ms": 15000,
     "preview_timeout_ms": 5000,

@@ -323,11 +323,6 @@ fn list_ws(cfg: &Config, st: &Style, model: &Model, sort: &str) -> Vec<Item> {
             _ => 4,
         }
     };
-    // a space is in the active group if one of its agents is: ordered by its earliest member
-    let group = crate::group::update(cfg, model);
-    let grank = |w: &crate::model::Workspace| -> usize {
-        model.panes.iter().filter(|p| p.ws_id == w.id).filter_map(|p| group.iter().position(|id| id == &p.id)).min().unwrap_or(usize::MAX)
-    };
     let mut order: Vec<&crate::model::Workspace> = model.workspaces.iter().collect();
     match sort {
         "name" => order.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase())),
@@ -337,9 +332,9 @@ fn list_ws(cfg: &Config, st: &Style, model: &Model, sort: &str) -> Vec<Item> {
                 .unwrap_or(std::cmp::Ordering::Equal)
         }),
         _ => order.sort_by(|a, b| {
-            grank(a)
-                .cmp(&grank(b))
-                .then(recent(a).partial_cmp(&recent(b)).unwrap_or(std::cmp::Ordering::Equal))
+            recent(a)
+                .partial_cmp(&recent(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
         }),
     }
 
@@ -507,18 +502,15 @@ fn list_agents(cfg: &Config, st: &Style, model: &Model) -> Vec<Item> {
         .filter_map(|l| l.split_whitespace().next().map(str::to_string))
         .collect();
     let rank = |p: &Pane| amru.iter().position(|id| id == &p.id).unwrap_or(usize::MAX);
-    // the active group first, in join order; everyone else by focus-MRU
-    let group = crate::group::update(cfg, model);
-    let grank = |p: &Pane| group.iter().position(|id| id == &p.id).unwrap_or(usize::MAX);
     let mut panes: Vec<&Pane> = model.panes.iter().filter(|p| p.agent.is_some()).collect();
     panes.sort_by(|a, b| {
-        grank(a)
-            .cmp(&grank(b))
-            .then_with(|| rank(a).cmp(&rank(b)))
+        rank(a)
+            .cmp(&rank(b))
             .then_with(|| b.seq.cmp(&a.seq))
             .then_with(|| a.id.cmp(&b.id))
     });
-    // outside the group, where you are is row 0, marked "here"; a group member keeps its slot
+    // same rule as prefix+w: where you are is row 0, marked "here"; the rest
+    // stays most-recent-first and the cursor starts on the one before
     let here: Option<String> = model
         .workspaces
         .iter()
@@ -527,7 +519,7 @@ fn list_agents(cfg: &Config, st: &Style, model: &Model) -> Vec<Item> {
         .and_then(|t| model.tab_pane(t))
         .filter(|p| p.agent.is_some())
         .map(|p| p.id.clone());
-    if let Some(h) = here.as_ref().filter(|h| !group.contains(h)) {
+    if let Some(h) = &here {
         if let Some(i) = panes.iter().position(|p| &p.id == h) {
             let p = panes.remove(i);
             panes.insert(0, p);
