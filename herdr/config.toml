@@ -106,8 +106,8 @@ sidebar_max_width = 48
 sidebar_start_collapsed = false
 
 status_indicators = "symbols"
-# blocked / done agents float to the top of the sidebar
-agent_panel_sort = "priority"
+# "spaces" = stable, grouped by space; "priority" re-ranks on every status change (clicking a done agent dropped it)
+agent_panel_sort = "spaces"
 # name the agent on each pane's border (agent-tabs sets model · effort · tokens · title)
 show_agent_labels_on_pane_borders = true
 [ui.toast.clipboard]
