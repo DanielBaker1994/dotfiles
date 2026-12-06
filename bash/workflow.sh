@@ -40,6 +40,9 @@ ff() {
 # funcsearch — fzf over your own shell functions (~/.bashrc, ~/.dotfiles, ~/external, ~/src/home_server); the right side shows what ff prints (definition + vim +N file).
 #   funcsearch        enter: print it (ff)   ctrl-o: open in nvim at the definition
 funcsearch() {
+    fs
+}
+fs() {
     local dir fn _ line file sel key had=0
     dir=$(mktemp -d) || return
     shopt -q extdebug && had=1
@@ -51,7 +54,11 @@ funcsearch() {
             "$HOME"/.bashrc | "$HOME"/.bash_profile | "$HOME"/.dotfiles/* | "$HOME"/external/* | "$HOME"/home_server/*) ;;
             *) continue ;;
         esac
-        { declare -f "$fn"; echo; echo "vim +$line $file"; } >"$dir/$fn"
+        {
+            declare -f "$fn"
+            echo
+            echo "vim +$line $file"
+        } >"$dir/$fn"
     done < <(declare -F)
     ((had)) || shopt -u extdebug
     sel=$(cd "$dir" && command ls | fzf --expect=ctrl-o --prompt='function> ' \
@@ -62,7 +69,10 @@ funcsearch() {
     fn=$(sed -n 2p <<<"$sel")
     [[ -n $fn ]] || return 0
     if [[ $key == ctrl-o ]]; then
-        read -r _ line file < <(shopt -s extdebug; declare -F "$fn")
+        read -r _ line file < <(
+            shopt -s extdebug
+            declare -F "$fn"
+        )
         nvim "+$line" "$file"
     else
         ff "$fn"
