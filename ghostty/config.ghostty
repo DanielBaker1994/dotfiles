@@ -108,7 +108,3 @@ background-image = ~/.dotfiles/ghostty/images/current.jpg
 background-image-opacity = 0.05
 background-image-position = center
 background-image-fit = cover
-
-# Ghostty's shell integration forces a bar cursor at every prompt, which overrides the
-# readline vi-mode cursor in bash/.inputrc (block = normal, bar = insert).
-shell-integration-features = no-cursor
