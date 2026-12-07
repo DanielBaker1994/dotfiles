@@ -994,10 +994,10 @@ async function renderEmail(browser, src, out, lint) {
       for (const el of [root, ...root.querySelectorAll('*')]) {
         for (const a of [...el.attributes]) if (/^(class|id|data-|aria-|role$)/.test(a.name)) el.removeAttribute(a.name);
       }
-      root.style.maxWidth = '720px';
+      root.style.maxWidth = 'none';
       root.style.padding = '0';
-      // 720px column: Outlook web drops max-width on a div, keeps it on a table
-      const html = '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:720px;border-collapse:collapse">' +
+      // full reading-pane width, like a normal Outlook mail (no newsletter column cap)
+      const html = '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse">' +
         `<tr><td><div style="${root.getAttribute('style').replace(/"/g, "'")}">${root.innerHTML}</div></td></tr></table>`
         .replace(/(\d+\.\d+)px/g, (_, n) => Math.round(+n) + 'px')
         .replace(/rgba?\([\d., ]+\)/g, hex);
