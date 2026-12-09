@@ -1,6 +1,6 @@
 {
-  "model": "sonnet",
-  "effortLevel": "low",
+  "model": "haiku",
+  "effortLevel": "medium",
   "claudeMdExcludes": ["**/.dotfiles/CLAUDE.md", "**/.dotfiles/notes.txt", "**/.claude/CLAUDE.md"],
   "permissions": {
     "defaultMode": "auto",
