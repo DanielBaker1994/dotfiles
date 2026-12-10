@@ -105,6 +105,11 @@ killshellcheck() {
     pkill -9 -i shellcheck
 }
 
+# Find what turns on `set -u` (breaks completion with "!ref: unbound variable"). Usage: findnounset
+findnounset() {
+    grep -rnE 'set (-[a-z]*u|-o nounset)' ~/.bashrc ~/.bash_profile ~/.profile ~/.dotfiles/bash ~/external/.bashrc ~/external/.bash_profile 2>/dev/null
+}
+
 oil() { nvim -c ":Oil"; }
 
 # worktree: runs bash/worktree.sh (interactive Twigly worktrees) and cds into the ticket folder
