@@ -84,3 +84,9 @@ rg -. pattern   # include dotfiles like .bashrc (hidden files are skipped by def
 cd ~/.dotfiles && git maintenance run --task=gc && git maintenance start   # 1218 loose objects, 20M -> 8.9M
 git config --global --remove-section filter.lfs                           # stale lfs filter without git-lfs hung git
 ```
+
+## Repos
+
+```bash
+git clone https://github.com/DanielBaker1994/global-lesser-than.git
+```
