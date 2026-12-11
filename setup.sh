@@ -330,7 +330,7 @@ settings_fix() {
     [ -f "$SETTINGS" ] || run cp "$DOT/dotfiles.example.toml" "$SETTINGS"
     for f in $(legacy_wt_files); do
         v="$(sed -nE "s/$LEGACY_WT//p" "$f" | tail -1 | tr -d "\"'")"
-        [ "$v" = true ] && run sed -i '' -E 's/^worktree_on_create[[:space:]]*=.*/worktree_on_create = true/' "$SETTINGS"
+        [ "$v" = true ] && run "$DOT/bash/worktree.sh" --set true
         run sed -i '' -E "/$LEGACY_WT/d" "$f"
     done
 }
@@ -394,7 +394,8 @@ check() {
         bad "~/external/twigly.toml missing (worktree repo list)" "open Twigly.app once, add repos"
     fi
     if [[ $on == true ]]; then ok "worktree_on_create = true  (prefix+n makes worktrees in $(tl "$base"))"
-    else ok "worktree_on_create = ${on:-false}  (prefix+n makes a plain folder; turn on in ~/external/dotfiles.toml)"; fi
+    elif [[ -z $on ]]; then ok "worktree_on_create not set  (prefix+n asks y/n on the first new name and saves it)"
+    else ok "worktree_on_create = $on  (prefix+n makes a plain folder; ^t in prefix+n turns it on)"; fi
     grep -q 'connect-herdr.sh new' "$DOT/herdr/config.toml" && ok "prefix+n bound in herdr/config.toml" || bad "prefix+n not bound" "check herdr/config.toml"
 
     if [ -f "$log" ]; then
@@ -407,6 +408,7 @@ check() {
   prefix+n                        herdr/config.toml  -> sesh/connect-herdr.sh new
   type a new name, enter          sesh/bin/herdr-pick new (newspace.rs)
   bash/worktree.sh --hook NAME    exits 3 unless worktree_on_create = true -> plain folder
+  prefix+n top line shows on/off/not set (env WORKTREE_ON_CREATE wins); ^t flips it, unset asks y/n once
   pick repos (fzf)                list from ~/external/twigly.toml
   Twigly twigly-wt.sh create      -> $(tl "$base")/NAME/<repo>, branch NAME
   space opens there               saved to ~/external/sesh-created.toml

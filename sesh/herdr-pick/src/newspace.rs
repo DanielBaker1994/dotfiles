@@ -108,6 +108,20 @@ fn candidates(cfg: &Config, zox: &[String], input: &str) -> Vec<String> {
     }
 }
 
+/// worktree_on_create as bash/worktree.sh --state sees it: ("on"|"off"|"ask", from env?)
+fn wt_state(cfg: &Config) -> (String, bool) {
+    let out = proc::run(&cfg.path("new_space_worktree"), &["--state".to_string()], Duration::from_millis(3000));
+    let line = out.map(|o| o.stdout.trim().to_string()).unwrap_or_default();
+    let mut it = line.split_whitespace();
+    let v = it.next().unwrap_or("ask").to_string();
+    (v, it.next() == Some("env"))
+}
+
+fn wt_save(cfg: &Config, on: bool) {
+    let v = if on { "true" } else { "false" };
+    let _ = proc::run(&cfg.path("new_space_worktree"), &["--set".to_string(), v.to_string()], Duration::from_millis(3000));
+}
+
 pub fn run(cfg: &Config, st: &Style) -> i32 {
     let _g = match Guard::enter() {
         Ok(g) => g,
@@ -120,6 +134,8 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
     let mut input = String::new();
     let mut sel = 0usize;
     let mut moved = false;
+    let mut asking = false; // enter on a new name while worktree_on_create is unset: y/n question
+    let (mut wt, wt_env) = wt_state(cfg);
     let chosen: Option<String>;
     loop {
         let cands = candidates(cfg, &zox, &input);
@@ -145,8 +161,14 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
         } else {
             st.fg("warn_text", &format!("{} {}", cfg.text("new_create"), home_rel(&target)))
         };
-        f += &format!("{status}\r\n\r\n");
-        let rows = h.saturating_sub(6).max(3);
+        let wt_line = if asking {
+            st.fg("warn_text", &cfg.text("new_wt_ask_q"))
+        } else {
+            let key = format!("new_wt_{wt}{}", if wt_env { "_env" } else { "" });
+            st.dim(&cfg.text(&key))
+        };
+        f += &format!("{status}\r\n{wt_line}\r\n\r\n");
+        let rows = h.saturating_sub(7).max(3);
         let top = sel.saturating_sub(rows.saturating_sub(1));
         for (i, c) in cands.iter().enumerate().skip(top).take(rows) {
             let c: String = c.chars().take(w.saturating_sub(4)).collect();
@@ -182,10 +204,30 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
             continue;
         }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        if asking {
+            match k.code {
+                KeyCode::Char('y') | KeyCode::Char('n') => {
+                    wt_save(cfg, k.code == KeyCode::Char('y'));
+                    chosen = Some(target);
+                    break;
+                }
+                KeyCode::Esc => asking = false,
+                _ => {}
+            }
+            continue;
+        }
         match (k.code, ctrl) {
+            (KeyCode::Char('t'), true) if !wt_env => {
+                wt_save(cfg, wt != "on");
+                wt = wt_state(cfg).0;
+            }
             (KeyCode::Esc, _) | (KeyCode::Char('c'), true) | (KeyCode::Char('q'), true) => return 0,
             (KeyCode::Enter, _) => {
                 if input.trim().is_empty() && !moved {
+                    continue;
+                }
+                if wt == "ask" && !Path::new(&target).exists() {
+                    asking = true;
                     continue;
                 }
                 chosen = Some(target);

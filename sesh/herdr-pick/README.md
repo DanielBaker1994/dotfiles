@@ -5,8 +5,9 @@ and `prefix+n` (new space).
 
 ## Worktrees
 
-`worktree` (shell) or prefix+n with a new name (when `worktree_on_create = true` in
-`~/external/.bashrc`): pick repos, makes `~/jira/NAME/<repo>`; a plain name without
+`worktree` (shell) or prefix+n with a new name (when worktrees are on: the popup's
+top line says so, `^t` flips it, unset asks y/n once and saves `worktree_on_create` in
+`~/external/dotfiles.toml`; env `WORKTREE_ON_CREATE` wins): pick repos, makes `~/jira/NAME/<repo>`; a plain name without
 worktrees makes `~/jira/NAME`. Script: `bash/worktree.sh`.
 Check it all: `~/.dotfiles/setup.sh check`.
 

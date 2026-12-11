@@ -4,9 +4,10 @@
 #   worktree.sh PAY-1234 ~/src/twigly ~/src/bansho
 #   worktree.sh --hook PAY-1234                  (herdr prefix+n new space; exit 3 = worktree_on_create off)
 #   worktree.sh --settings                       (prints worktree_on_create, base, Twigly script; for setup.sh check)
-# Settings (env wins): worktree_on_create in ~/external/dotfiles.toml (WORKTREE_ON_CREATE), base = Twigly's
-#   worktree_base in ~/external/twigly.toml (WORKTREE_BASE), TWIGLY_SCRIPT. An old `export WORKTREE_ON_CREATE=`
-#   line in ~/external/.bashrc still counts until ./setup.sh fix moves it.
+#   worktree.sh --state | --set true|false       (prefix+n top line: "on|off env|file" or "ask"; ^t / y-n save it)
+# Settings (env wins): worktree_on_create in ~/external/dotfiles.toml (WORKTREE_ON_CREATE; unset = prefix+n
+#   asks y/n once and saves it), base = Twigly's worktree_base in ~/external/twigly.toml (WORKTREE_BASE),
+#   TWIGLY_SCRIPT. An old `export WORKTREE_ON_CREATE=` line in ~/external/.bashrc counts until ./setup.sh fix.
 # Log of every run: ~/Library/Logs/dotfiles/worktree.log   Check: ~/.dotfiles/setup.sh check
 set -euo pipefail
 log="$HOME/Library/Logs/dotfiles/worktree.log"
@@ -14,12 +15,30 @@ mkdir -p "${log%/*}"
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$log"; }
 # toml FILE KEY: KEY's value (quotes + trailing comment stripped)
 toml() { { sed -nE "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null || true; } | tail -1 | sed -E 's/[[:space:]]*#.*$//; s/^"(.*)"$/\1/'; }
-on=${WORKTREE_ON_CREATE:-$(toml "$HOME/external/dotfiles.toml" worktree_on_create)}
+settings="$HOME/external/dotfiles.toml"
+if [[ ${1:-} == --set ]]; then
+    [[ ${2:-} == true || ${2:-} == false ]] || { echo "usage: worktree.sh --set true|false" >&2; exit 2; }
+    mkdir -p "${settings%/*}"
+    if grep -qsE '^[[:space:]]*worktree_on_create[[:space:]]*=' "$settings"; then
+        sed -i '' -E "s/^[[:space:]]*worktree_on_create[[:space:]]*=.*/worktree_on_create = $2/" "$settings"
+    else
+        printf '\n# prefix+n: make Twigly worktrees for a new space (^t in prefix+n flips it)\nworktree_on_create = %s\n' "$2" >>"$settings"
+    fi
+    say "worktree_on_create = $2 (saved by prefix+n)"
+    exit
+fi
+src=env
+on=${WORKTREE_ON_CREATE:-}
+[[ -n $on ]] || { src=file; on=$(toml "$settings" worktree_on_create); }
 [[ -n $on ]] || on=$({ cat "$HOME/external/.bash_profile" "$HOME/external/.bashrc" 2>/dev/null || true; } |
     sed -nE 's/^[[:space:]]*(export[[:space:]]+)?WORKTREE_ON_CREATE=//p' | tail -1 | tr -d "\"'")
 base=${WORKTREE_BASE:-$(toml "$HOME/external/twigly.toml" worktree_base)}; base=${base:-~/jira}; base=${base/#\~/$HOME}
 twigly=${TWIGLY_SCRIPT:-/Applications/Twigly.app/Contents/Resources/twigly-wt.sh}
 [[ ${1:-} == --settings ]] && { printf '%s\n' "$on" "$base" "$twigly"; exit; }
+if [[ ${1:-} == --state ]]; then
+    case $on in true) echo "on $src" ;; "") echo ask ;; *) echo "off $src" ;; esac
+    exit
+fi
 trap 'say "exit $?"' EXIT
 say "---- worktree.sh $* (base=$base twigly=$twigly)"
 hook=0
