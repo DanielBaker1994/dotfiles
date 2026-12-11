@@ -164,8 +164,10 @@ pub fn run(cfg: &Config, st: &Style) -> i32 {
         let wt_line = if asking {
             st.fg("warn_text", &cfg.text("new_wt_ask_q"))
         } else {
+            // the on/off/not set word stands out (token wt_state), the rest is dim
             let key = format!("new_wt_{wt}{}", if wt_env { "_env" } else { "" });
-            st.dim(&cfg.text(&key))
+            let word = st.bold(&st.fg("wt_state", &cfg.text(&format!("new_wt_word_{wt}"))));
+            cfg.text(&key).split("{state}").map(|p| st.dim(p)).collect::<Vec<_>>().join(&word)
         };
         f += &format!("{status}\r\n{wt_line}\r\n\r\n");
         let rows = h.saturating_sub(7).max(3);
