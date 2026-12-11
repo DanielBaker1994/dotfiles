@@ -51,7 +51,8 @@ on-window-detected = [
 { if = 'test %{app-bundle-id} = org.jkiss.dbeaver.core.product', run = ['move-node-to-workspace 3'] },
 { if = 'test %{app-bundle-id} = com.microsoft.Excel', run = ['move-node-to-workspace 8'] },
 { if = 'test %{app-bundle-id} = com.google.Chrome', run = ['move-node-to-workspace Y'] },
-{ if = 'test %{app-bundle-id} = com.microsoft.Outlook', run = ['move-node-to-workspace M'] },
+# Outlook: pop-out drafts open side by side with the main window, not stacked
+{ if = 'test %{app-bundle-id} = com.microsoft.Outlook', run = ['move-node-to-workspace M', 'layout h_tiles'] },
 { if = 'test %{app-bundle-id} = com.apple.MobileSMS', run = ['move-node-to-workspace M'] },
 # Webex (Cisco Spark) -> W, Citrix (virtual machine) -> 9. Every window they
 # open (chat popups, image viewers, call windows) is stacked there the same way.
