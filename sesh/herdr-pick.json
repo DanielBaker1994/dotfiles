@@ -332,7 +332,9 @@
       "flash_to": "base",
       "error_text": "danger",
       "ok_text": "success",
-      "wt_state": "danger",
+      "wt_on": "success",
+      "wt_off": "danger",
+      "wt_ask": "warning",
       "warn_text": "warning"
     },
     "selection_edge_glyph": "▌",
