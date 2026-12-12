@@ -154,6 +154,8 @@ rex.action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
   run = function(ctx)
+    local tf = io.open(HOME .. "/Library/Caches/dotfiles/pick-trace", "r")   -- timing trace (see pick.sh)
+    if tf then tf:close(); rex.exec({ "/usr/bin/perl", "-MTime::HiRes=time", "-e", 'open F,">>",shift; printf F "key %.6f\n", time', HOME .. "/Library/Caches/dotfiles/pick-trace" }) end
     local w = window_of(ctx)
     if not w then return rex.client.queue("session.switch") end   -- session without a tab: Rex's own switcher
     assert(rex.session.new_layer{

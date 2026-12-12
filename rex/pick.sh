@@ -71,6 +71,7 @@ rows() {
 
 # preview KIND ID PATH CMD: a live session's focused pane, else the folder
 preview() {
+    [ -f "$HOME/Library/Caches/dotfiles/pick-trace" ] && echo "preview $EPOCHREALTIME" >>"$HOME/Library/Caches/dotfiles/pick-trace"
     if [ "$1" = live ]; then
         local b
         b="$(rex session inspect "$2" --json 2>/dev/null | jq -r '.active_window_id as $a | .windows[] | select(.window_id == $a) | .focused_block_id')"
@@ -138,9 +139,9 @@ case "${1:-}" in
     -h|--help) sed -n '2,6p' "$self"; exit ;;
 esac
 client=${1:-}
-# timing: touch ~/Library/Caches/dotfiles/pick-trace, open prefix+w, read the file (start / rows loaded, epoch s)
+# timing: touch ~/Library/Caches/dotfiles/pick-trace, press prefix+w; file gets key (init.lua) / start / ui / preview / loaded, epoch s
 trace="$HOME/Library/Caches/dotfiles/pick-trace"; tbind=()
-[ -f "$trace" ] && { echo "start $EPOCHREALTIME" >>"$trace"; tbind=(--bind "load:execute-silent(echo loaded \$EPOCHREALTIME >> '$trace')"); }
+[ -f "$trace" ] && { echo "start $EPOCHREALTIME" >>"$trace"; tbind=(--bind "start:execute-silent(echo ui \$EPOCHREALTIME >> '$trace')" --bind "load:execute-silent(echo loaded \$EPOCHREALTIME >> '$trace')"); }
 pick="$(rows all | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
     --delimiter=$'\t' --with-nth=5 --prompt='⚡ ' --border-label=' sessions ' \
     --header='enter open · esc close · ^n/^p move · ^a all · ^s live · ^x folders · ^d kill · ⇄ = ssh host' \
