@@ -1,6 +1,6 @@
 -- ~/.config/rex/init.lua  (tracked at ~/.dotfiles/rex/init.lua; ./setup.sh links it)
 -- Leader is ctrl+b. prefix+w = session picker (rex/pick.sh, fzf in a float),
--- prefix+n = new named session (+ Twigly worktrees), prefix+, / . / $ = rename tab / pane / session.
+-- prefix+n = new session popup (rex/pick.sh --newprompt: readline keys, suggestions, ~/jira/<date> default, Twigly worktrees), prefix+, / . / $ = rename tab / pane / session.
 
 -- ============================================================ basics
 -- Cmd+K clears the focused terminal (Rex's canonical clear).
@@ -131,8 +131,6 @@ local TERM_SHELL = "com.superlogical.terminal.shell"
 local ENV = { env = { PATH = HOME .. "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" } }
 
 local function sh(argv) local r = rex.exec(argv, ENV); return r and r.ok, r and (r.stdout or ""):gsub("%s+$", "") or "" end
-local function expand(p) return (p:gsub("^~", HOME)) end
-local function is_dir(p) return rex.exec({ "/bin/test", "-d", p }).ok end
 
 -- the window holding ctx.block_id (else the active one)
 local function window_of(ctx)
@@ -170,36 +168,19 @@ rex.action{
 -- worktree_on_create as bash/worktree.sh sees it: "on …" | "off …" | "ask"
 local function wt_state() local _, s = sh({ DOT .. "/bash/worktree.sh", "--state" }); return s end
 
--- prefix+n: asks name (+ worktrees y/n once, + repos), then pick.sh --new makes ~/jira/NAME and opens it
+-- prefix+n: popup running `pick.sh --newprompt` (fzf as a readline line editor with suggestions; empty ⏎ = ~/jira/<date>;
+-- then worktrees y/n + repos); pick.sh makes ~/jira/NAME and opens it itself
 rex.action{
   name = "new_session",
   title = "New Named Session",
   run = function(ctx)
-    local state = wt_state()
-    local input = rex.ui.input{ title = "New session", placeholder = "TICKET or ~/dir",
-      confirm = "Create" .. (state:match("^on") and " + worktrees" or "") }
-    if not input or input:match("^%s*$") then return end
-    input = input:gsub("^%s+", ""):gsub("%s+$", ""):gsub("/$", "")
-    local argv = { PICK, "--new", ctx.client_id or "", input }
-    if not is_dir(expand(input)) then
-      if state == "ask" then
-        local yes = rex.ui.pick{ title = "Make Twigly worktrees for new sessions? (saved; flip: New Session Worktrees On/Off)",
-          items = { { id = "true", title = "Yes, worktrees" }, { id = "false", title = "No, plain folder" } } }
-        if not yes then return end
-        sh({ DOT .. "/bash/worktree.sh", "--set", yes }); state = yes == "true" and "on" or "off"
-      end
-      if state:match("^on") then
-        local items = {}
-        for line in io.lines(HOME .. "/external/twigly.toml") do
-          local repo = line:match('^path = "(.*)"$')
-          if repo then items[#items + 1] = { id = repo, title = repo, selected = true } end
-        end
-        local repos = #items > 0 and rex.ui.pick{ title = "Repos for " .. input:match("([^/]+)$"), items = items, multiple = true } or nil
-        if repos == nil and #items > 0 then return end   -- esc
-        for _, r in ipairs(repos or {}) do argv[#argv + 1] = r end
-      end
-    end
-    assert(rex.exec.start(argv, { env = ENV.env, detach = true }))
+    local w = window_of(ctx)
+    if not w then return end
+    assert(rex.session.new_layer{
+      session_id = ctx.session_id, window_id = w.window_id, bounds = { 0.12, 0.1, 0.76, 0.8 }, focus = true,
+      layout = rex.layout.block{ flavor = TERM_SHELL, label = "new session",
+        options = { command = { PICK, "--newprompt", ctx.client_id or "" }, shell = "none", exit = { on_completion = true } } },
+    })
   end,
 }
 
