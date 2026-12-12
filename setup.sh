@@ -61,6 +61,7 @@ LINKS=(
     ".config/borders/bordersrc|borders/bordersrc"
     ".local/bin/mdgen|markdown_generator/mdgen.py"
     ".local/bin/rexssh|rex/rexssh.py"
+    ".local/bin/rexclaude|rex/rexclaude.sh"
 )
 STALE_LINKS=(
     .kitty .config/kitty tmux_connect.sh .local/bin/apps-update .tmux.conf .config/herdr/config.toml
@@ -382,7 +383,7 @@ EOF
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
 # st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
-ITEMS="deps node links settings rex bansho twigly murmur lens sudo macos"
+ITEMS="deps node links settings rex herdr bansho twigly murmur lens sudo macos"
 
 st_deps() {
     local d w m=()
@@ -397,7 +398,7 @@ fix_links() { links_fix; }
 st_settings() { settings_check >/dev/null 2>&1 && echo "ok|worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache)" || echo "bad|dotfiles.toml missing or has an old/unknown key"; }
 fix_settings() { settings_fix; }
 # rex: the app settings our Ghostty/herdr config had, Remote Control (prefix+w/n/a/s switch sessions),
-# ~/external/rex/ssh-hosts.toml (rexssh hosts), and no Claude statusLine left on the deleted herdr script.
+# ~/external/rex/ssh-hosts.toml (rexssh hosts), and Claude's statusLine = rex/claude-status.sh (tokens + plan limits on the tab).
 # Each setting: stored key | stored value | app action that sets it | its value (applied with `rex do`; Rex not running: defaults write)
 REX_DOMAIN=com.superlogical.rex
 REX_SETTINGS=(
@@ -416,7 +417,8 @@ REX_SETTINGS=(
 )
 REX_THEME="$DOT/rex/themes/tokyonight-night"
 REX_SSH_HOSTS="$HOME/external/rex/ssh-hosts.toml"
-statusline_herdr() { jq -r '.statusLine.command // ""' "$HOME/.claude/settings.json" 2>/dev/null | grep -q herdr; }
+STATUSLINE_CMD='$HOME/.dotfiles/rex/claude-status.sh'
+statusline_ok() { ! command -v claude >/dev/null || [ "$(jq -r '.statusLine.command // ""' "$HOME/.claude/settings.json" 2>/dev/null)" = "$STATUSLINE_CMD" ]; }
 rex_gaps() {
     local g=() l key want
     [ -e /Applications/Rex.app ] || { echo "Rex.app not installed"; return; }
@@ -426,7 +428,7 @@ rex_gaps() {
     done
     [[ "$(defaults read "$REX_DOMAIN" Workspace.darkThemeID 2>/dev/null)" == custom-* ]] || g+=("theme not TokyoNight Night")
     [ -f "$REX_SSH_HOSTS" ] || g+=("$(tl "$REX_SSH_HOSTS") missing")
-    statusline_herdr && g+=("Claude statusLine runs deleted herdr script")
+    statusline_ok || g+=("Claude statusLine is not rex/claude-status.sh")
     (IFS=','; echo "${g[*]}")
 }
 rex_check() {
@@ -448,8 +450,19 @@ fix_rex() {
     done
     [[ "$(defaults read "$REX_DOMAIN" Workspace.darkThemeID 2>/dev/null)" == custom-* ]] || try rex do client.theme.import path="$REX_THEME"
     if [ ! -f "$REX_SSH_HOSTS" ]; then run mkdir -p "${REX_SSH_HOSTS%/*}" && run cp "$DOT/rex/ssh-hosts.example.toml" "$REX_SSH_HOSTS"; fi
-    statusline_herdr &&
-        run python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.pop("statusLine",None); open(p+".tmp","w").write(json.dumps(d,indent=2)+"\n"); __import__("os").replace(p+".tmp",p)' "$HOME/.claude/settings.json"
+    statusline_ok || { run mkdir -p "$HOME/.claude"
+        run python3 -c 'import json,os,sys; p,c=sys.argv[1],sys.argv[2]; d=json.load(open(p)) if os.path.exists(p) else {}; d["statusLine"]={"type":"command","command":c}; open(p+".tmp","w").write(json.dumps(d,indent=2)+"\n"); os.replace(p+".tmp",p)' "$HOME/.claude/settings.json" "$STATUSLINE_CMD"; }
+    return 0
+}
+# herdr is retired (Rex replaced it): leftovers on this Mac, removed only after the menu's question.
+# Lens still calls herdr for "SSH to server…" and its warm Grammar agent (falls back to claude -p) until it moves to Rex.
+HERDR_LEFTOVERS=("/Applications/Herdr.app" "$HOME/.local/bin/herdr" "$HOME/.config/herdr" "$HOME/.local/state/herdr")
+herdr_left() { local f; for f in "${HERDR_LEFTOVERS[@]}"; do [ -e "$f" ] && echo "$f"; done; return 0; }
+st_herdr() { local l; l="$(herdr_left | wc -l | tr -d ' ')"; ((l)) && echo "bad|$l herdr leftovers (retired; Lens SSH spaces still use it)" || echo "ok|retired, nothing left"; }
+fix_herdr() {
+    local f
+    try pkill -x herdr
+    while IFS= read -r f; do [ -n "$f" ] && run rm -rf "$f"; done < <(herdr_left)
     return 0
 }
 # latest_tag owner/repo: the newest release tag (rN-sha), empty when offline
@@ -506,7 +519,7 @@ fix_macos() {
     run defaults write com.apple.spaces spans-displays -bool true
 }
 title() { case $1 in deps) echo "Dependencies" ;; node) echo "mdgen node helpers" ;; links) echo "Symlinks + ~/external files" ;;
-    settings) echo "Settings (~/external/dotfiles.toml)" ;; rex) echo "Rex terminal" ;;
+    settings) echo "Settings (~/external/dotfiles.toml)" ;; rex) echo "Rex terminal" ;; herdr) echo "herdr leftovers (retired)" ;;
     sudo) echo "sudo cache" ;; macos) echo "macOS settings" ;; *) echo "$1 (app)" ;; esac; }
 
 # run_items NAME...: each fix under a heading; a failure is reported and the rest still run
@@ -519,7 +532,7 @@ run_items() {
 # ---- install: every item, no questions (the apps ask once unless -y) ----
 
 install() {
-    local todo; read -ra todo <<<"$ITEMS"
+    local todo; read -ra todo <<<"${ITEMS/herdr /}"   # herdr removal deletes apps: only from the menu, after its question
     dry || sudo_keepalive || exit 1   # one password prompt for the whole run
     if ! dry && [ ! -t 0 ]; then   # the apps need a person for the privacy panes
         todo=(deps node links settings rex sudo macos); echo "Non-interactive: skipping the apps. Run: $DOT/setup.sh apps"

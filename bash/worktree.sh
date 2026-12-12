@@ -2,7 +2,6 @@
 # worktree.sh: Twigly worktrees in $WORKTREE_BASE/NAME/<repo> (default ~/jira); prints the folder.
 #   worktree.sh                                  (asks name, pick repos with fzf: space/tab select several)
 #   worktree.sh PAY-1234 ~/src/twigly ~/src/bansho
-#   worktree.sh --hook PAY-1234                  (exit 3 = worktree_on_create off; Rex prefix+n checks --state itself)
 #   worktree.sh --settings                       (prints worktree_on_create, base, Twigly script; for setup.sh check)
 #   worktree.sh --state | --set true|false       (Rex prefix+n title: "on|off env|file" or "ask"; its y/n saves it)
 # Settings (env wins): worktree_on_create in ~/external/dotfiles.toml (WORKTREE_ON_CREATE; unset = prefix+n
@@ -41,14 +40,6 @@ if [[ ${1:-} == --state ]]; then
 fi
 trap 'say "exit $?"' EXIT
 say "---- worktree.sh $* (base=$base twigly=$twigly)"
-hook=0
-if [[ ${1:-} == --hook ]]; then
-    hook=1
-    shift
-    say "worktree_on_create=${on:-<not set>}"
-    [[ $on == true ]] || exit 3
-fi
-
 name=${1:-}
 repos=("${@:2}")
 [[ -n $name ]] || read -rp "ticket name: " name
@@ -59,7 +50,7 @@ if ((${#repos[@]} == 0)); then
             --prompt="repos for $name > " --header='all selected   space/tab: untick   ctrl-a: none/all   enter: create')
 fi
 say "repos: ${repos[*]:-<none picked>}"
-((${#repos[@]})) || { ((hook)) && exit 3; exit 1; }  # esc in prefix+n = plain folder
+((${#repos[@]})) || exit 1
 [[ -x $twigly ]] || { say "no Twigly script at $twigly"; echo "worktree: no Twigly script at $twigly" >&2; exit 1; }
 
 args=()

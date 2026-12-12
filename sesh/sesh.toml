@@ -1,7 +1,6 @@
-# Machine-local sessions (e.g. the private ~/src/home_server repo symlinks its
-# sessions file here). sesh-created.toml (not in git) = prefix+n spaces + ^o in prefix+w
-# (^d on a saved row in prefix+w removes one). sesh PANICS if an import is missing, so the dotfiles
-# setup (setup.sh fix) creates an empty ~/external/sesh.toml when there is none.
+# Sessions listed by Rex prefix+w (rex/pick.sh reads `sesh list -c`). Machine-local ones are imported:
+# ~/external/sesh.toml (the private ~/src/home_server links its sessions there) and sesh-created.toml
+# (Rex prefix+n saves new sessions there). sesh PANICS if an import is missing: setup.sh fix creates them.
 import = ["~/external/sesh.toml", "~/external/sesh-created.toml"]
 
 [[session]]

@@ -17,9 +17,6 @@ local enabled, timer, last = false, nil, nil
 local ESC = '\27'
 
 local function write(seq)
-    if vim.env.TMUX then -- tmux passthrough wrapper
-        seq = ESC .. 'Ptmux;' .. seq:gsub(ESC, ESC .. ESC) .. ESC .. '\\'
-    end
     -- stderr is the pane's terminal (more reliable than opening /dev/tty)
     pcall(vim.api.nvim_chan_send, vim.v.stderr, seq)
 end

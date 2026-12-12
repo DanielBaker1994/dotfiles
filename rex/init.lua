@@ -1,5 +1,5 @@
 -- ~/.config/rex/init.lua  (tracked at ~/.dotfiles/rex/init.lua; ./setup.sh links it)
--- Leader is ctrl+b (the old herdr/tmux keys). prefix+w = session picker (rex/pick.sh, fzf in a float),
+-- Leader is ctrl+b. prefix+w = session picker (rex/pick.sh, fzf in a float),
 -- prefix+n = new named session (+ Twigly worktrees), prefix+, / . / $ = rename tab / pane / session.
 
 -- ============================================================ basics
@@ -11,7 +11,7 @@ rex.bind("shift+cmd+k", "session.switch")
 -- ctrl+b twice sends a literal ctrl+b to the focused program (prefix-prefix).
 rex.bind("ctrl+b>ctrl+b", "pane.send_key", { key = "ctrl+b" })
 
--- ============================================================ vim-aware HJKL (tmux is_vim / herdr vim-nav)
+-- ============================================================ vim-aware HJKL
 -- Forward the key into the editor when vim/nvim/vi owns the focused pane;
 -- otherwise move Rex pane focus. Bound as a Lua function (not an action) so we
 -- control "handled" explicitly: returning true consumes the key, returning
@@ -47,21 +47,20 @@ rex.bind("ctrl+l", vim_nav("right"))
 rex.bind("ctrl+b>h", "pane.focus", { direction = "left",  wrap = false })
 rex.bind("ctrl+b>j", "pane.focus", { direction = "down",  wrap = false })
 rex.bind("ctrl+b>k", "pane.focus", { direction = "up",    wrap = false })
--- prefix+l is "last tab" below (herdr focus_pane_right is empty; ctrl+l navigates)
+-- prefix+l is "last tab" below (ctrl+l navigates right)
 rex.bind("ctrl+b>o", "pane.focus_next")
 
 -- ============================================================ splits
--- herdr: prefix+- horizontal (stacked), prefix+| vertical (side by side);
--- tmux legacy % and ".
+-- prefix+- stacked, prefix+| side by side (also % and ").
 rex.bind("ctrl+b>-", "pane.split", { direction = "down" })
 rex.bind("ctrl+b>shift+\\", "pane.split", { direction = "right" }) -- |
 rex.bind("ctrl+b>shift+5", "pane.split", { direction = "right" })  -- %
 rex.bind("ctrl+b>shift+'", "pane.split", { direction = "down" })   -- "
 
 -- ============================================================ tabs / windows
-rex.bind("ctrl+b>c", "client.tab.new")                 -- tmux new window
-rex.bind("ctrl+b>t", "client.tab.new")                 -- herdr new tab
-rex.bind("ctrl+b>p", "client.tab.previous")            -- tmux previous window
+rex.bind("ctrl+b>c", "client.tab.new")
+rex.bind("ctrl+b>t", "client.tab.new")
+rex.bind("ctrl+b>p", "client.tab.previous")
 rex.bind("ctrl+b>,", "client.tab.rename")              -- ,
 rex.bind("ctrl+b>shift+7", "client.tab.close")         -- & (kill window)
 rex.bind("ctrl+b>shift+.", "client.tab.move.forward")  -- > (swap/move right)
@@ -77,19 +76,13 @@ rex.bind("ctrl+b>8", "client.tab.goto", { index = 8 })
 rex.bind("ctrl+b>9", "client.tab.goto", { index = 9 })
 
 -- ============================================================ last tab / last workspace
--- herdr: prefix+l = last tab (previous window in THIS workspace/session);
---        prefix+shift+l = last workspace (previous session).
--- Rex's focus history walks every focus change including pane focus, so a bare
--- navigate.back lands on the last PANE. Skip same-window / same-session hops
--- with focus_history.reverse's filters instead.
-
 local function current_window_id(ctx)
   local d = rex.session.describe_block{ block_id = ctx.block_id }
   if d == nil or d.block == nil then return nil end
   return d.block.window_id
 end
 
--- prefix+l / prefix+L flip between the last two tabs / sessions (tmux last-window). The first press uses the
+-- prefix+l / prefix+L flip between the last two tabs / sessions. The first press uses the
 -- app's back history (client.navigate.back); after that the pair is remembered here and flipped.
 local flip_tabs, flip_sessions = {}, {}   -- flip_tabs per session
 
@@ -120,8 +113,8 @@ rex.action{
   end,
 }
 
-rex.bind("ctrl+b>l", "last_tab")              -- herdr: last tab (tmux last window)
-rex.bind("ctrl+b>shift+l", "last_workspace")  -- herdr: last workspace
+rex.bind("ctrl+b>l", "last_tab")
+rex.bind("ctrl+b>shift+l", "last_workspace")
 
 -- ============================================================ panes
 rex.bind("ctrl+b>z", "pane.zoom")
@@ -166,7 +159,8 @@ rex.action{
     assert(rex.session.new_layer{
       session_id = ctx.session_id, window_id = w.window_id, bounds = { 0.06, 0.06, 0.88, 0.88 }, focus = true,
       layout = rex.layout.block{ flavor = TERM_SHELL, label = "sessions",
-        options = { command = { PICK, ctx.client_id or "" }, exit = { on_completion = true } } },
+        -- shell = "none": run pick.sh directly, no login shell + profile first (pick.sh sets its own PATH)
+        options = { command = { PICK, ctx.client_id or "" }, shell = "none", exit = { on_completion = true } } },
     })
   end,
 }
@@ -219,7 +213,7 @@ rex.action{
 rex.bind("ctrl+b>w", "pick_session")
 rex.bind("ctrl+b>n", "new_session")
 rex.bind("ctrl+b>shift+s", "session.switch")         -- Rex's own switcher
-rex.bind("ctrl+b>shift+4", "session.rename")         -- $ (tmux)
+rex.bind("ctrl+b>shift+4", "session.rename")         -- $
 rex.bind("ctrl+b>.", "pane.rename")
 rex.bind("ctrl+b>g", "pane.go_to")                   -- Go to Anything
 -- title row like Ghostty's hidden titlebar: cycles always / on hover / hidden (setup.sh: hidden, tabs in left sidebar)
@@ -228,17 +222,15 @@ rex.bind("ctrl+b>b", "client.sidebar.toggle")        -- show/hide the tab sideba
 
 -- ============================================================ copy mode / paste / help
 rex.bind("ctrl+b>[", "pane.copy_mode.enter")
-rex.bind("ctrl+b>shift+/", "pane.copy_mode.enter") -- ? (herdr copy_mode)
-rex.bind("ctrl+b>/", "client.palette.toggle")      -- / (herdr help -> command palette)
+rex.bind("ctrl+b>shift+/", "pane.copy_mode.enter") -- ?
+rex.bind("ctrl+b>/", "client.palette.toggle")      -- / command palette
 rex.bind("ctrl+b>]", "pane.paste")
 
 
 -- ============================================================ layout cycle -> rebalance
--- tmux next-layout / herdr cycle-layout have no Rex equivalent.
 
--- herdr prefix+e (edit scrollback) -> copy mode (read scrollback)
 
--- ============================================================ herdr plugins, ported
+-- ============================================================ copy paths/output, scrollback, agents, layouts
 -- popup(ctx, label, argv[, bounds]): a float over the current tab running argv; it closes when argv exits
 local function popup(ctx, label, argv, bounds)
   local w = window_of(ctx)
@@ -363,7 +355,7 @@ rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-tabs.pid
   .. '[ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; echo $$ > "$p"; exec rex do --all "$1"', "sh", DOT .. "/rex/tabs.lua" },
   { detach = true, env = { PATH = ENV.env.PATH .. ":" .. HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS" } })
 
--- ============================================================ resize mode (herdr prefix+r)
+-- ============================================================ resize mode (prefix+r)
 rex.mode("resize", { exclusive = true })
 rex.bind("ctrl+b>r", "client.mode.enter", { name = "resize" })
 
