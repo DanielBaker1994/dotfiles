@@ -1,11 +1,13 @@
 -- tabs.lua: number every tab by its position ("1 dotfiles", "2 api"), so prefix+1..9 match what you see.
 --   rex do --all ~/.dotfiles/rex/tabs.lua     (init.lua starts it once; renaming a tab keeps the number)
 -- Unnamed tabs get their focused pane's folder; a name you give (prefix+,) is kept after the number.
--- A pane running Claude adds " (82k)": tokens in its context (written by rex/claude-status.sh).
+-- A pane running Claude adds " (82k med)": tokens in its context + effort level (written by rex/claude-status.sh).
 
 -- the name part of a label: "" for Rex's default "Window 1a2b3c4d" or a bare number
 local function base(label, pwd_name)
-  local b = (label or ""):gsub(" ◆ .*$", ""):gsub(" %(%d+k?%)$", ""):gsub("^%d+ ", "")   -- ◆: older format
+  local b = (label or ""):gsub(" ◆ .*$", "")   -- ◆: older format
+  repeat local n; b, n = b:gsub(" %(%d+k?[ %a]*%)$", "") until n == 0   -- every token suffix
+  b = b:gsub("^%d+ ", "")
   if b:match("^Window %x+$") or b:match("^%d+$") then return "" end
   if pwd_name and b == pwd_name then return "" end   -- our own folder label: recompute it
   return b
@@ -27,7 +29,7 @@ end
 
 local TOKENS = os.getenv("HOME") .. "/Library/Caches/dotfiles/claude-tokens/"
 
--- " (82k)" for the first pane in window w that still runs claude and has a statusLine file
+-- " (82k med)" for the first pane in window w that still runs claude and has a statusLine file
 local function tokens(sid, w)
   for _, layer in ipairs(w.layers or {}) do
     for _, b in ipairs(layer.blocks or {}) do

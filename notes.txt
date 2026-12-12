@@ -40,7 +40,7 @@ rexssh UAT1R --print   # the exact one-line ssh command, nothing run
 rexclaude ID   # Rex session "<repo> · <title>" in the conversation's folder, `claude --resume ID` typed (not run; --run runs it)
 ```
 
-Tabs: numbered in the left sidebar (rex/tabs.lua); a pane running Claude adds its context tokens, `1 .dotfiles (507k)`
+Tabs: numbered in the left sidebar (rex/tabs.lua); a pane running Claude adds its context tokens + effort, `1 .dotfiles (507k high)`
 (Claude statusLine = rex/claude-status.sh, set by setup.sh). herdr is retired: `./setup.sh` item `herdr` removes its leftovers.
 
 | Keys (prefix = ctrl+b) | Does |
