@@ -36,7 +36,9 @@ Rex prefix+n names the new session and says whether it makes worktrees too; unse
 ```bash
 prefix+w      # ctrl+b w: fzf popup of live Rex sessions + sesh.toml sessions + zoxide folders (rex/pick.sh)
 prefix+n      # new named session in ~/jira/NAME (Twigly worktrees when on), saved to ~/external/sesh-created.toml
-prefix+, . $  # rename tab / pane / session;  prefix+T cycles the toolbar (setup.sh keeps it hidden)
+prefix+t c    # new tab (tabs live in the left sidebar; prefix+b shows/hides it)
+prefix+l L    # flip to the last tab / last session
+prefix+, . $  # rename tab / pane / session;  prefix+T cycles the title row (setup.sh keeps it hidden)
 ```
 
 Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).

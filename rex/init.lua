@@ -89,14 +89,26 @@ local function current_window_id(ctx)
   return d.block.window_id
 end
 
+-- prefix+l / prefix+L flip between the last two tabs / sessions (tmux last-window). The first press uses the
+-- app's back history (client.navigate.back); after that the pair is remembered here and flipped.
+local flip_tabs, flip_sessions = {}, {}   -- flip_tabs per session
+
+local function flip_to(m, here, show)
+  local there = (m.to == nil or m.to == here) and m.from or nil
+  if there and there ~= here then
+    m.from, m.to = here, there
+    return show(there)
+  end
+  m.from, m.to = here, nil
+  rex.client.queue("client.navigate.back")
+end
+
 rex.action{
   name  = "last_tab",
   title = "Last Tab / Window",
   run   = function(ctx)
-    rex.call("focus_history.reverse", {
-      session_id    = ctx.session_id,        -- stay in this workspace
-      not_window_id = current_window_id(ctx), -- …but a different window than the current one
-    })
+    flip_tabs[ctx.session_id] = flip_tabs[ctx.session_id] or {}
+    flip_to(flip_tabs[ctx.session_id], current_window_id(ctx), function(id) rex.client.queue("session.select", { session_id = ctx.session_id, window_id = id }) end)
   end,
 }
 
@@ -104,9 +116,7 @@ rex.action{
   name  = "last_workspace",
   title = "Last Workspace / Session",
   run   = function(ctx)
-    rex.call("focus_history.reverse", {
-      not_session_id = ctx.session_id,       -- land in a different session
-    })
+    flip_to(flip_sessions, ctx.session_id, function(id) rex.client.queue("session.select", { session_id = id }) end)
   end,
 }
 
@@ -170,8 +180,8 @@ rex.action{
   title = "New Named Session",
   run = function(ctx)
     local state = wt_state()
-    local input = rex.ui.input{ title = "New session (worktrees: " .. (state:match("^%S+") or "?") .. ")",
-      placeholder = "ticket/name, or a folder path", confirm = "Create" }
+    local input = rex.ui.input{ title = "New session", placeholder = "TICKET or ~/dir",
+      confirm = "Create" .. (state:match("^on") and " + worktrees" or "") }
     if not input or input:match("^%s*$") then return end
     input = input:gsub("^%s+", ""):gsub("%s+$", ""):gsub("/$", "")
     local argv = { PICK, "--new", ctx.client_id or "", input }
@@ -212,8 +222,9 @@ rex.bind("ctrl+b>shift+s", "session.switch")         -- Rex's own switcher
 rex.bind("ctrl+b>shift+4", "session.rename")         -- $ (tmux)
 rex.bind("ctrl+b>.", "pane.rename")
 rex.bind("ctrl+b>a", "pane.go_to")                   -- Go to Anything
--- title bar like Ghostty's hidden titlebar: cycles always / on hover / hidden (setup.sh sets hidden)
+-- title row like Ghostty's hidden titlebar: cycles always / on hover / hidden (setup.sh: hidden, tabs in left sidebar)
 rex.bind("ctrl+b>shift+t", "client.setting.interface.toolbar.auto_hide_toolbar")
+rex.bind("ctrl+b>b", "client.sidebar.toggle")        -- show/hide the tab sidebar
 
 -- ============================================================ copy mode / paste / help
 rex.bind("ctrl+b>[", "pane.copy_mode.enter")

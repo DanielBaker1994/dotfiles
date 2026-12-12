@@ -401,23 +401,28 @@ statusline_herdr() { jq -r '.statusLine.command // ""' "$HOME/.claude/settings.j
 rex_gaps() {
     local g=()
     [ -e /Applications/Rex.app ] || { echo "Rex.app not installed"; return; }
-    [ "$(defaults read "$REX_DOMAIN" Workspace.toolbarBehavior 2>/dev/null)" = hidden ] || g+=("toolbar not hidden")
+    [ "$(defaults read "$REX_DOMAIN" Workspace.toolbarBehavior 2>/dev/null)" = hidden ] || g+=("title row not hidden")
+    [ "$(defaults read "$REX_DOMAIN" Workspace.tabStyle 2>/dev/null)" = vertical ] || g+=("tabs not in the left sidebar")
     [ "$(defaults read "$REX_DOMAIN" rex.client.remoteControl 2>/dev/null)" = 1 ] || g+=("Remote Control off (prefix+w/n can't switch sessions)")
     statusline_herdr && g+=("Claude statusLine runs deleted herdr script")
     (IFS=','; echo "${g[*]}")
 }
 rex_check() {
     local g; g="$(rex_gaps)"
-    [ -z "$g" ] && { ok "Rex: toolbar hidden, Remote Control on (prefix+w/n switch sessions)"; return 0; }
+    [ -z "$g" ] && { ok "Rex: tabs in left sidebar, title row hidden, Remote Control on (prefix+w/n switch sessions)"; return 0; }
     bad "Rex: $g" "$DOT/setup.sh  (item rex)"; return 1
 }
-st_rex() { local g; g="$(rex_gaps)"; [ -z "$g" ] && echo "ok|toolbar hidden, Remote Control on" || echo "bad|$g"; }
+st_rex() { local g; g="$(rex_gaps)"; [ -z "$g" ] && echo "ok|sidebar tabs, title row hidden, Remote Control on" || echo "bad|$g"; }
 fix_rex() {
     [ -e /Applications/Rex.app ] || { warn "install Rex.app by hand: https://www.superlogical.com/rex"; return 0; }
     # Remote Control: rex/pick.sh shows the picked session with `rex -C CLIENT do session.select` (applies at once)
     run defaults write "$REX_DOMAIN" rex.client.remoteControl -bool true
+    # tabs in the left sidebar (like herdr) + its title row hidden (like Ghostty); "hidden" with tabs above hides the tabs too
+    run defaults write "$REX_DOMAIN" Workspace.tabStyle -string vertical
+    run defaults write "$REX_DOMAIN" Workspace.sidebarPosition -string left
     run defaults write "$REX_DOMAIN" Workspace.toolbarBehavior -string hidden
-    try rex do client.setting.interface.toolbar.auto_hide_toolbar value=hidden   # now; the default above covers restarts
+    try rex do client.setting.interface.toolbar.layout value=left   # now; the defaults above cover restarts
+    try rex do client.setting.interface.toolbar.auto_hide_toolbar value=hidden
     statusline_herdr &&
         run python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.pop("statusLine",None); open(p+".tmp","w").write(json.dumps(d,indent=2)+"\n"); __import__("os").replace(p+".tmp",p)' "$HOME/.claude/settings.json"
     return 0
