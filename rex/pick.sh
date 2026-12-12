@@ -1,12 +1,45 @@
 #!/usr/bin/env bash
-# pick.sh: Rex prefix+w popup: fzf over live Rex sessions, sesh.toml sessions and zoxide folders; writes the pick to OUT.
-#   pick.sh OUT            (init.lua's pick_session runs it in a floating pane, then switches/creates the session)
-#   pick.sh --list [all|live|dirs]   the rows (tab-separated: kind, id, path, command, shown text)
-# OUT gets one line: "live<TAB>SESSION_ID" or "open<TAB>NAME<TAB>PATH<TAB>STARTUP_COMMAND".
+# pick.sh: Rex prefix+w/n. fzf over live Rex sessions, sesh.toml sessions and zoxide folders; shows the pick in the app.
+#   pick.sh CLIENT                    prefix+w popup (init.lua pick_session): enter opens, esc closes
+#   pick.sh --new CLIENT NAME [REPO…] prefix+n (init.lua new_session): ~/jira/NAME (Twigly worktrees with REPOs), open it
+# Showing a session = `rex -C CLIENT do session.select` (Rex Settings > General > Remote Control on; setup.sh checks it).
+# Log: ~/Library/Logs/dotfiles/rex-pick.log
 set -uo pipefail
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$REX_DIR"
 self="${BASH_SOURCE[0]}"
-G=$'\033[32m' D=$'\033[2m' N=$'\033[0m'
+log="$HOME/Library/Logs/dotfiles/rex-pick.log"
+mkdir -p "${log%/*}"
+say() { printf '%s %s\n' "$(date '+%FT%T')" "$*" >>"$log"; }
+G=$'\033[32m' D=$'\033[2m' R=$'\033[31m' N=$'\033[0m'
+
+# fail MSG: log it; in the popup also show it until a key is pressed
+fail() {
+    say "ERROR $*"
+    [ -t 1 ] && { printf '\n%s%s%s\n%s(log: %s; any key closes)%s' "$R" "$*" "$N" "$D" "${log/#"$HOME"/\~}" "$N"; read -rsn1; }
+    exit 1
+}
+
+# show CLIENT SESSION_ID: make the app show that session
+show() {
+    local out
+    out=$(rex ${1:+-C "$1"} do session.select session_id="$2" 2>&1) && { say "show $2"; return 0; }
+    fail "could not show the session: $out"
+}
+
+# open CLIENT NAME PATH CMD: the live session labelled NAME, else a new one in PATH running CMD (then a shell)
+open_entry() {
+    local client=$1 name=$2 path=$3 cmd=${4:-} id
+    id=$(rex ls --json | jq -r --arg n "$name" '[.sessions[] | select(.label == $n)][0].session_id // empty')
+    if [ -z "$id" ]; then
+        local argv=(rex new "$name" -c "${path/#\~/$HOME}" --window "$name" --json)
+        [ -n "$cmd" ] && argv+=(-- /bin/bash -c "$cmd; exec \"\${SHELL:-/bin/bash}\" -l")
+        id=$("${argv[@]}" 2>&1 | jq -r '.session_id // empty' 2>/dev/null)
+        [ -n "$id" ] || fail "rex new $name failed (path $path)"
+        say "created $name in $path${cmd:+ running $cmd}"
+    fi
+    show "$client" "$id"
+}
 
 rows() {
     local mode=${1:-all} live
@@ -35,23 +68,47 @@ preview() {
     if [ "$1" = live ]; then
         local b
         b="$(rex session inspect "$2" --json 2>/dev/null | jq -r '.active_window_id as $a | .windows[] | select(.window_id == $a) | .focused_block_id')"
-        [ -n "$b" ] && rex capture -b "$b" --trim 2>/dev/null | tail -n "${FZF_PREVIEW_LINES:-40}"
+        [ -n "$b" ] && rex capture -s "$2" -b "$b" --trim 2>/dev/null | tail -n "${FZF_PREVIEW_LINES:-40}"
     else
         [ -n "$4" ] && printf '$ %s\n\n' "$4"
         ls -1p "$3" 2>/dev/null | head -n 60
     fi
 }
 
+# new CLIENT NAME [REPO…]: folder path as is; else ~/jira/NAME, with Twigly worktrees when REPOs are given
+new_session() {
+    local client=$1 input=$2 path name base dir
+    shift 2
+    path="${input/#\~/$HOME}" name="${path##*/}"
+    say "---- new $input ${*:-}"
+    if [ ! -d "$path" ]; then
+        base=$("$HOME/.dotfiles/bash/worktree.sh" --settings | sed -n 2p)
+        path="${base:-$HOME/jira}/$name"
+        if (($#)); then
+            dir=$("$HOME/.dotfiles/bash/worktree.sh" "$name" "$@" 2>>"$log" | tail -1)
+            [ -d "$dir" ] && path=$dir || say "worktrees failed (see above): plain folder"
+        fi
+        mkdir -p "$path" || fail "can't create $path"
+    fi
+    zoxide add "$path" 2>/dev/null
+    # remember it for prefix+w unless sesh already knows the name
+    sesh list -c 2>/dev/null | grep -qxF -- "$name" ||
+        printf '\n[[session]]\nname = "%s"\npath = "%s"\n' "$name" "${path/#"$HOME"/\~}" >>"$HOME/external/sesh-created.toml"
+    open_entry "$client" "$name" "$path"
+}
+
 case "${1:-}" in
     --list) rows "${2:-all}"; exit ;;
     --preview) shift; preview "$@"; exit ;;
     --kill) rex kill "$2" >/dev/null 2>&1; exit ;;
-    "") sed -n '2,5p' "$self" >&2; exit 2 ;;
+    --new) shift; new_session "$@"; exit ;;
+    -h|--help) sed -n '2,6p' "$self"; exit ;;
 esac
-out=$1
+client=${1:-}
 pick="$(rows all | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
     --delimiter=$'\t' --with-nth=5 --prompt='⚡ ' --border-label=' sessions ' \
-    --header='enter open · ^a all · ^s live · ^x folders · ^d kill live session' \
+    --header='enter open · esc close · ^n/^p move · ^a all · ^s live · ^x folders · ^d kill' \
+    --bind 'ctrl-n:down,ctrl-p:up' \
     --bind "ctrl-a:change-prompt(⚡ )+reload('$self' --list all)" \
     --bind "ctrl-s:change-prompt(● )+reload('$self' --list live)" \
     --bind "ctrl-x:change-prompt(📁 )+reload('$self' --list dirs)" \
@@ -59,6 +116,5 @@ pick="$(rows all | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi 
     --preview "'$self' --preview {1} {2} {3} {4}" --preview-window='right,55%')" || exit 0
 # cut, not read: IFS=tab would merge the empty fields
 f() { cut -f"$1" <<<"$pick"; }
-kind=$(f 1) id=$(f 2) path=$(f 3) cmd=$(f 4)
-if [ "$kind" = live ]; then printf 'live\t%s\n' "$id" >"$out"
-else printf 'open\t%s\t%s\t%s\n' "$id" "$path" "$cmd" >"$out"; fi
+if [ "$(f 1)" = live ]; then show "$client" "$(f 2)"
+else open_entry "$client" "$(f 2)" "$(f 3)" "$(f 4)"; fi

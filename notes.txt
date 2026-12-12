@@ -40,6 +40,8 @@ prefix+, . $  # rename tab / pane / session;  prefix+T cycles the toolbar (setup
 ```
 
 Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).
+prefix+w/n need Rex Remote Control on (`setup.sh` sets it): Rex stops a config action after 30 s, so the
+popup (`rex/pick.sh`) switches sessions itself with `rex -C CLIENT do session.select`. Log: `~/Library/Logs/dotfiles/rex-pick.log`.
 ssh sessions: add `[[session]]` with `startup_command = "ssh HOST"` to `~/external/sesh.toml`; the Rex
 session takes that name (e.g. `media-stack 100`), so prefix+w jumps straight to it.
 

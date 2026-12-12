@@ -119,13 +119,15 @@ rex.bind("ctrl+b>shift+1", "pane.move_to_new_tab") -- ! break pane
 rex.bind("ctrl+b>x", "pane.close")
 
 -- ============================================================ sessions: picker, new, rename
+-- Actions only open the popup / ask the questions and return at once (Rex stops an action after 30 s);
+-- rex/pick.sh does the rest and shows the session with `rex -C CLIENT do session.select` (needs Remote Control on).
 local HOME = os.getenv("HOME")
 local DOT = HOME .. "/.dotfiles"
+local PICK = DOT .. "/rex/pick.sh"
 local TERM_SHELL = "com.superlogical.terminal.shell"
 local ENV = { env = { PATH = HOME .. "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" } }
 
 local function sh(argv) local r = rex.exec(argv, ENV); return r and r.ok, r and (r.stdout or ""):gsub("%s+$", "") or "" end
-local function sleep(s) rex.exec({ "/bin/sleep", tostring(s) }) end
 local function expand(p) return (p:gsub("^~", HOME)) end
 local function is_dir(p) return rex.exec({ "/bin/test", "-d", p }).ok end
 
@@ -144,95 +146,54 @@ local function window_of(ctx)
   end
 end
 
--- show session NAME (switch to a live one with that label, else create it in PATH running CMD)
-local function open_session(name, path, cmd)
-  for _, s in ipairs((rex.call("session.list", {}) or {}).sessions or {}) do
-    if s.label == name then return rex.client.queue("session.select", { session_id = s.session_id }) end
-  end
-  local opts = { cwd = expand(path or HOME) }
-  if cmd and cmd ~= "" then opts.command = { "/bin/bash", "-c", cmd .. '; exec "${SHELL:-/bin/bash}" -l' } end
-  local made = assert(rex.call("session.create", {
-    label = name,
-    initial_windows = { { window_label = name, layout = rex.layout.block{ flavor = TERM_SHELL, options = opts } } },
-  }))
-  rex.client.queue("session.select", { session_id = made.session_id })
-end
-
--- prefix+w: rex/pick.sh in a floating pane; when it closes, open what it wrote
+-- prefix+w: rex/pick.sh (fzf) in a floating pane; it switches/creates the session itself
 rex.action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
   run = function(ctx)
-    local out = os.tmpname(); os.remove(out)
     local w = window_of(ctx)
-    local layer = assert(rex.session.new_layer{
+    if not w then return rex.client.queue("session.switch") end   -- session without a tab: Rex's own switcher
+    assert(rex.session.new_layer{
       session_id = ctx.session_id, window_id = w.window_id, bounds = { 0.06, 0.06, 0.88, 0.88 }, focus = true,
       layout = rex.layout.block{ flavor = TERM_SHELL, label = "sessions",
-        options = { command = { DOT .. "/rex/pick.sh", out }, exit = { on_completion = true } } },
+        options = { command = { PICK, ctx.client_id or "" }, exit = { on_completion = true } } },
     })
-    local popup = layer.block_ids[1]
-    for _ = 1, 6000 do   -- 10 min
-      if not rex.session.describe_block{ block_id = popup } then break end
-      sleep(0.1)
-    end
-    local f = io.open(out); if not f then return end
-    local line = f:read("*l") or ""; f:close(); os.remove(out)
-    local kind, a, b, c = line:match("^(%w+)\t([^\t]*)\t?([^\t]*)\t?(.*)$")
-    if kind == "live" then rex.client.queue("session.select", { session_id = a })
-    elseif kind == "open" then open_session(a, b, c) end
   end,
 }
 
 -- worktree_on_create as bash/worktree.sh sees it: "on …" | "off …" | "ask"
 local function wt_state() local _, s = sh({ DOT .. "/bash/worktree.sh", "--state" }); return s end
 
--- prefix+n: name (or folder) -> Twigly worktrees in ~/jira/NAME when on, else ~/jira/NAME; saved for prefix+w
+-- prefix+n: asks name (+ worktrees y/n once, + repos), then pick.sh --new makes ~/jira/NAME and opens it
 rex.action{
   name = "new_session",
   title = "New Named Session",
   run = function(ctx)
     local state = wt_state()
-    local input = rex.ui.input{ title = "New session (worktrees: " .. state:match("^%S+") .. ")",
+    local input = rex.ui.input{ title = "New session (worktrees: " .. (state:match("^%S+") or "?") .. ")",
       placeholder = "ticket/name, or a folder path", confirm = "Create" }
     if not input or input:match("^%s*$") then return end
     input = input:gsub("^%s+", ""):gsub("%s+$", ""):gsub("/$", "")
-    local path = expand(input)
-    local name = path:match("([^/]+)$")
-    if not is_dir(path) then
+    local argv = { PICK, "--new", ctx.client_id or "", input }
+    if not is_dir(expand(input)) then
       if state == "ask" then
         local yes = rex.ui.pick{ title = "Make Twigly worktrees for new sessions? (saved; flip: New Session Worktrees On/Off)",
           items = { { id = "true", title = "Yes, worktrees" }, { id = "false", title = "No, plain folder" } } }
         if not yes then return end
         sh({ DOT .. "/bash/worktree.sh", "--set", yes }); state = yes == "true" and "on" or "off"
       end
-      local _, settings = sh({ DOT .. "/bash/worktree.sh", "--settings" })
-      local base = expand(select(2, settings:match("^([^\n]*)\n([^\n]*)")) or "~/jira")
-      path = base .. "/" .. name
       if state:match("^on") then
         local items = {}
         for line in io.lines(HOME .. "/external/twigly.toml") do
           local repo = line:match('^path = "(.*)"$')
           if repo then items[#items + 1] = { id = repo, title = repo, selected = true } end
         end
-        local repos = #items > 0 and rex.ui.pick{ title = "Repos for " .. name, items = items, multiple = true } or nil
-        if repos and #repos > 0 then
-          local argv = { DOT .. "/bash/worktree.sh", name }
-          for _, r in ipairs(repos) do argv[#argv + 1] = r end
-          local ok, dir = sh(argv)
-          dir = dir:match("([^\n]*)$")
-          if ok and is_dir(dir) then path = dir end
-        end
+        local repos = #items > 0 and rex.ui.pick{ title = "Repos for " .. input:match("([^/]+)$"), items = items, multiple = true } or nil
+        if repos == nil and #items > 0 then return end   -- esc
+        for _, r in ipairs(repos or {}) do argv[#argv + 1] = r end
       end
-      rex.exec({ "/bin/mkdir", "-p", path })
     end
-    sh({ "zoxide", "add", path })
-    -- remember it in ~/external/sesh-created.toml (prefix+w lists it) unless sesh already knows the name
-    local _, known = sh({ "sesh", "list", "-c" })
-    if not ("\n" .. known .. "\n"):find("\n" .. name .. "\n", 1, true) then
-      local f = io.open(HOME .. "/external/sesh-created.toml", "a")
-      if f then f:write(string.format('\n[[session]]\nname = "%s"\npath = "%s"\n', name, (path:gsub("^" .. HOME, "~")))); f:close() end
-    end
-    open_session(name, path)
+    assert(rex.exec.start(argv, { env = ENV.env, detach = true }))
   end,
 }
 
