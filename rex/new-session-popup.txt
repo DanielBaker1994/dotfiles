@@ -1,0 +1,10 @@
+✚ p
+  6/6 ───────────────────────────────────────────────────────────────────────
+  empty ⏎ → ~/jira/2026-12-12-2 · worktrees: off file (^t flips)
+  ⏎ create · tab complete · ⌥⏎ as typed · ^w word · esc
+▌   PAY-1234 ~/jira
+▌   pa ~/jira
+▌   PAY-1 ~/jira
+▌   alpha ~/jira
+▌   PAY-1234  Refund flow breaks ticket
+▌   APP-77  Dark mode ticket

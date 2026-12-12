@@ -12,7 +12,7 @@
 #   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
 #   ./setup.sh sudo-cache    one sudo password lasts 60 min in every terminal (off: sudo rm /etc/sudoers.d/dotfiles)
 #   ./setup.sh logs [NAME]   every log file (dotfiles, mdgen, bansho, twigly, murmur, lens); NAME: its last 40 lines
-#   ./setup.sh test          regression checks: mdgen.py test (--update records a new baseline) + rex/test_copy_path.py
+#   ./setup.sh test          regression checks: mdgen.py test (--update records a new baseline) + rex/test_copy_path.py + rex/test_newsession.sh
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_PREFIX="${BACKUP_PREFIX:-/tmp/backup_configs}"
@@ -28,7 +28,7 @@ DEPS=(
     "$HOME/Library/Fonts/HackNerdFont-Regular.ttf|cask:font-hack-nerd-font|terminal + markdown font"
     "sesh|sesh|Rex prefix+w: sessions from sesh.toml"
     "zoxide|zoxide|cd, Rex prefix+w folders"
-    "fzf|fzf|Rex prefix+w, worktree, ff"
+    "fzf|fzf|Rex prefix+w/n, worktree, ff"
     "jq|jq|Rex prefix+w, setup.sh"
     "claude|-|nvim <leader>mdr email agent (curl -fsSL https://claude.ai/install.sh | bash)"
     "bat|bat|ff preview"
@@ -283,7 +283,7 @@ repos_check() {
 # ---- settings: ~/external/dotfiles.toml (this Mac's choices, never in the repo) ----
 
 SETTINGS="$HOME/external/dotfiles.toml"
-SETTING_KEYS="worktree_on_create sudo_cache"
+SETTING_KEYS="worktree_on_create sudo_cache new-session-default"
 LEGACY_WT='^[[:space:]]*(export[[:space:]]+)?WORKTREE_ON_CREATE='
 # setting KEY: its value (quotes + trailing comment stripped); empty when unset
 setting() {
@@ -298,7 +298,7 @@ settings_check() {
     ok "~/external/dotfiles.toml: worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache)"
     while IFS= read -r k; do
         [[ " $SETTING_KEYS " == *" $k "* ]] || { bad "~/external/dotfiles.toml: unknown key $k" "keys: $SETTING_KEYS"; n=1; }
-    done < <(sed -nE 's/^[[:space:]]*([a-z_]+)[[:space:]]*=.*/\1/p' "$SETTINGS")
+    done < <(sed -nE 's/^[[:space:]]*([a-z_-]+)[[:space:]]*=.*/\1/p' "$SETTINGS")
     for k in $(legacy_wt_files); do bad "$(tl "$k"): old WORKTREE_ON_CREATE export (now worktree_on_create in dotfiles.toml)" "$DOT/setup.sh fix"; n=1; done
     return "$n"
 }
@@ -373,7 +373,7 @@ check() {
 
     hd "How prefix+n makes worktrees"
     cat <<EOF
-  prefix+n                        rex/init.lua new_session: Rex asks the name (title shows worktrees on/off/ask)
+  prefix+n                        rex/init.lua new_session: popup (pick.sh --newprompt): readline keys, suggestions, empty ⏎ = ~/jira/<date>
   worktree_on_create unset        asks y/n once, saved (palette "New Session Worktrees On/Off" flips it)
   pick repos (all ticked)         list from ~/external/twigly.toml
   bash/worktree.sh NAME REPOS     Twigly twigly-wt.sh create -> $(tl "$base")/NAME/<repo>, branch NAME
@@ -767,7 +767,7 @@ case "${1:-}" in
     sudo-cache) sudo_cache_fix && { [ "$(setting sudo_cache)" != false ] || setting_set sudo_cache true; } ;;
     apps) shift; apps "$@" ;;
     remote) [ -n "${2:-}" ] || { echo "usage: ./setup.sh remote HOST" >&2; exit 2; }; remote_clip "$2" ;;
-    test) shift; python3 "$MDGEN" test "$@" && run python3 -m unittest discover -s "$DOT/rex" -p 'test_*.py' ;;
+    test) shift; python3 "$MDGEN" test "$@" && run python3 -m unittest discover -s "$DOT/rex" -p 'test_*.py' && run "$DOT/rex/test_newsession.sh" ;;
     node) python3 "$MDGEN" node ;;
     *) sed -n '2,17p' "$0" >&2; exit 2 ;;
 esac

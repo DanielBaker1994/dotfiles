@@ -7,7 +7,7 @@
 ./setup.sh plan     # every command install would run, nothing changed
 ```
 
-This Mac's choices (worktrees on prefix+n, sudo cache) live in `~/external/dotfiles.toml`, made from
+This Mac's choices (worktrees on prefix+n, default session name, sudo cache) live in `~/external/dotfiles.toml`, made from
 `dotfiles.example.toml`. Repos live at `~/src/<repo>` (dotfiles is the exception). Rules shared with bansho, twigly, murmur and lens:
 [`CONVENTIONS.md`](CONVENTIONS.md).
 
@@ -22,6 +22,14 @@ Brewfile or brew list next to it. `./setup.sh check` fails if one shows up.
   in the interactive run. Every command that changes the machine goes through `run` (prints it; on
   failure prints it again to retry by hand).
 - **App-specific install steps** belong in the app (`Contents/Resources/setup.sh install`), not here.
+
+## Rex prefix+n (new session)
+
+A popup (`rex/pick.sh --newprompt`) with fzf as a readline line editor: `^w` word, `^u`/`^k` to start/end, `^a`/`^e`, `⌥b`/`⌥f`, `^y`, `^n`/`^p`.
+Suggestions while typing: `~/jira` folders, Jira tickets from Bansho's polled data (any `*jira*`/`*ticket*`/`*issue*` json under `~/.config/bansho`; skipped when absent),
+zoxide/sesh folders and live path completion when the input starts with `~`, `/` or `.`. `tab` completes, `⏎` takes the highlighted suggestion when the input matches it
+(else the typed text), `⌥⏎` always the typed text, empty `⏎` = `~/jira/YYYY-MM-DD` (`-2`, `-3` if taken; pattern: `new-session-default` in `~/external/dotfiles.toml`).
+Then worktrees y/n (`^t` flips) and the repos, in the same popup. Test without Rex: `rex/test_newsession.sh`. Sample: `rex/new-session-popup.txt`.
 
 ## Subcommands
 

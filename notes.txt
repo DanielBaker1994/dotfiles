@@ -27,7 +27,9 @@ worktree PAY-1234 ~/src/twigly        # no questions
 ```
 
 Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).
-Rex prefix+n names the new session and says whether it makes worktrees too; unset it asks y/n once
+Rex prefix+n opens a popup (`rex/pick.sh --newprompt`: fzf as a readline editor, suggestions from ~/jira, Bansho tickets, zoxide/sesh/paths;
+tab completes, ⏎ creates, ⌥⏎ uses the typed text, empty ⏎ = `~/jira/<date>`, pattern `new-session-default` in dotfiles.toml; `rex/test_newsession.sh`)
+that names the new session and says whether it makes worktrees too; unset it asks y/n once
 (saved as `worktree_on_create` in `~/external/dotfiles.toml`; env `WORKTREE_ON_CREATE` wins; palette
 "New Session Worktrees On/Off" flips it). Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
 
@@ -45,7 +47,7 @@ Tabs: numbered in the left sidebar (rex/tabs.lua); a pane running Claude adds it
 
 | Keys (prefix = ctrl+b) | Does |
 |---|---|
-| `w` / `n` | session picker (live + sesh.toml + ssh hosts + zoxide; fzf popup) / new named session (+ worktrees) |
+| `w` / `n` | session picker (live + sesh.toml + ssh hosts + zoxide; fzf popup) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
 | `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session |
 | `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session |
 | `,` `.` `$` | rename tab / pane / session |

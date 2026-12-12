@@ -6,5 +6,8 @@
 # Where they go is Twigly's worktree_base in ~/external/twigly.toml.
 # worktree_on_create = true
 
+# Rex prefix+n: what an empty ⏎ names the new session in ~/jira (strftime pattern; -2, -3 added when the folder exists).
+# new-session-default = "%Y-%m-%d"
+
 # one sudo password lasts 60 min in every terminal (/etc/sudoers.d/dotfiles, ./setup.sh sudo-cache)
 sudo_cache = true
