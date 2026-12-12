@@ -6,3 +6,10 @@
 # send    = ['echo "hello world"']                              # typed after login, each after a prompt
 # prompt  = '[$#%>❯] ?$'                                        # optional: regex for the logged-in prompt line
 # timeout = 30                                                  # optional: seconds to wait for each prompt
+# rc      = "~/external/rex/rc/uat.bashrc"                      # optional: this Mac's file as the remote bash's rc
+#                                                               # (inside the ssh command; nothing written on the server)
+#
+# [PROD2]                                                       # several hosts, one rc each
+# ssh  = "-i ~/.ssh/prod_ed25519 -J bastion appuser@prod2.example.com"
+# rc   = "~/external/rex/rc/prod.bashrc"
+# send = ['cd /var/log/app', 'ls -lt | head']

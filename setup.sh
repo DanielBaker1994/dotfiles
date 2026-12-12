@@ -402,8 +402,8 @@ fix_settings() { settings_fix; }
 REX_DOMAIN=com.superlogical.rex
 REX_SETTINGS=(
     "rex.client.remoteControl|1|-|true"
-    "Workspace.tabStyle|horizontal|client.setting.interface.toolbar.layout|above"
-    "Workspace.toolbarBehavior|alwaysShow|client.setting.interface.toolbar.auto_hide_toolbar|always_show"
+    "Workspace.tabStyle|vertical|client.setting.interface.toolbar.layout|left"
+    "Workspace.toolbarBehavior|hidden|client.setting.interface.toolbar.auto_hide_toolbar|hidden"
     "Workspace.terminalFontName|Hack Nerd Font|client.setting.terminal.typography.font|Hack Nerd Font"
     "Workspace.terminalOptionKeyBehavior|actsAsAlt|client.setting.terminal.keyboard.option|sends_alt"
     "Workspace.terminalCopyOnSelect|1|client.setting.terminal.selection.copy_on_select|true"
@@ -431,7 +431,7 @@ rex_gaps() {
 }
 rex_check() {
     local g; g="$(rex_gaps)"
-    [ -z "$g" ] && { ok "Rex: ${#REX_SETTINGS[@]} settings (tabs on top, Remote Control …), theme, ssh-hosts.toml"; return 0; }
+    [ -z "$g" ] && { ok "Rex: ${#REX_SETTINGS[@]} settings (tabs in left sidebar, no title row, Remote Control …), theme, ssh-hosts.toml"; return 0; }
     bad "Rex: $g" "$DOT/setup.sh  (item rex)"; return 1
 }
 st_rex() { local g; g="$(rex_gaps)"; [ -z "$g" ] && echo "ok|${#REX_SETTINGS[@]} settings, theme, ssh hosts file" || echo "bad|$g"; }

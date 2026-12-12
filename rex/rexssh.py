@@ -9,10 +9,13 @@ Config: ~/external/rex/ssh-hosts.toml (machine-local; this file is only the logi
   [UAT1R]
   ssh     = "-i ~/.ssh/uat_ed25519 appuser@uat1r.example.com"   # everything after `ssh`, shell-quoted
   send    = ['echo "hello world"']                              # typed after login, each after a prompt
+  rc      = "~/external/rex/rc/uat.bashrc"                      # optional: this Mac's file as the remote bash's rc
+                                                                # (sent inside the ssh command; nothing is written on the server)
   prompt  = '[$#%>❯] ?$'                                        # optional: regex for the logged-in prompt line
   timeout = 30                                                  # optional: seconds to wait for each prompt
 A live session with that name gets a new tab. Log: ~/Library/Logs/dotfiles/rexssh.log
 """
+import base64
 import json
 import os
 import re
@@ -64,12 +67,28 @@ def host(name):
     if not isinstance(table, dict) or not str(table.get("ssh", "")).strip():
         raise Fail(f"{name}: no [{name}] with an ssh = line in {CONFIG}")
     send = table.get("send", [])
+    argv = ["ssh", *(os.path.expanduser(w) for w in shlex.split(table["ssh"]))]
+    if table.get("rc"):
+        argv[1:1] = ["-t"]   # a tty for the interactive bash the remote command starts
+        argv.append(remote_rc_command(os.path.expanduser(table["rc"])))
     return {
-        "argv": ["ssh", *(os.path.expanduser(w) for w in shlex.split(table["ssh"]))],
+        "argv": argv,
         "send": [send] if isinstance(send, str) else list(send),
         "prompt": re.compile(table.get("prompt") or DEFAULT_PROMPT),
         "timeout": float(table.get("timeout", 30)),
     }
+
+
+def remote_rc_command(path):
+    """The remote command that starts bash with the local file PATH as its rc: base64 inside the command, decoded by
+    the server's bash, so quoting never matters and nothing is written there. The outer bash -c works whatever the
+    login shell is (process substitution needs bash)."""
+    try:
+        with open(path, "rb") as f:
+            b64 = base64.b64encode(f.read()).decode()
+    except OSError as e:
+        raise Fail(f"rc file {path}: {e.strerror}")
+    return f"exec bash -c 'exec bash --rcfile <(echo {b64} | base64 -d) -i'"
 
 
 def screen(s, b):

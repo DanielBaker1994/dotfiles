@@ -35,6 +35,7 @@ Rex prefix+n names the new session and says whether it makes worktrees too; unse
 
 ```bash
 rexssh UAT1R   # Rex session UAT1R: ssh (args from ~/external/rex/ssh-hosts.toml), waits for the prompt, types its `send` lines
+               # rc = "~/external/rex/rc/uat.bashrc": that local file is the remote bash's rc (sent in the ssh command)
 ```
 
 | Keys (prefix = ctrl+b) | Does |
@@ -46,11 +47,11 @@ rexssh UAT1R   # Rex session UAT1R: ssh (args from ~/external/rex/ssh-hosts.toml
 | `f` `y` `F` `e` | hint+copy paths (rex/copy-path.py) / copy last output / fzf scrollback grab / scrollback in nvim |
 | `-` `\|` `z` `!` `x` `r` | split down / right, zoom, pane to new tab, close pane, resize mode |
 | `space` `backspace` | cycle layout columns → rows → main-left (then rotate) |
-| `[` `]` `/` `g` `b` `T` | copy mode, paste, palette, Go to Anything, sidebar, toolbar |
+| `[` `]` `/` `g` `b` `T` | copy mode, paste, palette, Go to Anything, show/hide the tab sidebar, title row |
 | `cmd+shift+j` / `cmd+shift+o` | scrollback to a file (path typed) / screen to a file (opened) |
 
 Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).
-App settings (font, theme, tabs on top, Option as Alt…) live in the app: `./setup.sh` checks/sets them (`REX_SETTINGS`).
+App settings (font, theme, numbered tabs in the left sidebar with no title row/traffic lights, Option as Alt…) live in the app: `./setup.sh` checks/sets them (`REX_SETTINGS`).
 prefix+w/n/a/s need Rex Remote Control on (`setup.sh` sets it): Rex stops a config action after 30 s, so popups
 (`rex/pick.sh`, `rex/rexssh.py`) switch sessions themselves with `rex -C CLIENT do session.select`.
 Machine-local: `~/external/rex/ssh-hosts.toml` (hosts), `~/external/rex/copy-path.toml` (optional overrides).
