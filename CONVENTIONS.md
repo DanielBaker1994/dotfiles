@@ -25,6 +25,7 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 ## Install
 
 - `make` = developer verbs only: `make`, `make test`, `make install`, `make release`.
+- Lens builds need cargo as well as swift (its screenshot helper is Rust).
 - Anything that changes a Mac goes through `~/.dotfiles/setup.sh` (one menu, one `check`).
 - An app ships its own machine steps as `Contents/Resources/setup.sh` with six verbs: `install` (links,
   login items, launch, one-time moves), `check`, `permissions` (the app raises each macOS prompt itself; see Permissions), `stop`,
