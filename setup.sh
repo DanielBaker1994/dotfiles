@@ -104,7 +104,10 @@ tl() { printf '%s' "${1/#"$HOME"/\~}"; }
 
 # ---- dependencies (DEPS) ----
 
-have() { case $1 in /*) [ -e "$1" ] ;; *) command -v "$1" >/dev/null ;; esac; }
+# intel_only CMD: an x86_64 build on an Apple Silicon Mac (Rosetta: fzf took 1.1 s to start after idle)
+intel_only() { [ "$(uname -m)" = arm64 ] && [ "$(lipo -archs "$(command -v "$1")" 2>/dev/null)" = x86_64 ]; }
+# have WHAT: installed, and native
+have() { case $1 in /*) [ -e "$1" ] ;; *) command -v "$1" >/dev/null && ! intel_only "$1" ;; esac; }
 how() { case $1 in -) echo "install by hand" ;; cask:*) echo "brew install --cask ${1#cask:}" ;; *) echo "brew install $1" ;; esac; }
 
 # prints a line per dependency; fails if any is missing
@@ -113,7 +116,7 @@ deps_check() {
     command -v brew >/dev/null || { bad "Homebrew missing" "https://brew.sh"; n=1; }
     for d in "${DEPS[@]}"; do
         IFS='|' read -r w i _ <<<"$d"
-        have "$w" && ok "$(tl "$w")" || { bad "$(tl "$w") missing (${d##*|})" "$(how "$i")"; n=$((n + 1)); }
+        have "$w" && ok "$(tl "$w")" || { bad "$(tl "$w") missing or Intel-only (${d##*|})" "$(how "$i")"; n=$((n + 1)); }
     done
     ((n == 0))
 }
