@@ -1,0 +1,8 @@
+# ~/external/rex/ssh-hosts.toml: this Mac's ssh hosts for rexssh (Rex prefix+s, prefix+w rows, `rexssh NAME`).
+# One table per host; the logic is ~/.dotfiles/rex/rexssh.py. Try it: rexssh UAT1R
+#
+# [UAT1R]
+# ssh     = "-i ~/.ssh/uat_ed25519 appuser@uat1r.example.com"   # everything after `ssh`, shell-quoted
+# send    = ['echo "hello world"']                              # typed after login, each after a prompt
+# prompt  = '[$#%>❯] ?$'                                        # optional: regex for the logged-in prompt line
+# timeout = 30                                                  # optional: seconds to wait for each prompt

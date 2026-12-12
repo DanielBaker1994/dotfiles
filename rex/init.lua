@@ -221,7 +221,7 @@ rex.bind("ctrl+b>n", "new_session")
 rex.bind("ctrl+b>shift+s", "session.switch")         -- Rex's own switcher
 rex.bind("ctrl+b>shift+4", "session.rename")         -- $ (tmux)
 rex.bind("ctrl+b>.", "pane.rename")
-rex.bind("ctrl+b>a", "pane.go_to")                   -- Go to Anything
+rex.bind("ctrl+b>g", "pane.go_to")                   -- Go to Anything
 -- title row like Ghostty's hidden titlebar: cycles always / on hover / hidden (setup.sh: hidden, tabs in left sidebar)
 rex.bind("ctrl+b>shift+t", "client.setting.interface.toolbar.auto_hide_toolbar")
 rex.bind("ctrl+b>b", "client.sidebar.toggle")        -- show/hide the tab sidebar
@@ -232,16 +232,136 @@ rex.bind("ctrl+b>shift+/", "pane.copy_mode.enter") -- ? (herdr copy_mode)
 rex.bind("ctrl+b>/", "client.palette.toggle")      -- / (herdr help -> command palette)
 rex.bind("ctrl+b>]", "pane.paste")
 
-rex.bind("ctrl+b>f", "pane.copy_mode.enter")
-rex.bind("ctrl+b>y", "pane.copy_mode.enter")
 
 -- ============================================================ layout cycle -> rebalance
 -- tmux next-layout / herdr cycle-layout have no Rex equivalent.
-rex.bind("ctrl+b>space", "pane.balance")
-rex.bind("ctrl+b>backspace", "pane.balance")
 
 -- herdr prefix+e (edit scrollback) -> copy mode (read scrollback)
-rex.bind("ctrl+b>e", "pane.copy_mode.enter")
+
+-- ============================================================ herdr plugins, ported
+-- popup(ctx, label, argv[, bounds]): a float over the current tab running argv; it closes when argv exits
+local function popup(ctx, label, argv, bounds)
+  local w = window_of(ctx)
+  if not w then return end
+  assert(rex.session.new_layer{
+    session_id = ctx.session_id, window_id = w.window_id, bounds = bounds or { 0.06, 0.06, 0.88, 0.88 }, focus = true,
+    layout = rex.layout.block{ flavor = TERM_SHELL, label = label, options = { command = argv, exit = { on_completion = true } } },
+  })
+end
+local function bg(argv) assert(rex.exec.start(argv, { env = ENV.env, detach = true })) end
+local COPY = DOT .. "/rex/copy-path.py"
+
+-- prefix+f hint paths/URLs/ids on screen (letters copy, shift+letter pastes); prefix+y copy last output;
+-- prefix+F fzf over scrollback (enter copy, ^o paste); prefix+e scrollback in nvim
+rex.action{ name = "copy_path", title = "Copy Path (hints)", run = function(ctx) bg({ COPY, "open", ctx.session_id, ctx.block_id }) end }
+rex.action{ name = "copy_output", title = "Copy Last Command Output", run = function(ctx) bg({ COPY, "copy-output", ctx.session_id, ctx.block_id }) end }
+rex.action{ name = "grab_scrollback", title = "Grab from Scrollback (fzf)",
+  run = function(ctx) popup(ctx, "grab", { COPY, "grab", ctx.session_id, ctx.block_id }) end }
+rex.action{ name = "edit_scrollback", title = "Edit Scrollback in nvim",
+  run = function(ctx)
+    popup(ctx, "scrollback", { "/bin/bash", "-c",
+      'f=$(mktemp -t scrollback).txt && rex capture -s "$1" -b "$2" --unwrap --trim > "$f" && exec nvim + "$f"',
+      "scrollback", ctx.session_id, ctx.block_id })
+  end }
+rex.bind("ctrl+b>f", "copy_path")
+rex.bind("ctrl+b>y", "copy_output")
+rex.bind("ctrl+b>shift+f", "grab_scrollback")
+rex.bind("ctrl+b>e", "edit_scrollback")
+
+-- prefix+a: agents (panes reporting a program status, e.g. Claude) across sessions, fzf; enter jumps there
+rex.action{ name = "pick_agent", title = "Pick Agent Pane",
+  run = function(ctx) popup(ctx, "agents", { PICK, "--agents", ctx.client_id or "" }) end }
+rex.bind("ctrl+b>a", "pick_agent")
+
+-- prefix+space / backspace: cycle the tab's panes through columns -> rows -> main-left, then rotate the order
+local LAYOUTS = { "columns", "rows", "main_left" }
+local layout_at = {}   -- window_id -> step
+local function tiled_blocks(w)
+  local out = {}
+  local function walk(n)
+    if n.block_id then out[#out + 1] = { id = n.block_id, x = n.rect[1], y = n.rect[2] }; return end
+    if n.split then walk(n.split.before); walk(n.split.after) end
+  end
+  for _, layer in ipairs(w.layers or {}) do if layer.kind == "tiled" then walk(layer.layout) end end
+  table.sort(out, function(a, b) return a.y < b.y or (a.y == b.y and a.x < b.x) end)
+  local ids = {}
+  for i, b in ipairs(out) do ids[i] = b.id end
+  return ids
+end
+local function cycle_layout(ctx, step)
+  local w = window_of(ctx)
+  local ids = w and tiled_blocks(w) or {}
+  local n = #ids
+  if n < 2 then return end
+  local k = (layout_at[w.window_id] or 0) + step
+  layout_at[w.window_id] = k
+  local shape = LAYOUTS[(k - 1) % #LAYOUTS + 1]
+  local rot = math.floor((k - 1) / #LAYOUTS) % n   -- each full round moves the next pane into the first slot
+  local order = {}
+  for i = 1, n do order[i] = ids[(i - 1 + rot) % n + 1] end
+  for i = 2, n do
+    local dir = (shape == "rows" or (shape == "main_left" and i > 2)) and "vertical" or "horizontal"
+    local ratio = (shape == "main_left" and i == 2) and 0.5 or 1 / (n - i + 2)   -- equal sizes
+    if shape == "main_left" and i > 2 then ratio = 1 / (n - i + 2) end
+    rex.session.move_block{ session_id = ctx.session_id, block_id = order[i], anchor_block_id = order[i - 1],
+      direction = dir, side = "after", ratio = ratio }
+  end
+  rex.session.focus_block{ session_id = ctx.session_id, block_id = ctx.block_id }
+end
+rex.action{ name = "layout_next", title = "Next Layout", run = function(ctx) cycle_layout(ctx, 1) end }
+rex.action{ name = "layout_prev", title = "Previous Layout", run = function(ctx) cycle_layout(ctx, -1) end }
+rex.bind("ctrl+b>space", "layout_next")
+rex.bind("ctrl+b>backspace", "layout_prev")
+
+-- ============================================================ Ghostty carry-overs (palette entries, keys)
+-- type(ctx, text): text into the focused pane, as if typed
+local function type_in(ctx, text) rex.block.call("com.superlogical.terminal", "write", { block_id = ctx.block_id, data = text }) end
+rex.action{ name = "email_polish", title = "! Email: Polish", category = "Dotfiles",
+  description = "Polish the active Neovim markdown buffer in place via the email agent (<leader>mdr).",
+  run = function(ctx) type_in(ctx, "\27:EmailPolish\r") end }
+rex.action{ name = "email_draft", title = "! Email: Build & Open Draft (.eml)", category = "Dotfiles",
+  description = "Build .eml + clipboard and open the Outlook draft from the active Neovim buffer (<leader>mde).",
+  run = function(ctx) type_in(ctx, "\27:EmailDraft\r") end }
+rex.action{ name = "close_spaces", title = "! Close Spaces", category = "Dotfiles",
+  description = "Close the Rex sessions listed in CLOSE_SPACES.", run = function(ctx) type_in(ctx, "close_spaces\n") end }
+rex.action{ name = "refresh_aerospace", title = "! Refresh AeroSpace", category = "Dotfiles",
+  description = "Kill and reopen AeroSpace so all windows fall back into place.", run = function(ctx) type_in(ctx, "refresh_aerospace\n") end }
+-- cmd+shift+j: scrollback to a file, its path typed into the pane; cmd+shift+o: screen to a file, opened
+rex.action{ name = "scrollback_file_paste", title = "Scrollback to File (paste path)",
+  run = function(ctx)
+    local f = os.tmpname() .. ".txt"
+    rex.exec({ "/bin/sh", "-c", 'rex capture -s "$1" -b "$2" --unwrap --trim > "$3"', "sh", ctx.session_id, ctx.block_id, f },
+      { env = { PATH = ENV.env.PATH .. ":" .. HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS" } })
+    type_in(ctx, f)
+  end }
+rex.action{ name = "screen_file_open", title = "Screen to File (open)",
+  run = function(ctx)
+    local f = os.tmpname() .. ".txt"
+    local screen = rex.block.call("com.superlogical.terminal", "format", { block_id = ctx.block_id, area = { from = { tag = "active", x = 0, y = 0 } } })
+    local h = io.open(f, "w"); h:write(type(screen) == "table" and (screen.text or "") or tostring(screen or "")); h:close()
+    rex.exec({ "/usr/bin/open", f })
+  end }
+rex.bind("shift+cmd+j", "scrollback_file_paste")
+rex.bind("shift+cmd+o", "screen_file_open")
+
+-- ============================================================ ssh hosts (~/external/rex/ssh-hosts.toml, rex/rexssh.py)
+-- prefix+s: pick a host; Rex session HOST runs its ssh, then types its `send` lines after login
+rex.action{ name = "ssh_host", title = "SSH Host…",
+  run = function(ctx)
+    local ok, list = sh({ DOT .. "/rex/rexssh.py", "--list" })
+    local items = {}
+    for h in list:gmatch("[^\n]+") do items[#items + 1] = h end
+    if #items == 0 then return rex.ui.input{ title = "No hosts: add [NAME] ssh = … to ~/external/rex/ssh-hosts.toml" } end
+    local host = rex.ui.pick{ title = "SSH host", items = items }
+    if host then bg({ DOT .. "/rex/rexssh.py", host, "--client", ctx.client_id or "" }) end
+  end }
+rex.bind("ctrl+b>s", "ssh_host")
+
+-- tab numbers: rex/tabs.lua listens to every session (restarted on each config load to pick up changes)
+-- pid file, not pkill -f: a pattern would also kill any shell whose command line mentions tabs.lua
+rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-tabs.pid"; mkdir -p "${p%/*}"; '
+  .. '[ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; echo $$ > "$p"; exec rex do --all "$1"', "sh", DOT .. "/rex/tabs.lua" },
+  { detach = true, env = { PATH = ENV.env.PATH .. ":" .. HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS" } })
 
 -- ============================================================ resize mode (herdr prefix+r)
 rex.mode("resize", { exclusive = true })

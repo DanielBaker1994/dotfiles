@@ -6,13 +6,13 @@
 #   ./setup.sh install       everything, no questions: dependencies, symlinks, Rex, apps, macOS tweaks
 #   ./setup.sh plan          print every command `install` would run, change nothing (also: ./setup.sh plan apps)
 #   ./setup.sh deps          brew install every missing dependency (the DEPS table below)
-#   ./setup.sh fix           repair symlinks, create missing ~/external files (dotfiles.toml from dotfiles.example.toml)
+#   ./setup.sh fix           repair symlinks, create missing ~/external files (dotfiles.toml, rex/ssh-hosts.toml), Rex settings
 #   ./setup.sh node          npm install the markdown node helpers (log: ~/.local/share/markdown_generator/npm-install.log)
 #   ./setup.sh apps [NAME|ZIP]  install/update bansho, twigly, murmur, lens from their GitHub release (or a downloaded zip)
 #   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
 #   ./setup.sh sudo-cache    one sudo password lasts 60 min in every terminal (off: sudo rm /etc/sudoers.d/dotfiles)
 #   ./setup.sh logs [NAME]   every log file (dotfiles, mdgen, bansho, twigly, murmur, lens); NAME: its last 40 lines
-#   ./setup.sh test          markdown regression check: mdgen.py test (--update records a new baseline)
+#   ./setup.sh test          regression checks: mdgen.py test (--update records a new baseline) + rex/test_copy_path.py
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_PREFIX="${BACKUP_PREFIX:-/tmp/backup_configs}"
@@ -60,6 +60,7 @@ LINKS=(
     ".config/aerospace/aerospace.toml|aerospace/aerospace.toml"
     ".config/borders/bordersrc|borders/bordersrc"
     ".local/bin/mdgen|markdown_generator/mdgen.py"
+    ".local/bin/rexssh|rex/rexssh.py"
 )
 STALE_LINKS=(
     .kitty .config/kitty tmux_connect.sh .local/bin/apps-update .tmux.conf .config/herdr/config.toml
@@ -395,34 +396,58 @@ st_links() { links_check >/dev/null 2>&1 && echo "ok|${#LINKS[@]} symlinks + ses
 fix_links() { links_fix; }
 st_settings() { settings_check >/dev/null 2>&1 && echo "ok|worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache)" || echo "bad|dotfiles.toml missing or has an old/unknown key"; }
 fix_settings() { settings_fix; }
-# rex: title bar hidden like Ghostty's (Rex reads it at launch), and no Claude statusLine left on the deleted herdr script
+# rex: the app settings our Ghostty/herdr config had, Remote Control (prefix+w/n/a/s switch sessions),
+# ~/external/rex/ssh-hosts.toml (rexssh hosts), and no Claude statusLine left on the deleted herdr script.
+# Each setting: stored key | stored value | app action that sets it | its value (applied with `rex do`; Rex not running: defaults write)
 REX_DOMAIN=com.superlogical.rex
+REX_SETTINGS=(
+    "rex.client.remoteControl|1|-|true"
+    "Workspace.tabStyle|horizontal|client.setting.interface.toolbar.layout|above"
+    "Workspace.toolbarBehavior|alwaysShow|client.setting.interface.toolbar.auto_hide_toolbar|always_show"
+    "Workspace.terminalFontName|Hack Nerd Font|client.setting.terminal.typography.font|Hack Nerd Font"
+    "Workspace.terminalOptionKeyBehavior|actsAsAlt|client.setting.terminal.keyboard.option|sends_alt"
+    "Workspace.terminalCopyOnSelect|1|client.setting.terminal.selection.copy_on_select|true"
+    "Workspace.terminalUsesDisplayP3|1|client.setting.terminal.colors.display_p3|true"
+    "Workspace.inactivePaneContentOpacity|0.85|client.setting.interface.inactive_panes.content_opacity|85"
+    "Workspace.playsProgramActivitySounds|0|client.setting.notifications.activity.sounds|false"
+    "Workspace.showsProgramActivityNotifications|1|client.setting.notifications.activity.system_notifications|true"
+    "Workspace.terminalPaddingX|4|client.setting.interface.pane_padding.horizontal|4"
+    "Workspace.terminalPaddingY|4|client.setting.interface.pane_padding.vertical|4"
+)
+REX_THEME="$DOT/rex/themes/tokyonight-night"
+REX_SSH_HOSTS="$HOME/external/rex/ssh-hosts.toml"
 statusline_herdr() { jq -r '.statusLine.command // ""' "$HOME/.claude/settings.json" 2>/dev/null | grep -q herdr; }
 rex_gaps() {
-    local g=()
+    local g=() l key want
     [ -e /Applications/Rex.app ] || { echo "Rex.app not installed"; return; }
-    [ "$(defaults read "$REX_DOMAIN" Workspace.toolbarBehavior 2>/dev/null)" = hidden ] || g+=("title row not hidden")
-    [ "$(defaults read "$REX_DOMAIN" Workspace.tabStyle 2>/dev/null)" = vertical ] || g+=("tabs not in the left sidebar")
-    [ "$(defaults read "$REX_DOMAIN" rex.client.remoteControl 2>/dev/null)" = 1 ] || g+=("Remote Control off (prefix+w/n can't switch sessions)")
+    for l in "${REX_SETTINGS[@]}"; do
+        IFS='|' read -r key want _ _ <<<"$l"
+        [ "$(defaults read "$REX_DOMAIN" "$key" 2>/dev/null)" = "$want" ] || g+=("${key#*.} not $want")
+    done
+    [[ "$(defaults read "$REX_DOMAIN" Workspace.darkThemeID 2>/dev/null)" == custom-* ]] || g+=("theme not TokyoNight Night")
+    [ -f "$REX_SSH_HOSTS" ] || g+=("$(tl "$REX_SSH_HOSTS") missing")
     statusline_herdr && g+=("Claude statusLine runs deleted herdr script")
     (IFS=','; echo "${g[*]}")
 }
 rex_check() {
     local g; g="$(rex_gaps)"
-    [ -z "$g" ] && { ok "Rex: tabs in left sidebar, title row hidden, Remote Control on (prefix+w/n switch sessions)"; return 0; }
+    [ -z "$g" ] && { ok "Rex: ${#REX_SETTINGS[@]} settings (tabs on top, Remote Control …), theme, ssh-hosts.toml"; return 0; }
     bad "Rex: $g" "$DOT/setup.sh  (item rex)"; return 1
 }
-st_rex() { local g; g="$(rex_gaps)"; [ -z "$g" ] && echo "ok|sidebar tabs, title row hidden, Remote Control on" || echo "bad|$g"; }
+st_rex() { local g; g="$(rex_gaps)"; [ -z "$g" ] && echo "ok|${#REX_SETTINGS[@]} settings, theme, ssh hosts file" || echo "bad|$g"; }
 fix_rex() {
+    local l key want action value t
     [ -e /Applications/Rex.app ] || { warn "install Rex.app by hand: https://www.superlogical.com/rex"; return 0; }
-    # Remote Control: rex/pick.sh shows the picked session with `rex -C CLIENT do session.select` (applies at once)
-    run defaults write "$REX_DOMAIN" rex.client.remoteControl -bool true
-    # tabs in the left sidebar (like herdr) + its title row hidden (like Ghostty); "hidden" with tabs above hides the tabs too
-    run defaults write "$REX_DOMAIN" Workspace.tabStyle -string vertical
-    run defaults write "$REX_DOMAIN" Workspace.sidebarPosition -string left
-    run defaults write "$REX_DOMAIN" Workspace.toolbarBehavior -string hidden
-    try rex do client.setting.interface.toolbar.layout value=left   # now; the defaults above cover restarts
-    try rex do client.setting.interface.toolbar.auto_hide_toolbar value=hidden
+    for l in "${REX_SETTINGS[@]}"; do
+        IFS='|' read -r key want action value <<<"$l"
+        [ "$(defaults read "$REX_DOMAIN" "$key" 2>/dev/null)" = "$want" ] && continue
+        # the running app applies it at once; without it (or for Remote Control itself) the stored value, read at launch
+        if [ "$action" != - ] && rex do "$action" value="$value" >/dev/null 2>&1; then show rex do "$action" value="$value"; continue; fi
+        case $want in 0|1) t=-bool; [ "$want" = 1 ] && want=true || want=false ;; *[!0-9.]*) t=-string ;; *) t=-float ;; esac
+        run defaults write "$REX_DOMAIN" "$key" "$t" "$want"
+    done
+    [[ "$(defaults read "$REX_DOMAIN" Workspace.darkThemeID 2>/dev/null)" == custom-* ]] || try rex do client.theme.import path="$REX_THEME"
+    if [ ! -f "$REX_SSH_HOSTS" ]; then run mkdir -p "${REX_SSH_HOSTS%/*}" && run cp "$DOT/rex/ssh-hosts.example.toml" "$REX_SSH_HOSTS"; fi
     statusline_herdr &&
         run python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.pop("statusLine",None); open(p+".tmp","w").write(json.dumps(d,indent=2)+"\n"); __import__("os").replace(p+".tmp",p)' "$HOME/.claude/settings.json"
     return 0
@@ -723,13 +748,13 @@ case "${1:-}" in
     install) install ;;
     plan) shift; export DRY=1; if [ "${1:-}" = apps ]; then shift; apps "$@"; else install; fi ;;
     check) check ;;
-    fix) links_fix; settings_fix ;;
+    fix) links_fix; settings_fix; fix_rex ;;
     logs) shift; logs_cmd "$@" ;;
     deps) deps_fix ;;
     sudo-cache) sudo_cache_fix && { [ "$(setting sudo_cache)" != false ] || setting_set sudo_cache true; } ;;
     apps) shift; apps "$@" ;;
     remote) [ -n "${2:-}" ] || { echo "usage: ./setup.sh remote HOST" >&2; exit 2; }; remote_clip "$2" ;;
-    test) shift; python3 "$MDGEN" test "$@" ;;
+    test) shift; python3 "$MDGEN" test "$@" && run python3 -m unittest discover -s "$DOT/rex" -p 'test_*.py' ;;
     node) python3 "$MDGEN" node ;;
     *) sed -n '2,17p' "$0" >&2; exit 2 ;;
 esac

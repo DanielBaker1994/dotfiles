@@ -9,3 +9,4 @@ bash/build_deploy.history
 nvim/lua/user/jira_prefix.lua
 *.eml
 doc/Markdown_Examples.png
+rex/__pycache__/

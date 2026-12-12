@@ -1,0 +1,70 @@
+# copy-path settings (read on every prefix+f; no reload needed).
+# Everything is decided locally from the pane's text & metadata: the plugin never
+# runs anything in the pane or on a remote host, so it works over locked-down ssh.
+
+scope            = "output"  # "output" = rows between the last two prompts, "screen" = whole pane
+timeout_ms       = 8000      # close after this long without a key press
+scrollback_lines = 400       # unwrapped lines scanned for scrolled-off cmds & remote pwd/cd tracking
+toast_copied     = true      # show a brief toast with the copied/pasted text
+
+# --- prompt detection ---------------------------------------------------------
+# A row matching prompt_regex is a prompt's INPUT row; the command is the text
+# after the match. Handles leading vi-mode/venv/env/timestamp prefixes plus:
+#   starship/pure/p10k "❯ ", bash/zsh/fedora/fish/prod "u@h:/x$", "[u@h:/x]$",
+#   "[u@h x]$", "u@h:/x $", "u@h:/x (main)$", "u@h [/x]$", host-only "prod:/x#",
+#   dir-first "~/x $", Kali/Parrot/box "└─$"/"╰─$", macOS bash "host:x user$",
+#   robbyrussell "➜  x git:(main) ✗", and dir-less "bash-5.2$" / "-bash-4.2$".
+prompt_regex  = '❯ ?|^(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*\[?[\w.-]+@[\w.-]+(?:[: ]\s*[^\s\]$#%>]*(?:\s+(?:\([^)\n]+\)|\[[^\]\n]+\]|git:\(\S+\)))*)?\]?\s?[$#%>] ?|^(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*\[?[\w.-]+:(?:~|/)[^\s\]$#%>]*(?:\s+(?:\([^)\n]+\)|\[[^\]\n]+\]))?\]?\s?[$#%>](?: |$)|^(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*\[?[~/][^\s\]$#%>]*(?:\s+(?:\([^)\n]+\)|\[[^\]\n]+\]))?\]?\s?[$#%>](?: |$)|^(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*[└╰]─+(?:╼ )?\[?[$#%❯]\]? ?|^(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*[\w.-]+:\S+ [\w.-]+[$#](?: |$)|^(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*➜\s+\S+(?:\s+git:\(\S+\))?(?:\s+[✗✘])?(?: |$)|^(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*-?(?:ba|z|k|da|c|tc)?sh-[\d.]+[$#%>](?: |$)'
+# Bare "$ ", "# ", "% ", "> " on line 2 of a multi-line prompt (only under a header row).
+bare_prompt_regex = '^(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*[$#%>](?: |$)'
+# Max rows a multi-line prompt spans (3 handles wrapped 2-line headers & 3-line box prompts).
+prompt_height = 3
+
+# --- PS1 path building ----------------------------------------------------------
+# true: copy full paths built from the prompt's dir (or terminal title / recent
+# scrollback pwd+cd when PS1 only shows a basename like "[user@prod log]$").
+# Press '/' inside the overlay to toggle abs ↔ raw on the fly.
+use_ps1 = true
+# Optional remote ~ expansion template when `pwd` hasn't revealed $HOME yet
+# (e.g. "/home/{user}"). Empty keeps `~` unless user is root ("/root") or `pwd` ran.
+remote_home_template = ""
+
+# Dir in the input row's prompt; the first pattern with a (?P<dir>…) match wins.
+ps1_dir_regex = [
+    '^(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*[\w.-]+:(?P<dir>[^\s\]$#%>]+) [\w.-]+[$#]',
+    ':(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))',
+    '\[(?P<dir>(?:~(?:/[^\s\]]*)?|/[^\s\]]*))\]',
+    '(?:^|[\s(])(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))',
+    '^(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*➜\s+(?P<dir>\S+)',
+    '[\w.-]+@[\w.-]+\s+(?P<dir>[^\s\[\]()$#%>]+)',
+    '[\w.-]+@[\w.-]+:(?P<dir>[^\s\[\]()$#%>]+)',
+]
+# Dir in the header row(s) above a symbol-only input row.
+ps1_header_regex = [
+    '[-─]\s*\[(?P<dir>(?:~(?:/[^\s\]]*)?|/[^\s\]]*))\]',
+    ':(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))',
+    '^\S+@\S+\s+(?:MINGW|MSYS|UCRT|CLANG)\S*\s+(?P<dir>\S+)',
+    '[\w.-]+@[\w.-]+\s+\[?(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))',
+    '^(?:.*\sin\s)?(?P<dir>(?:~(?:/[^\s\])$#%>❯]*)?|/[^\s\])$#%>❯]*))',
+    '^(?P<dir>[^\s/~:@\[]\S*)(?:\s+(?:on|via|is|took||git:|\()|$)',
+]
+# Foreground commands that mean the pane is on another machine.
+remote_commands = ["ssh", "mosh", "mosh-client", "autossh", "et", "telnet", "docker",
+                   "podman", "kubectl", "lxc", "multipass", "vagrant", "tsh", "gcloud", "aws"]
+
+# --- detection ------------------------------------------------------------------
+# After these commands (including via sudo/pipes), every bare word is a name.
+list_commands = ["ls", "ll", "la", "l", "eza", "exa", "lsd", "fd", "find", "tree"]
+ignore_regex  = '^(\w+://|-|[\d.,:_/-]+$|[0-9a-f]{7,40}$)'  # URLs, flags, numbers, dates, SHAs
+# Local panes only: a bare word that exists under the prompt's dir counts.
+check_exists = false
+
+alphabet = "asdfghjklwertyuiopzxcvbnm"   # hint letters, easiest first
+
+[style]   # "#rrggbb" or a 0-255 color number
+hint_fg   = "#1e1e2e"
+hint_bg   = "#f9e2af"
+match_fg  = "#f9e2af"
+dim_fg    = "#6c7086"
+status_fg = "#cdd6f4"
+status_bg = "#313244"

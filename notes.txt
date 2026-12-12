@@ -34,18 +34,27 @@ Rex prefix+n names the new session and says whether it makes worktrees too; unse
 ## Rex (terminal + multiplexer; herdr/tmux are gone)
 
 ```bash
-prefix+w      # ctrl+b w: fzf popup of live Rex sessions + sesh.toml sessions + zoxide folders (rex/pick.sh)
-prefix+n      # new named session in ~/jira/NAME (Twigly worktrees when on), saved to ~/external/sesh-created.toml
-prefix+t c    # new tab (tabs live in the left sidebar; prefix+b shows/hides it)
-prefix+l L    # flip to the last tab / last session
-prefix+, . $  # rename tab / pane / session;  prefix+T cycles the title row (setup.sh keeps it hidden)
+rexssh UAT1R   # Rex session UAT1R: ssh (args from ~/external/rex/ssh-hosts.toml), waits for the prompt, types its `send` lines
 ```
 
+| Keys (prefix = ctrl+b) | Does |
+|---|---|
+| `w` / `n` | session picker (live + sesh.toml + ssh hosts + zoxide; fzf popup) / new named session (+ worktrees) |
+| `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session |
+| `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session |
+| `,` `.` `$` | rename tab / pane / session |
+| `f` `y` `F` `e` | hint+copy paths (rex/copy-path.py) / copy last output / fzf scrollback grab / scrollback in nvim |
+| `-` `\|` `z` `!` `x` `r` | split down / right, zoom, pane to new tab, close pane, resize mode |
+| `space` `backspace` | cycle layout columns → rows → main-left (then rotate) |
+| `[` `]` `/` `g` `b` `T` | copy mode, paste, palette, Go to Anything, sidebar, toolbar |
+| `cmd+shift+j` / `cmd+shift+o` | scrollback to a file (path typed) / screen to a file (opened) |
+
 Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).
-prefix+w/n need Rex Remote Control on (`setup.sh` sets it): Rex stops a config action after 30 s, so the
-popup (`rex/pick.sh`) switches sessions itself with `rex -C CLIENT do session.select`. Log: `~/Library/Logs/dotfiles/rex-pick.log`.
-ssh sessions: add `[[session]]` with `startup_command = "ssh HOST"` to `~/external/sesh.toml`; the Rex
-session takes that name (e.g. `media-stack 100`), so prefix+w jumps straight to it.
+App settings (font, theme, tabs on top, Option as Alt…) live in the app: `./setup.sh` checks/sets them (`REX_SETTINGS`).
+prefix+w/n/a/s need Rex Remote Control on (`setup.sh` sets it): Rex stops a config action after 30 s, so popups
+(`rex/pick.sh`, `rex/rexssh.py`) switch sessions themselves with `rex -C CLIENT do session.select`.
+Machine-local: `~/external/rex/ssh-hosts.toml` (hosts), `~/external/rex/copy-path.toml` (optional overrides).
+Logs: `~/Library/Logs/dotfiles/{rex-pick,rexssh,copy-path}.log`.
 
 ## Lens (app-aware popup, ~/src/lens)
 

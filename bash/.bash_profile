@@ -61,6 +61,12 @@ fi
 
 [[ $- == *i* ]] && eval "$(starship init bash)"
 
+# Rex: report the folder on each prompt (OSC 7), so tab names (rex/tabs.lua) and new splits follow cd
+if [[ $- == *i* && -n ${REX_BLOCK-} ]]; then
+    _rex_osc7() { printf '\e]7;file://%s%s\e\\' "$HOSTNAME" "$PWD"; }
+    PROMPT_COMMAND="_rex_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+fi
+
 # Ghostty shell integration (prompt marks, notify-on-command-finish,
 # jump_to_prompt). Auto-injection only reaches the shell Ghostty spawns, not
 # Rex pane shells, so source it by hand. Sourced after starship so its
