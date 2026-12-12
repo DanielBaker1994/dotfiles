@@ -2,7 +2,7 @@ local M = {}
 
 -- Markdown: markdown_generator/mdgen.py (python3, standard library), called directly.
 --   build      <leader>mdo               → <name>.html (+ .pdf, .png)
---   polish     <leader>mdr / :EmailPolish → herdr agent `email` polishes the file in place (email_agent/CLAUDE.md)
+--   polish     <leader>mdr / :EmailPolish → Claude in Rex session `email` polishes the file in place (email_agent/CLAUDE.md)
 --              <leader>mde               → <name>.email.html + .eml, clipboard + open draft in Outlook
 --   confluence <leader>mdc               → <name>.confluence.html + attachments
 -- Exit 0 + stderr = done, with warnings (missing image, bad mermaid/math): shown as
@@ -55,7 +55,7 @@ function M.markdown_build(buf, opts)
         not opts.quiet and ('Built: ' .. vim.fn.fnamemodify(out, ':~') .. '.{html,pdf,png}') or nil)
 end
 
--- <leader>mdr / :EmailPolish [note]: `mdgen polish <file> [--lines a-b] [--note …]` → the herdr agent `email`
+-- <leader>mdr / :EmailPolish [note]: `mdgen polish <file> [--lines a-b] [--note …]` → Claude in Rex session `email`
 -- (rules: markdown_generator/email_agent/CLAUDE.md) edits the file, the buffer reloads, its reply is shown.
 -- Follow-ups typed in that pane reload the buffer too. See or restart the agent: prefix+a → email.
 local email_watch = {}

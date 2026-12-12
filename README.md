@@ -29,7 +29,6 @@ Brewfile or brew list next to it. `./setup.sh check` fails if one shows up.
 ./setup.sh deps              # brew install every missing dependency
 ./setup.sh install           # everything, no questions
 ./setup.sh fix               # symlinks + ~/external placeholders
-./setup.sh build             # herdr-pick
 ./setup.sh node              # mdgen node helpers (npm output on screen)
 ./setup.sh apps [twigly|ZIP] # bansho, twigly, murmur, lens from GitHub releases (each app's own setup.sh does its steps)
 ./setup.sh remote HOST       # vim clipboard on an ssh box

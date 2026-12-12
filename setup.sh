@@ -2,12 +2,11 @@
 # setup.sh: the ONLY setup/install/check script for this repo. Never add another; add a subcommand here.
 #   ./setup.sh               menu: every item ✔/✘; pick (enter = every ✘), see the commands, confirm
 #   ./setup.sh -y [CMD]      same, every question answered yes (menu: fixes every ✘)
-#   ./setup.sh check         read-only: dependencies first, then build, symlinks, ~/external, worktrees
-#   ./setup.sh install       everything, no questions: dependencies, symlinks, herdr plugins, build, apps, macOS tweaks
+#   ./setup.sh check         read-only: dependencies first, then symlinks, ~/external, Rex, worktrees
+#   ./setup.sh install       everything, no questions: dependencies, symlinks, Rex, apps, macOS tweaks
 #   ./setup.sh plan          print every command `install` would run, change nothing (also: ./setup.sh plan apps)
 #   ./setup.sh deps          brew install every missing dependency (the DEPS table below)
 #   ./setup.sh fix           repair symlinks, create missing ~/external files (dotfiles.toml from dotfiles.example.toml)
-#   ./setup.sh build         build herdr-pick (sesh/bin/herdr-pick; prefix+w also rebuilds it when stale)
 #   ./setup.sh node          npm install the markdown node helpers (log: ~/.local/share/markdown_generator/npm-install.log)
 #   ./setup.sh apps [NAME|ZIP]  install/update bansho, twigly, murmur, lens from their GitHub release (or a downloaded zip)
 #   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
@@ -17,31 +16,26 @@
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_PREFIX="${BACKUP_PREFIX:-/tmp/backup_configs}"
-BIN="$DOT/sesh/bin/herdr-pick"
 # Every dependency, in one place. A new tool a config/script needs = one line here; nothing else.
 #   WHAT (command, or a path for apps/fonts) | brew formula, "cask:NAME", or "-" (manual) | what needs it
 DEPS=(
     "git|git|everything"
     "gh|gh|setup.sh apps: release downloads, private repos too (gh auth login once)"
-    "herdr|-|terminal multiplexer, prefix keys + plugins (https://herdr.dev)"
-    "/Applications/Herdr.app|cask:herdr-app|herdr desktop app"
+    "/Applications/Rex.app|-|terminal + multiplexer, ~/.config/rex/init.lua (https://www.superlogical.com/rex)"
     "/Applications/Ghostty.app|cask:ghostty|terminal"
     "/Applications/AeroSpace.app|cask:nikitabobko/tap/aerospace|window tiling"
     "borders|felixkratz/formulae/borders|window borders (aerospace)"
     "$HOME/Library/Fonts/HackNerdFont-Regular.ttf|cask:font-hack-nerd-font|terminal + markdown font"
-    "sesh|sesh|prefix+w session list"
-    "zoxide|zoxide|cd, prefix+w folders"
-    "fzf|fzf|worktree, ff, pickers"
-    "fd|fd|prefix+w folders"
-    "jq|jq|herdr plugins"
+    "sesh|sesh|Rex prefix+w: sessions from sesh.toml"
+    "zoxide|zoxide|cd, Rex prefix+w folders"
+    "fzf|fzf|Rex prefix+w, worktree, ff"
+    "jq|jq|Rex prefix+w, setup.sh"
     "claude|-|nvim <leader>mdr email agent (curl -fsSL https://claude.ai/install.sh | bash)"
     "bat|bat|ff preview"
     "rg|ripgrep|nvim search"
     "nvim|neovim|editor"
     "lazygit|lazygit|git UI"
     "starship|starship|prompt"
-    "tmux|tmux|~/.tmux.conf"
-    "cargo|rust|builds herdr-pick"
     "python3|python|mdgen (markdown)"
     "pandoc|pandoc|mdgen"
     "weasyprint|weasyprint|mdgen PDF"
@@ -56,11 +50,10 @@ LINKS=(
     ".bash_profile|bash/.bash_profile"
     ".bashrc|bash/.bashrc"
     ".inputrc|bash/.inputrc"
-    ".tmux.conf|tmux/.tmux.conf"
+    ".config/rex/init.lua|rex/init.lua"
     ".config/nvim|nvim"
     ".config/sesh|sesh"
     ".config/starship.toml|starship/starship.toml"
-    ".config/herdr/config.toml|herdr/config.toml"
     ".config/lazygit/config.yml|lazygit/config.yml"
     ".config/ghostty|ghostty"
     ".config/git/config|git/config"
@@ -69,10 +62,10 @@ LINKS=(
     ".local/bin/mdgen|markdown_generator/mdgen.py"
 )
 STALE_LINKS=(
-    .kitty .config/kitty tmux_connect.sh .local/bin/apps-update
+    .kitty .config/kitty tmux_connect.sh .local/bin/apps-update .tmux.conf .config/herdr/config.toml
     "Library/Application Support/com.mitchellh.ghostty/config.ghostty"
 )
-# sesh/sesh.toml imports these; sesh panics (breaking prefix+w) when one is missing
+# sesh/sesh.toml imports these; sesh panics (emptying Rex prefix+w) when one is missing
 SESH_TOMLS=("$HOME/external/sesh.toml" "$HOME/external/sesh-created.toml")
 
 # ---- shared helpers v1: identical in ~/.dotfiles/setup.sh and every app's setup.sh (setup.sh check compares) ----
@@ -145,7 +138,7 @@ deps_fix() {
 # any other tracked setup/install/update/bootstrap script, Makefile or brew list breaks the rule
 rogue_scripts() {
     git -C "$DOT" ls-files | grep -i -E '(^|/)([^/]*(setup|install|update|bootstrap|deps)[^/]*\.(sh|bash|py|txt)|Makefile|Brewfile)$' |
-        grep -v -x -E 'setup\.sh|herdr/plugins/.*'
+        grep -v -x -E 'setup\.sh'
 }
 
 # sudo cache: one password, valid 60 min in every terminal (sudo's default: 5 min, this tab only)
@@ -269,22 +262,6 @@ links_fix() {
     dry || { links_check >/dev/null && ok "all ${#LINKS[@]} symlinks OK"; }
 }
 
-# ---- build: herdr-pick (offline first, network fallback) ----
-
-stale() {
-    [ -n "$(find "$DOT/sesh/herdr-pick/src" "$DOT/sesh/herdr-pick/Cargo.toml" "$DOT/sesh/herdr-pick/Cargo.lock" \
-        -newer "$BIN" -print -quit 2>/dev/null)" ]
-}
-
-build() {
-    local m="$DOT/sesh/herdr-pick/Cargo.toml"
-    run cargo build --release --offline --manifest-path "$m" ||
-        { warn "offline build failed, retrying online"; run cargo build --release --manifest-path "$m"; } || return 1
-    run mkdir -p "${BIN%/*}"
-    # copy then rename: overwriting in place keeps the inode and macOS kills the new build (signature cache)
-    run cp "$DOT/sesh/herdr-pick/target/release/herdr-pick" "$BIN.new" && run mv -f "$BIN.new" "$BIN"
-}
-
 # ---- repos: every clone at ~/src/<repo> ----
 
 # ✘ for a git repo in ~ or ~/.config (old homes) and for a ~/external/twigly.toml path that is gone
@@ -367,23 +344,12 @@ check() {
     local rogue; rogue=$(rogue_scripts)
     [ -z "$rogue" ] && ok "setup.sh is the only setup/install script" || bad "other setup scripts (fold into setup.sh): $(echo $rogue)"
 
-    hd "Build"
-    if [ ! -x "$BIN" ]; then
-        bad "herdr-pick not built" "$DOT/setup.sh build"
-    elif stale; then
-        bad "herdr-pick older than its source" "$DOT/setup.sh build  (prefix+w also rebuilds it)"
-    else
-        ok "herdr-pick built  $(tl "$BIN")"
-    fi
-
     hd "Symlinks + ~/external sesh tomls"
     links_check && ok "all ${#LINKS[@]} symlinks, ~/external/sesh.toml, ~/external/sesh-created.toml OK" ||
         bad "needs fixing" "$DOT/setup.sh fix"
 
-    hd "Claude statusLine"
-    if ! command -v claude >/dev/null; then ok "claude not installed: skipped"
-    elif claude_statusline_ok; then ok "Claude statusLine -> agent-tabs.sh statusline"
-    else bad "Claude statusLine not configured in ~/.claude/settings.json" "$DOT/setup.sh"; fi
+    hd "Rex (~/.config/rex/init.lua)"
+    rex_check || bad "Rex needs fixing" "$DOT/setup.sh  (item rex)"
 
     hd "Worktree on new space"
     if [ -f "$tt" ]; then
@@ -395,8 +361,8 @@ check() {
     fi
     if [[ $on == true ]]; then ok "worktree_on_create = true  (prefix+n makes worktrees in $(tl "$base"))"
     elif [[ -z $on ]]; then ok "worktree_on_create not set  (prefix+n asks y/n on the first new name and saves it)"
-    else ok "worktree_on_create = $on  (prefix+n makes a plain folder; ^t in prefix+n turns it on)"; fi
-    grep -q 'connect-herdr.sh new' "$DOT/herdr/config.toml" && ok "prefix+n bound in herdr/config.toml" || bad "prefix+n not bound" "check herdr/config.toml"
+    else ok "worktree_on_create = $on  (prefix+n makes a plain folder; palette: New Session Worktrees On/Off)"; fi
+    grep -q '"ctrl+b>n", "new_session"' "$DOT/rex/init.lua" && ok "prefix+n bound in rex/init.lua" || bad "prefix+n not bound" "check rex/init.lua"
 
     if [ -f "$log" ]; then
         hd "Last worktree run ($(tl "$log"))"
@@ -405,19 +371,17 @@ check() {
 
     hd "How prefix+n makes worktrees"
     cat <<EOF
-  prefix+n                        herdr/config.toml  -> sesh/connect-herdr.sh new
-  type a new name, enter          sesh/bin/herdr-pick new (newspace.rs)
-  bash/worktree.sh --hook NAME    exits 3 unless worktree_on_create = true -> plain folder
-  prefix+n top line shows on/off/not set (env WORKTREE_ON_CREATE wins); ^t flips it, unset asks y/n once
-  pick repos (fzf)                list from ~/external/twigly.toml
-  Twigly twigly-wt.sh create      -> $(tl "$base")/NAME/<repo>, branch NAME
-  space opens there               saved to ~/external/sesh-created.toml
+  prefix+n                        rex/init.lua new_session: Rex asks the name (title shows worktrees on/off/ask)
+  worktree_on_create unset        asks y/n once, saved (palette "New Session Worktrees On/Off" flips it)
+  pick repos (all ticked)         list from ~/external/twigly.toml
+  bash/worktree.sh NAME REPOS     Twigly twigly-wt.sh create -> $(tl "$base")/NAME/<repo>, branch NAME
+  Rex session NAME opens there    saved to ~/external/sesh-created.toml (prefix+w lists it)
 EOF
 }
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
 # st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
-ITEMS="deps node links settings build plugins bansho twigly murmur lens sudo macos"
+ITEMS="deps node links settings rex bansho twigly murmur lens sudo macos"
 
 st_deps() {
     local d w m=()
@@ -431,36 +395,28 @@ st_links() { links_check >/dev/null 2>&1 && echo "ok|${#LINKS[@]} symlinks + ses
 fix_links() { links_fix; }
 st_settings() { settings_check >/dev/null 2>&1 && echo "ok|worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache)" || echo "bad|dotfiles.toml missing or has an old/unknown key"; }
 fix_settings() { settings_fix; }
-st_build() { [ -x "$BIN" ] && ! stale && echo "ok|herdr-pick" || echo "bad|herdr-pick not built or older than its source"; }
-fix_build() { { [ -x "$BIN" ] && ! stale; } || { build && try herdr server reload-config; }; }
-STATUSLINE_CMD='$HOME/.dotfiles/herdr/plugins/agent-tabs/agent-tabs.sh statusline'
-claude_statusline_ok() {
-    command -v claude >/dev/null || return 0
-    [ -f "$HOME/.claude/settings.json" ] || return 1
-    [ "$(jq -r '.statusLine.command // empty' "$HOME/.claude/settings.json" 2>/dev/null)" = "$STATUSLINE_CMD" ]
+# rex: title bar hidden like Ghostty's (Rex reads it at launch), and no Claude statusLine left on the deleted herdr script
+REX_DOMAIN=com.superlogical.rex
+statusline_herdr() { jq -r '.statusLine.command // ""' "$HOME/.claude/settings.json" 2>/dev/null | grep -q herdr; }
+rex_gaps() {
+    local g=()
+    [ -e /Applications/Rex.app ] || { echo "Rex.app not installed"; return; }
+    [ "$(defaults read "$REX_DOMAIN" Workspace.toolbarBehavior 2>/dev/null)" = hidden ] || g+=("toolbar not hidden")
+    statusline_herdr && g+=("Claude statusLine runs deleted herdr script")
+    (IFS=','; echo "${g[*]}")
 }
-claude_statusline_fix() {
-    command -v claude >/dev/null || return 0
-    claude_statusline_ok && return 0
-    run mkdir -p "$HOME/.claude"
-    run python3 -c 'import json,os,sys; p,c=sys.argv[1],sys.argv[2]; d=json.load(open(p)) if os.path.exists(p) else {}; d["statusLine"]={"type":"command","command":c}; open(p+".tmp","w").write(json.dumps(d,indent=2)+"\n"); os.replace(p+".tmp",p)' "$HOME/.claude/settings.json" "$STATUSLINE_CMD"
+rex_check() {
+    local g; g="$(rex_gaps)"
+    [ -z "$g" ] && { ok "Rex: toolbar hidden, prefix+w/n in rex/init.lua"; return 0; }
+    bad "Rex: $g" "$DOT/setup.sh  (item rex)"; return 1
 }
-st_plugins() {
-    command -v herdr >/dev/null || { echo "ok|herdr not installed: skipped"; return; }
-    local p l m=(); l="$(herdr plugin list 2>/dev/null)"
-    for p in "$DOT"/herdr/plugins/*/; do p="${p%/}"; [[ $l == *"local:$p"* ]] || m+=("${p##*/}"); done
-    claude_statusline_ok || m+=("claude-statusLine")
-    ((${#m[@]})) && echo "bad|not configured: ${m[*]}" || echo "ok|herdr plugins + Claude statusLine"
-}
-fix_plugins() {
-    local p id path
-    command -v herdr >/dev/null || return 0
-    for p in "$DOT"/herdr/plugins/*/; do try herdr plugin link "${p%/}"; done
-    # unlink registered plugins whose folder is gone (they warn in `herdr plugin list`)
-    while read -r id path; do
-        [ -n "$id" ] && [ ! -d "$path" ] && try herdr plugin unlink "$id"
-    done < <(herdr plugin list 2>/dev/null | sed -n 's/^- \([^ ]*\).*\[local:\([^];]*\).*/\1 \2/p')
-    claude_statusline_fix
+st_rex() { local g; g="$(rex_gaps)"; [ -z "$g" ] && echo "ok|toolbar hidden, init.lua linked" || echo "bad|$g"; }
+fix_rex() {
+    [ -e /Applications/Rex.app ] || { warn "install Rex.app by hand: https://www.superlogical.com/rex"; return 0; }
+    run defaults write "$REX_DOMAIN" Workspace.toolbarBehavior -string hidden
+    warn "toolbar: applies when Rex restarts (now: prefix+T cycles it)"
+    statusline_herdr &&
+        run python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.pop("statusLine",None); open(p+".tmp","w").write(json.dumps(d,indent=2)+"\n"); __import__("os").replace(p+".tmp",p)' "$HOME/.claude/settings.json"
     return 0
 }
 # latest_tag owner/repo: the newest release tag (rN-sha), empty when offline
@@ -517,7 +473,7 @@ fix_macos() {
     run defaults write com.apple.spaces spans-displays -bool true
 }
 title() { case $1 in deps) echo "Dependencies" ;; node) echo "mdgen node helpers" ;; links) echo "Symlinks + ~/external files" ;;
-    settings) echo "Settings (~/external/dotfiles.toml)" ;; build) echo "herdr prefix+w picker" ;; plugins) echo "herdr plugins" ;;
+    settings) echo "Settings (~/external/dotfiles.toml)" ;; rex) echo "Rex terminal" ;;
     sudo) echo "sudo cache" ;; macos) echo "macOS settings" ;; *) echo "$1 (app)" ;; esac; }
 
 # run_items NAME...: each fix under a heading; a failure is reported and the rest still run
@@ -533,9 +489,9 @@ install() {
     local todo; read -ra todo <<<"$ITEMS"
     dry || sudo_keepalive || exit 1   # one password prompt for the whole run
     if ! dry && [ ! -t 0 ]; then   # the apps need a person for the privacy panes
-        todo=(deps node links settings build plugins sudo macos); echo "Non-interactive: skipping the apps. Run: $DOT/setup.sh apps"
+        todo=(deps node links settings rex sudo macos); echo "Non-interactive: skipping the apps. Run: $DOT/setup.sh apps"
     elif ! ask "Install/update bansho, twigly, murmur and lens from GitHub releases too?"; then
-        todo=(deps node links settings build plugins sudo macos)
+        todo=(deps node links settings rex sudo macos)
     fi
     run_items "${todo[@]}" || true
     dry && { echo; echo "Plan only: nothing was changed. Run it: $DOT/setup.sh install"; return 0; }
@@ -761,7 +717,6 @@ case "${1:-}" in
     check) check ;;
     fix) links_fix; settings_fix ;;
     logs) shift; logs_cmd "$@" ;;
-    build) build ;;
     deps) deps_fix ;;
     sudo-cache) sudo_cache_fix && { [ "$(setting sudo_cache)" != false ] || setting_set sudo_cache true; } ;;
     apps) shift; apps "$@" ;;

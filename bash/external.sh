@@ -24,7 +24,6 @@ function EXTERNAL_PATHS_GLOBAL() {
         "$DOTDIR/bash/.bash_profile"
         "$DOTDIR/bash/external.sh"
         "$DOTDIR/clang/.clang-format"
-        "$DOTDIR/tmux/.tmux.conf"
         "$DOTDIR/git/.gitconfig"
     )
     echo "${quickpaths[@]}"

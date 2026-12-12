@@ -6,7 +6,7 @@
   mdgen.py preview NOTE.md [OUT_DIR] [--slice N] [--open]             → Outlook Web (RoosterJS), Classic Word, Raw .eml & Dark Mode PNGs + audit
   mdgen.py confluence NOTE.md [OUT]                                     → OUT.confluence.html (storage format)
                                                                           + OUT.confluence/ attachments + .json
-  mdgen.py polish NOTE.md [--lines A-B] [--note TEXT]                herdr agent "email" rewrites NOTE.md in place
+  mdgen.py polish NOTE.md [--lines A-B] [--note TEXT]                Claude in the Rex session "email" rewrites NOTE.md in place
                                                                           (rules: email_agent/CLAUDE.md), prints its reply
   mdgen.py test [--update]                                              regression check (./setup.sh test)
   mdgen.py node | node-check                                            npm install the node helpers / is it done
@@ -867,30 +867,46 @@ def test(update=False):
     return 1 if failed else 0
 
 
-# ── polish: the herdr agent "email" (rules: email_agent/CLAUDE.md) ───────────
-# Callers: nvim <leader>mdr / :EmailPolish, bansho's AI view (Polish). Watch it: herdr prefix+a → email.
+# ── polish: Claude in the Rex session "email" (rules: email_agent/CLAUDE.md) ──
+# Callers: nvim <leader>mdr / :EmailPolish, bansho's AI view (Polish). Watch it: Rex prefix+w → email.
 AGENT = 'email'
 AGENT_DIR = GEN / 'email_agent'
 AGENT_LAST = Path(f'/tmp/mdgen-email-last-{os.getuid()}')
 AGENT_TTL = 600   # auto-/clear when switching files or after 10 min idle
+AGENT_CMD = ['claude', '--permission-mode', 'auto', '--tools', 'Read,Edit',
+             '--strict-mcp-config', '--disable-slash-commands', '--no-chrome']
+REX_APP_CLI = HOME / 'Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex'
 
 
-def herdr(*args):
-    """(ok, json-or-text, error code) from one herdr CLI call."""
-    exe = shutil.which('herdr') or str(HOME / '.local/bin/herdr')
+def rex(*args, check=True):
+    """stdout of one rex CLI call (JSON decoded when it parses); Fail when it exits non-zero and check is set."""
+    exe = shutil.which('rex') or (str(REX_APP_CLI) if REX_APP_CLI.exists() else None)
+    if not exe:
+        raise Fail('rex not found: install Rex.app (~/.dotfiles/setup.sh check)', 1)
+    r = subprocess.run([exe, *args], capture_output=True, text=True)
+    if r.returncode and check:
+        raise Fail(f'rex {args[0]}: {(r.stderr or r.stdout).strip()}', 1)
     try:
-        r = subprocess.run([exe, *args], capture_output=True, text=True)
-    except FileNotFoundError:
-        raise Fail('herdr not installed: ~/.dotfiles/setup.sh', 1)
-    raw = r.stdout or r.stderr
-    try:
-        j = json.loads(raw)
+        return json.loads(r.stdout)
     except ValueError:
-        j = None
-    if r.returncode == 0:
-        return True, raw if j is None else j, None
-    err = j.get('error') if isinstance(j, dict) else None
-    return False, f"{err['code']}: {err['message']}" if err else raw.strip(), err and err.get('code')
+        return r.stdout
+
+
+def agent_state(block):
+    """Claude's program status in BLOCK (session, block): idle | working | done | blocked | error | '' (none)."""
+    recs = rex('block', 'call', '-s', block[0], '-b', block[1], 'program_status', check=False)
+    recs = recs.get('records') if isinstance(recs, dict) else None
+    return (recs or [{}])[0].get('state', '')
+
+
+def agent_wait(block, until, timeout):
+    """Poll BLOCK until its state is in UNTIL; returns the last state (timeout: whatever it was)."""
+    end = time.time() + timeout
+    while True:
+        st = agent_state(block)
+        if st in until or time.time() > end:
+            return st
+        time.sleep(0.3)
 
 
 def claude_trust(folder):
@@ -919,32 +935,29 @@ def claude_trust(folder):
 
 
 def agent_ensure():
-    """Start the agent in the herdr workspace "email" (created if missing). Returns True if freshly started."""
-    if herdr('agent', 'get', AGENT)[0]:
-        return False
+    """(session, block) running Claude in the Rex session "email" (started if missing), and whether it is fresh.
+    rex looks blocks up only in the caller's session, so every call passes -s."""
+    for sess in rex('ls', '--json')['sessions']:
+        if sess['label'] != AGENT:
+            continue
+        view = rex('session', 'inspect', sess['session_id'], '--json')
+        block = next((w['focused_block_id'] for w in view['windows'] if w['window_id'] == view['active_window_id']), None)
+        proc = rex('block', 'call', '-s', sess['session_id'], '-b', block, 'process', check=False) if block else None
+        if isinstance(proc, dict) and ((proc.get('foreground') or {}).get('argv0') or '').endswith('claude'):
+            return (sess['session_id'], block), False
+        rex('kill', sess['session_id'], check=False)   # claude exited: start over
     claude_trust(AGENT_DIR)
-    ok, ws, _ = herdr('workspace', 'list')
-    if not ok:
-        raise Fail(f'herdr not reachable, is it running? {ws}', 1)
-    pane = None
-    for w in ws['result']['workspaces']:
-        if w['label'] == AGENT:
-            ok, pl, _ = herdr('pane', 'list', '--workspace', w['workspace_id'])
-            if ok and pl['result']['panes']:
-                pane = pl['result']['panes'][0]['pane_id']
-            break
-    if pane is None:
-        ok, c, _ = herdr('workspace', 'create', '--cwd', str(AGENT_DIR), '--label', AGENT, '--no-focus')
-        if not ok:
-            raise Fail(f'could not create the herdr workspace "{AGENT}": {c}', 1)
-        pane = c['result']['root_pane']['pane_id']
-    ok, s, _ = herdr('agent', 'start', AGENT, '--kind', 'claude', '--pane', pane, '--timeout', '90000',
-                     '--', '--permission-mode', 'auto', '--tools', 'Read,Edit',
-                     '--strict-mcp-config', '--disable-slash-commands', '--no-chrome')
-    if not ok:
-        raise Fail(f'email agent did not start: {s}\nIf claude is stuck there: prefix+a → email, ctrl+c twice, retry', 1)
+    made = rex('new', AGENT, '-c', str(AGENT_DIR), '--window', AGENT, '--json', '--', *AGENT_CMD)
+    block = (made['session_id'], made['initial_windows'][0]['block_ids'][0])
+    if agent_wait(block, ('idle', 'blocked'), 90) != 'idle':
+        raise Fail('email agent did not start: Rex prefix+w → email, look at it, ctrl+c twice, retry', 1)
     time.sleep(1.5)  # the TUI drops input sent the instant it is ready
-    return True
+    return block, True
+
+
+def agent_prompt(block, text):
+    rex('send', '-s', block[0], '-b', block[1], text)
+    rex('send-key', '-s', block[0], '-b', block[1], 'enter')
 
 
 def last_reply(screen):
@@ -966,35 +979,34 @@ def polish(src, lines=None, note=None):
     req = f'polish {src}' + (f' lines {lines}' if lines else '')
     req += f' — {note.strip()}' if note and note.strip() else ''
     before = src.stat().st_mtime_ns
-    if not agent_ensure():
+    block, fresh = agent_ensure()
+    if not fresh:
         try:
             st = AGENT_LAST.stat()
             stale = (time.time() - st.st_mtime) > AGENT_TTL or AGENT_LAST.read_text().strip() != str(src)
         except OSError:
             stale = False
         if stale:
-            herdr('agent', 'prompt', AGENT, '/clear')
+            agent_prompt(block, '/clear')
             time.sleep(0.8)
-            herdr('agent', 'wait', AGENT, '--until', 'idle', '--timeout', '5000')
+            agent_wait(block, ('idle',), 5)
     try:
         AGENT_LAST.write_text(str(src))
     except OSError:
         pass
-    for attempt in (1, 2):
-        ok, res, code = herdr('agent', 'prompt', AGENT, req, '--wait', '--timeout', '300000')
-        if ok or code != 'agent_prompt_stalled' or attempt == 2:
-            break
-        time.sleep(1.5)
-    if not ok:
-        raise Fail(f'email agent: {res}\nLook at it: herdr prefix+a → email', 3)
-    if ((res.get('result') or {}).get('agent') or {}).get('agent_status') == 'blocked':
-        raise Fail('email agent is asking something: herdr prefix+a → email', 3)
-    ok, screen, _ = herdr('agent', 'read', AGENT, '--source', 'recent-unwrapped', '--lines', '60')
-    reply = last_reply(screen) if ok and isinstance(screen, str) else ''
+    agent_prompt(block, req)
+    agent_wait(block, ('working', 'blocked'), 10)   # wait for it to pick the prompt up
+    st = agent_wait(block, ('idle', 'done', 'blocked', 'error'), 300)
+    if st == 'blocked':
+        raise Fail('email agent is asking something: Rex prefix+w → email', 3)
+    if st not in ('idle', 'done'):
+        raise Fail(f'email agent: {st or "no status"} after 5 min. Look at it: Rex prefix+w → email', 3)
+    screen = rex('capture', '-s', block[0], '-b', block[1], '--trim', '--unwrap', check=False)
+    reply = last_reply('\n'.join(screen.split('\n')[-200:])) if isinstance(screen, str) else ''
     if reply:
         print(reply)
     if src.stat().st_mtime_ns == before:
-        raise Fail('email agent left the file unchanged: herdr prefix+a → email', 4)
+        raise Fail('email agent left the file unchanged: Rex prefix+w → email', 4)
 
 
 # ── cli ──────────────────────────────────────────────────────────────────────
@@ -1017,7 +1029,7 @@ def main(argv=None):
     p.add_argument('out_dir', nargs='?', help='directory for PNG slices & audit.json (default: /tmp/mdgen-preview-<stem>)')
     p.add_argument('--slice', type=int, default=1100, help='slice height in px (default: 1100)')
     p.add_argument('--open', action='store_true', help='open the first comparison PNG')
-    p = sub.add_parser('polish', help='herdr agent "email" rewrites the file in place, prints its reply')
+    p = sub.add_parser('polish', help='Claude in the Rex session "email" rewrites the file in place, prints its reply')
     p.add_argument('src', type=Path)
     p.add_argument('--lines', help='A-B: only these lines (partial selection)')
     p.add_argument('--note', help='extra instruction, e.g. "shorter"')

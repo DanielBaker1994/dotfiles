@@ -17,28 +17,35 @@ refresh_aerospace() {
     open -a AeroSpace && echo "AeroSpace restarted"
 }
 
-# close herdr spaces by label (default $CLOSE_SPACES, override in ~/external/.bashrc); skips the focused one
+# close Rex sessions by label (default $CLOSE_SPACES, override in ~/external/.bashrc); skips the one you're in
 #   close_spaces bansho quickterm
 export CLOSE_SPACES="${CLOSE_SPACES:-bansho quickterm}"
 close_spaces() {
     local -a names=("$@")
     # shellcheck disable=SC2206  # intentional word splitting of the env var
     ((${#names[@]})) || names=($CLOSE_SPACES)
-    local json name id focused
-    json=$(herdr workspace list) || return 1
+    local json name id here
+    json=$(rex ls --json) || return 1
+    here=$(rex whoami --json 2>/dev/null | jq -r '.session_id // empty')
     for name in "${names[@]}"; do
-        id=$(jq -r --arg n "$name" '.result.workspaces[] | select(.label==$n) | .workspace_id' <<<"$json" | head -n1)
-        if [ -z "$id" ]; then
-            echo "close_spaces: no workspace named '$name'" >&2
-            continue
-        fi
-        focused=$(jq -r --arg n "$name" '.result.workspaces[] | select(.label==$n) | .focused' <<<"$json" | head -n1)
-        if [ "$focused" = true ]; then
-            echo "close_spaces: skipping '$name' (focused)" >&2
-            continue
-        fi
-        herdr workspace close "$id" >/dev/null && echo "closed $name"
+        id=$(jq -r --arg n "$name" '.sessions[] | select(.label==$n) | .session_id' <<<"$json" | head -n1)
+        if [ -z "$id" ]; then echo "close_spaces: no session named '$name'" >&2; continue; fi
+        if [ "$id" = "$here" ]; then echo "close_spaces: skipping '$name' (you're in it)" >&2; continue; fi
+        rex kill "$id" >/dev/null && echo "closed $name"
     done
+}
+
+# ssh in a Rex pane: the pane is labelled with the host while connected (prefix+. renames by hand)
+#   ssh media-stack
+ssh() {
+    [ -n "${REX_BLOCK:-}" ] || { command ssh "$@"; return; }
+    local host old rc
+    host=$(command ssh -G "$@" 2>/dev/null | awk '/^host /{print $2; exit}')
+    old=$(rex block inspect "$REX_BLOCK" --json 2>/dev/null | jq -r '.block.label // ""')
+    [ -n "$host" ] && rex block rename "$REX_BLOCK" "$host" >/dev/null 2>&1
+    command ssh "$@"; rc=$?
+    [ -n "$host" ] && rex block rename "$REX_BLOCK" "$old" >/dev/null 2>&1
+    return "$rc"
 }
 
 # fzf a file: enter opens it in nvim, ctrl-y copies its absolute path (unalias: a stale alias breaks the definition)
@@ -61,9 +68,8 @@ alias clear="TERM=xterm /usr/bin/clear" #terminals database is inaccessible
 alias cls="clear && printf '\e[3J'"
 alias pbcopy="perl -pe 'chomp if eof' | pbcopy"
 alias cddot="cd ~/.dotfiles"
-# profiling: shellprof help / herdrprof help
+# profiling: shellprof help
 alias shellprof='bash ~/.dotfiles/bash/shellprof.sh'
-alias herdrprof='bash ~/.dotfiles/herdr/herdr-prof.sh'
 alias jira-doctor='$HOME/.config/bansho/jira/jira-doctor.sh'
 alias ..="cd .."
 
@@ -155,7 +161,7 @@ fi
 
 # opencode
 export PATH="$HOME/.opencode/bin:$PATH"
-export PATH="$HOME/.local/bin:$PATH" # herdr, claude, etc.
+export PATH="$HOME/.local/bin:$PATH" # claude, etc.
 
 if [ -f "$HOME/.config/bansho/bin/utils.sh" ]; then
     source "$HOME/.config/bansho/bin/utils.sh"

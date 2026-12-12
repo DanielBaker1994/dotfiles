@@ -89,12 +89,12 @@ vim.api.nvim_create_user_command('EmailPolish', function(o)
         opts.line1, opts.line2 = o.line1, o.line2
     end
     db.markdown_email_polish(opts)
-end, { nargs = '?', range = true, desc = 'Polish email draft in place (herdr agent "email")' })
+end, { nargs = '?', range = true, desc = 'Polish email draft in place (Rex session "email")' })
 
 vim.keymap.set('n', '<leader>mdr', function() db.markdown_email_polish() end,
-    { desc = 'Markdown: polish email file in place (herdr agent "email")' })
+    { desc = 'Markdown: polish email file in place (Rex session "email")' })
 vim.keymap.set('x', '<leader>mdr', ":<C-u>'<,'>EmailPolish<CR>",
-    { desc = 'Markdown: polish selected email lines (herdr agent "email")' })
+    { desc = 'Markdown: polish selected email lines (Rex session "email")' })
 vim.api.nvim_create_user_command('EmailDraft', function() db.markdown_email() end,
     { desc = 'Build .eml + clipboard and open draft in Outlook' })
 vim.keymap.set('n', '<leader>mde', db.markdown_email, { desc = 'Markdown: open email draft in Outlook (+ clipboard & .eml)' })

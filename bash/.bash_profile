@@ -18,12 +18,12 @@ if [ -f "$HOME/external/.bash_profile" ]; then
 fi
 
 # brew paths are added by `brew shellenv` below; keep texbin + mason here.
-export PATH=$HOME/.local/bin:/Library/TeX/texbin:$HOME/.local/share/nvim/mason/bin:$PATH # ~/.local/bin holds herdr
+export PATH=$HOME/.local/bin:/Library/TeX/texbin:$HOME/.local/share/nvim/mason/bin:$PATH # ~/.local/bin holds claude
 export XDG_CONFIG_HOME="$HOME/.config"
 
 # .bashrc (sourced below) and starship call brew-installed tools (zoxide, fzf,
 # starship) before `brew shellenv` runs at the bottom, and a fresh login shell
-# has no /opt/homebrew/bin yet -> "command not found" until herdr inherits it.
+# has no /opt/homebrew/bin yet -> "command not found" until the terminal inherits it.
 export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
 
 export PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig/:$PKG_CONFIG_PATH
@@ -50,9 +50,8 @@ export DEV_WORKSPACE="$DEV_NOTES/Workspace"
 #much nicer man pages from neovim
 export MANPAGER="nvim +Man!"
 
-# Default editor. herdr's prefix+e scrollback popup runs `${EDITOR:-vi}`, and
-# the macOS /usr/bin/vi has no clipboard config; nvim sets clipboard=unnamedplus
-# in init.lua, so yanks there reach the system clipboard.
+# Default editor: macOS /usr/bin/vi has no clipboard config; nvim sets
+# clipboard=unnamedplus in init.lua, so yanks there reach the system clipboard.
 export EDITOR=nvim
 export VISUAL=nvim
 
@@ -64,7 +63,7 @@ fi
 
 # Ghostty shell integration (prompt marks, notify-on-command-finish,
 # jump_to_prompt). Auto-injection only reaches the shell Ghostty spawns, not
-# herdr pane shells, so source it by hand. Sourced after starship so its
+# Rex pane shells, so source it by hand. Sourced after starship so its
 # PROMPT_COMMAND hook runs last; no-op outside Ghostty or if already loaded.
 if [[ $- == *i* && -n ${GHOSTTY_RESOURCES_DIR-} && -z ${_ghostty_executing+x} \
       && -r $GHOSTTY_RESOURCES_DIR/shell-integration/bash/ghostty.bash ]]; then

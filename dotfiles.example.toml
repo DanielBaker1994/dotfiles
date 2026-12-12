@@ -1,7 +1,7 @@
 # ~/external/dotfiles.toml: this Mac's settings for ~/.dotfiles (made from ~/.dotfiles/dotfiles.example.toml).
 # Never in a repo. ./setup.sh check shows them; edit by hand or with `e` in the ./setup.sh menu.
 
-# herdr prefix+n also makes Twigly worktrees for a new space (bash/worktree.sh --hook).
+# Rex prefix+n also makes Twigly worktrees for a new session (bash/worktree.sh).
 # Left unset: prefix+n asks y/n on the first new name and writes it here; ^t in prefix+n flips it.
 # Where they go is Twigly's worktree_base in ~/external/twigly.toml.
 # worktree_on_create = true

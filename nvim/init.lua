@@ -598,29 +598,18 @@ if not vim.g.lazy_did_setup then
                     shade_terminals = false,
                 })
                 local Terminal = require('toggleterm.terminal').Terminal
-                -- Inside herdr: zoom our pane while lazygit is open, restore on close.
-                local herdr = vim.env.HERDR_BIN_PATH or 'herdr'
-                local pane = vim.env.HERDR_PANE_ID
-                local in_herdr = vim.env.HERDR_ENV and pane
-                local was_zoomed = false
-                local function herdr_zoom(on)
-                    -- print(table.concat({ herdr, 'pane', 'zoom', '--pane', pane, on and '--on' or '--off' }, " "))
-                    vim.system({ herdr, 'pane', 'zoom', '--pane', pane, on and '--on' or '--off' })
+                -- Inside Rex: zoom our pane while lazygit is open, restore on close.
+                local pane = vim.env.REX_BLOCK
+                local in_rex = pane and pane ~= ''
+                local function rex_zoom(on)
+                    vim.system({ 'rex', 'zoom', pane, on and '--on' or '--off' })
                 end
                 local lazygit = Terminal:new({
                     cmd = 'lazygit',
                     direction = 'float',
                     float_opts = { border = 'curved' },
-                    on_open = function()
-                        if not in_herdr then return end
-                        local out = vim.system({ herdr, 'pane', 'layout', '--pane', pane }):wait()
-                        local ok, data = pcall(vim.json.decode, out.stdout or '')
-                        was_zoomed = ok and data.result.layout.zoomed == true
-                        if not was_zoomed then herdr_zoom(true) end
-                    end,
-                    on_close = function()
-                        if in_herdr and not was_zoomed then herdr_zoom(false) end
-                    end,
+                    on_open = function() if in_rex then rex_zoom(true) end end,
+                    on_close = function() if in_rex then rex_zoom(false) end end,
                 })
                 function _G.LazyGitToggle()
                     local dir = vim.fn.getcwd()
@@ -882,41 +871,20 @@ vim.api.nvim_create_autocmd("TermClose", {
     end,
 })
 
--- M-hjkl resize: resize the vim split, EXCEPT when it would be meaningless —
--- on panel-like buffers (diffview panels, quickfix, oil, ...) or when nvim has
--- a single window — then resize the surrounding tmux pane instead.
-local user_resize_panel_fts = {
-    DiffviewFiles = true,
-    DiffviewFileHistory = true, -- history panel AND the g! options panel
-    qf = true,
-    oil = true,
-    help = true,
-    TelescopePrompt = true,
-    TelescopeResults = true,
-    lazy = true,
-    mason = true,
-}
-
+-- M-hjkl resize the vim split (Rex panes: prefix+r resize mode).
 local function user_smart_resize(kind)
     local vim_cmds = { up = 'resize -5', down = 'resize +5', left = 'vertical resize -5', right = 'vertical resize +5' }
-    local tmux_flags = { up = '-U', down = '-D', left = '-L', right = '-R' }
-
-    local single_win = #vim.api.nvim_tabpage_list_wins(0) == 1
-    if vim.env.TMUX and vim.env.TMUX_PANE and (single_win or user_resize_panel_fts[vim.bo.filetype]) then
-        vim.fn.system({ 'tmux', 'resize-pane', '-t', vim.env.TMUX_PANE, tmux_flags[kind], '5' })
-        return
-    end
     vim.cmd(vim_cmds[kind])
 end
 
 vim.keymap.set({ 'n' }, '<M-k>', function() user_smart_resize('up') end,
-    { noremap = true, silent = true, desc = 'Resize up (vim split or tmux pane)' })
+    { noremap = true, silent = true, desc = 'Resize up (vim split)' })
 vim.keymap.set({ 'n' }, '<M-j>', function() user_smart_resize('down') end,
-    { noremap = true, silent = true, desc = 'Resize down (vim split or tmux pane)' })
+    { noremap = true, silent = true, desc = 'Resize down (vim split)' })
 vim.keymap.set({ 'n' }, '<M-h>', function() user_smart_resize('left') end,
-    { noremap = true, silent = true, desc = 'Resize left (vim split or tmux pane)' })
+    { noremap = true, silent = true, desc = 'Resize left (vim split)' })
 vim.keymap.set({ 'n' }, '<M-l>', function() user_smart_resize('right') end,
-    { noremap = true, silent = true, desc = 'Resize right (vim split or tmux pane)' })
+    { noremap = true, silent = true, desc = 'Resize right (vim split)' })
 
 --[[
     this assume terminal is at bottom so makes sense to invert the logic
@@ -975,17 +943,10 @@ vim.api.nvim_create_autocmd("ExitPre", {
     end,
 })
 
--- C-h/j/k/l: move between nvim splits; at a split edge, hand control to the
--- surrounding multiplexer (herdr first, then tmux).
--- In herdr this pairs with the local.vim-nav plugin
--- (~/.dotfiles/herdr/plugins/vim-nav): herdr forwards ctrl+hjkl back into any
--- pane whose foreground process is Vim, so the same keys move herdr panes from
--- shells and agent panes — the analogue of tmux.conf's is_vim bindings. The
--- direct `pane focus` / `select-pane` calls here (no key echo) are what crosses
--- the pane boundary, so they can't loop with that forwarding, and the
--- list-form vim.fn.system avoids a shell spawn to keep the hop snappy.
+-- C-h/j/k/l: move between nvim splits; at a split edge, move to the next Rex pane.
+-- Pairs with rex/init.lua's vim_nav: Rex passes ctrl+hjkl through to any pane running vim,
+-- so `rex focus DIR` here (no key echo) is what crosses the pane boundary, without a loop.
 local nav_dir = { h = 'left', j = 'down', k = 'up', l = 'right' }
-local tmux_dir = { h = 'L', j = 'D', k = 'U', l = 'R' }
 local function pane_nav(dir)
     local winnr = vim.fn.winnr()
     pcall(vim.cmd, 'wincmd ' .. dir)
@@ -993,28 +954,15 @@ local function pane_nav(dir)
         return
     end
 
-    local pane = vim.env.HERDR_PANE_ID
-    if pane and pane ~= '' then
-        local herdr = vim.env.HERDR_BIN_PATH
-        -- `herdr update` can leave HERDR_BIN_PATH on a deleted binary while
-        -- the server keeps running; fall back to PATH, like navigate.sh does.
-        if not herdr or herdr == '' or vim.fn.executable(herdr) == 0 then
-            herdr = 'herdr'
-        end
-        -- --pane targets THIS pane: --current would resolve to the server's
-        -- globally focused pane, which can belong to another herdr client.
-        vim.fn.system({ herdr, 'pane', 'focus', '--direction', nav_dir[dir], '--pane', pane })
-    elseif vim.env.TMUX then
-        local socket = vim.fn.split(vim.env.TMUX, ',')[1]
-        vim.fn.system({ 'tmux', '-S', socket, 'select-pane', '-' .. tmux_dir[dir] })
+    if vim.env.REX_BLOCK and vim.env.REX_BLOCK ~= '' then
+        vim.fn.system({ 'rex', 'focus', nav_dir[dir] })
     end
 end
 
 for _, dir in ipairs({ 'h', 'j', 'k', 'l' }) do
     vim.keymap.set('n', '<C-' .. dir .. '>', function() pane_nav(dir) end)
     -- Same navigation from the built-in terminal (<space>to), so you can jump
-    -- to the pane above/below/left/right just like from a normal pane (under
-    -- herdr the chord arrives here only after being forwarded back into nvim).
+    -- to the pane above/below/left/right just like from a normal pane.
     -- Tradeoff (requested): in the terminal shell C-h no longer acts as
     -- readline backspace and C-l no longer clears the screen — backspace still
     -- works, it sends DEL (C-?), not C-h.

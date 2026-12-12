@@ -1,7 +1,7 @@
 # xtrace-summary.awk — self time per source line from timestamped `set -x` output.
 #
 # Expects PS4='+${EPOCHREALTIME}<TAB>${BASH_SOURCE[0]}:${LINENO}<TAB>${FUNCNAME[0]}<TAB>'
-# (see the BASHPROF hook in bash/.bash_profile and herdr/plugins/prof.sh). The
+# (see the BASHPROF hook in bash/.bash_profile and bash/shellprof.sh). The
 # gap until the next trace line is charged to the line before it, so `eval
 # "$(zoxide init bash)"` shows up as the cost of its line. Several files are
 # allowed (one per run); each is timed on its own.

@@ -65,7 +65,7 @@ command-palette-entry = clear
 # Custom commands (pinned at top)
 command-palette-entry = title:"! Email: Polish",description:"Polish the active Neovim markdown buffer in place via the email agent (<leader>mdr).",action:"text:\x1b:EmailPolish\r"
 command-palette-entry = title:"! Email: Build & Open Draft (.eml)",description:"Build .eml + clipboard and open Outlook draft from the active Neovim buffer (<leader>mde).",action:"text:\x1b:EmailDraft\r"
-command-palette-entry = title:"! Close Spaces",description:"Close the herdr workspaces listed in CLOSE_SPACES.",action:"text:close_spaces\n"
+command-palette-entry = title:"! Close Spaces",description:"Close the Rex sessions listed in CLOSE_SPACES.",action:"text:close_spaces\n"
 command-palette-entry = title:"! Refresh AeroSpace",description:"Kill and reopen AeroSpace so all windows fall back into place.",action:"text:refresh_aerospace\n"
 
 # Minimal Ghostty built-ins kept below custom entries

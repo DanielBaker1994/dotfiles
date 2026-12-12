@@ -2,9 +2,9 @@
 # worktree.sh: Twigly worktrees in $WORKTREE_BASE/NAME/<repo> (default ~/jira); prints the folder.
 #   worktree.sh                                  (asks name, pick repos with fzf: space/tab select several)
 #   worktree.sh PAY-1234 ~/src/twigly ~/src/bansho
-#   worktree.sh --hook PAY-1234                  (herdr prefix+n new space; exit 3 = worktree_on_create off)
+#   worktree.sh --hook PAY-1234                  (exit 3 = worktree_on_create off; Rex prefix+n checks --state itself)
 #   worktree.sh --settings                       (prints worktree_on_create, base, Twigly script; for setup.sh check)
-#   worktree.sh --state | --set true|false       (prefix+n top line: "on|off env|file" or "ask"; ^t / y-n save it)
+#   worktree.sh --state | --set true|false       (Rex prefix+n title: "on|off env|file" or "ask"; its y/n saves it)
 # Settings (env wins): worktree_on_create in ~/external/dotfiles.toml (WORKTREE_ON_CREATE; unset = prefix+n
 #   asks y/n once and saves it), base = Twigly's worktree_base in ~/external/twigly.toml (WORKTREE_BASE),
 #   TWIGLY_SCRIPT. An old `export WORKTREE_ON_CREATE=` line in ~/external/.bashrc counts until ./setup.sh fix.

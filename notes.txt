@@ -27,9 +27,21 @@ worktree PAY-1234 ~/src/twigly        # no questions
 ```
 
 Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).
-herdr prefix+n shows at the top whether it makes worktrees too; `^t` flips it, unset it asks y/n once
-(saved as `worktree_on_create` in `~/external/dotfiles.toml`; env `WORKTREE_ON_CREATE` wins).
-Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
+Rex prefix+n names the new session and says whether it makes worktrees too; unset it asks y/n once
+(saved as `worktree_on_create` in `~/external/dotfiles.toml`; env `WORKTREE_ON_CREATE` wins; palette
+"New Session Worktrees On/Off" flips it). Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
+
+## Rex (terminal + multiplexer; herdr/tmux are gone)
+
+```bash
+prefix+w      # ctrl+b w: fzf popup of live Rex sessions + sesh.toml sessions + zoxide folders (rex/pick.sh)
+prefix+n      # new named session in ~/jira/NAME (Twigly worktrees when on), saved to ~/external/sesh-created.toml
+prefix+, . $  # rename tab / pane / session;  prefix+T cycles the toolbar (setup.sh keeps it hidden)
+```
+
+Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).
+ssh sessions: add `[[session]]` with `startup_command = "ssh HOST"` to `~/external/sesh.toml`; the Rex
+session takes that name (e.g. `media-stack 100`), so prefix+w jumps straight to it.
 
 ## Lens (app-aware popup, ~/src/lens)
 
@@ -52,7 +64,7 @@ Settings + own actions: `~/external/lens.toml`. Details: `~/src/lens/README.md`.
 
 ```bash
 mdgen build note.md            # nvim <leader>mdo: note.html .pdf .png
-mdgen email note.md --open     # nvim <leader>mdr: herdr agent "email" polishes in place (prefix+a → email); <leader>mde: Outlook draft + clipboard
+mdgen email note.md --open     # nvim <leader>mdr: Claude in Rex session "email" polishes in place (prefix+w → email); <leader>mde: Outlook draft + clipboard
 mdgen confluence note.md       # nvim <leader>mdc: note.confluence.html + attachments, for the Confluence skill
 ./setup.sh test                # regression check (--update after an intended look change)
 ```
@@ -75,7 +87,7 @@ Ghostty: the only setting that matters is `macos-titlebar-style = hidden`.
 Single-quote globs. `-v` and `-e` don't combine in one call, so pipe:
 
 ```bash
-rg -g '**tmux/**' -g '**bash/**' tmux | rg -v alias
+rg -g '**nvim/**' -g '**bash/**' fzf | rg -v alias
 rg -. pattern   # include dotfiles like .bashrc (hidden files are skipped by default)
 ```
 
