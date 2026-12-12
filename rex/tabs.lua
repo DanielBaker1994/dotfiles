@@ -1,10 +1,11 @@
 -- tabs.lua: number every tab by its position ("1 dotfiles", "2 api"), so prefix+1..9 match what you see.
 --   rex do --all ~/.dotfiles/rex/tabs.lua     (init.lua starts it once; renaming a tab keeps the number)
 -- Unnamed tabs get their focused pane's folder; a name you give (prefix+,) is kept after the number.
+-- A pane running Claude adds " (82k)": tokens in its context (written by rex/claude-status.sh).
 
 -- the name part of a label: "" for Rex's default "Window 1a2b3c4d" or a bare number
 local function base(label, pwd_name)
-  local b = (label or ""):gsub("^%d+ ", "")
+  local b = (label or ""):gsub(" ◆ .*$", ""):gsub(" %(%d+k?%)$", ""):gsub("^%d+ ", "")   -- ◆: older format
   if b:match("^Window %x+$") or b:match("^%d+$") then return "" end
   if pwd_name and b == pwd_name then return "" end   -- our own folder label: recompute it
   return b
@@ -24,6 +25,25 @@ local function folder(sid, w)
   return pwd:match("([^/]+)$")
 end
 
+local TOKENS = os.getenv("HOME") .. "/Library/Caches/dotfiles/claude-tokens/"
+
+-- " (82k)" for the first pane in window w that still runs claude and has a statusLine file
+local function tokens(sid, w)
+  for _, layer in ipairs(w.layers or {}) do
+    for _, b in ipairs(layer.blocks or {}) do
+      local f = io.open(TOKENS .. b.block_id)
+      if f then
+        local t = f:read("*l"); f:close()
+        local r = rex.call("block.method", { session_id = sid, block_id = b.block_id, method = "process", args = {} })
+        local fg = r and (r.result or r).foreground
+        if t and fg and (fg.argv0 or ""):match("claude") then return " (" .. t .. ")" end
+        if fg and not (fg.argv0 or ""):match("claude") then os.remove(TOKENS .. b.block_id) end   -- claude exited
+      end
+    end
+  end
+  return ""
+end
+
 local function renumber(sid)
   if not sid then return end
   rex.call("session.attach", { session_id = sid })   -- a script can only read sessions it is attached to
@@ -40,6 +60,7 @@ local function renumber(sid)
       auto[w.window_id] = nil
       want = i .. " " .. name
     end
+    want = want .. tokens(sid, w)
     if w.label ~= want then
       rex.session.set_window_label{ session_id = sid, window_id = w.window_id, label = want }
     end

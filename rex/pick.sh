@@ -7,6 +7,8 @@
 # Showing a session = `rex -C CLIENT do session.select` (Rex Settings > General > Remote Control on; setup.sh checks it).
 # Log: ~/Library/Logs/dotfiles/rex-pick.log
 set -uo pipefail
+# Rex starts the popup without a login shell, where `env bash` is macOS's bash 3.2: use Homebrew's
+((BASH_VERSINFO[0] >= 5)) || for b in /opt/homebrew/bin/bash /usr/local/bin/bash; do [ -x "$b" ] && exec "$b" "$0" "$@"; done
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$REX_DIR"
 self="${BASH_SOURCE[0]}"
@@ -44,31 +46,27 @@ open_entry() {
 }
 
 rows() {
-    local mode=${1:-all} live
-    live="$(rex ls --json 2>/dev/null | jq -r '.sessions[] | [.session_id, .label] | @tsv')"
-    if [ "$mode" != dirs ]; then
-        while IFS=$'\t' read -r id label; do
-            [ -n "$id" ] && printf 'live\t%s\t\t\t%s● %s%s\n' "$id" "$G" "$label" "$N"
-        done <<<"$live"
-    fi
+    local mode=${1:-all} live labels tmp
+    live="$(rex ls --json 2>/dev/null)"
+    labels="$(jq -c '[.sessions[].label]' <<<"$live")"
+    # live sessions first (fzf draws them at once); the slower sources load in parallel meanwhile
+    [ "$mode" != dirs ] && jq -r --arg G "$G" --arg N "$N" '.sessions[] | "live\t\(.session_id)\t\t\t\($G)● \(.label)\($N)"' <<<"$live"
     [ "$mode" = live ] && return
-    # sesh entries (sesh.toml + ~/external imports) whose name is not already a live session
+    tmp=$(mktemp -d)
     if [ "$mode" = all ]; then
-        sesh list -c --json 2>/dev/null | jq -r '.[] | [.Name, .Path, .StartupCommand] | @tsv' |
-            while IFS=$'\t' read -r name path cmd; do
-                cut -f2 <<<"$live" | grep -qxF -- "$name" && continue
-                printf 'open\t%s\t%s\t%s\t  %s %s%s%s\n' "$name" "$path" "$cmd" "$name" "$D" "${cmd:-${path/#"$HOME"/\~}}" "$N"
-            done
+        # sesh entries (sesh.toml + ~/external imports) and rexssh hosts, minus names already live
+        sesh list -c --json 2>/dev/null | jq -r --argjson live "$labels" --arg D "$D" --arg N "$N" --arg H "$HOME" '
+            .[] | select(.Name as $n | $live | index($n) | not) |
+            "open\t\(.Name)\t\(.Path)\t\(.StartupCommand)\t  \(.Name) \($D)\(if .StartupCommand != "" then .StartupCommand else (.Path | sub("^" + $H; "~")) end)\($N)"' >"$tmp/sesh" &
+        "${self%/*}/rexssh.py" --list 2>/dev/null | jq -R -r --argjson live "$labels" --arg D "$D" --arg N "$N" '
+            select(length > 0 and (. as $n | $live | index($n) | not)) | "ssh\t\(.)\t\t\t  ⇄ \(.) \($D)ssh\($N)"' >"$tmp/ssh" &
     fi
-    if [ "$mode" = all ]; then
-        "${self%/*}/rexssh.py" --list 2>/dev/null | while IFS= read -r host; do
-            cut -f2 <<<"$live" | grep -qxF -- "$host" && continue
-            printf 'ssh\t%s\t\t\t  ⇄ %s %sssh%s\n' "$host" "$host" "$D" "$N"
-        done
-    fi
-    zoxide query -l 2>/dev/null | head -200 | while IFS= read -r path; do
-        printf 'open\t%s\t%s\t\t  %s%s%s\n' "${path##*/}" "$path" "$D" "${path/#"$HOME"/\~}" "$N"
-    done
+    zoxide query -l 2>/dev/null | head -200 | awk -v D="$D" -v N="$N" -v H="$HOME" '{
+        n = $0; sub(/.*\//, "", n); s = $0; if (index(s, H) == 1) s = "~" substr(s, length(H) + 1)
+        printf "open\t%s\t%s\t\t  %s%s%s\n", n, $0, D, s, N }' >"$tmp/dirs" &
+    wait
+    cat "$tmp/sesh" "$tmp/ssh" "$tmp/dirs" 2>/dev/null
+    rm -rf "$tmp"
 }
 
 # preview KIND ID PATH CMD: a live session's focused pane, else the folder
@@ -140,6 +138,9 @@ case "${1:-}" in
     -h|--help) sed -n '2,6p' "$self"; exit ;;
 esac
 client=${1:-}
+# timing: touch ~/Library/Caches/dotfiles/pick-trace, open prefix+w, read the file (start / rows loaded, epoch s)
+trace="$HOME/Library/Caches/dotfiles/pick-trace"; tbind=()
+[ -f "$trace" ] && { echo "start $EPOCHREALTIME" >>"$trace"; tbind=(--bind "load:execute-silent(echo loaded \$EPOCHREALTIME >> '$trace')"); }
 pick="$(rows all | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
     --delimiter=$'\t' --with-nth=5 --prompt='⚡ ' --border-label=' sessions ' \
     --header='enter open · esc close · ^n/^p move · ^a all · ^s live · ^x folders · ^d kill · ⇄ = ssh host' \
@@ -148,7 +149,7 @@ pick="$(rows all | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi 
     --bind "ctrl-s:change-prompt(● )+reload('$self' --list live)" \
     --bind "ctrl-x:change-prompt(📁 )+reload('$self' --list dirs)" \
     --bind "ctrl-d:execute-silent([ {1} = live ] && '$self' --kill {2})+reload('$self' --list all)" \
-    --preview "'$self' --preview {1} {2} {3} {4}" --preview-window='right,55%')" || exit 0
+    --preview "'$self' --preview {1} {2} {3} {4}" --preview-window='right,55%' ${tbind[@]+"${tbind[@]}"})" || exit 0
 # cut, not read: IFS=tab would merge the empty fields
 f() { cut -f"$1" <<<"$pick"; }
 case "$(f 1)" in

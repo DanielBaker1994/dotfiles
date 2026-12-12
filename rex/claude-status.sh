@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# claude-status.sh: Claude Code statusLine: "82k tokens"; in Rex the tab also gets "(82k)" (sidebar).
+#   ~/.claude/settings.json: "statusLine": {"type": "command", "command": "$HOME/.dotfiles/rex/claude-status.sh"}   (setup.sh sets it)
+# The tab text is saved in ~/Library/Caches/dotfiles/claude-tokens/<block>; rex/tabs.lua keeps it on through renumbering.
+set -uo pipefail
+REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+export PATH="$PATH:$REX_DIR:/opt/homebrew/bin:/usr/local/bin"
+in=$(cat)
+# tokens in context only (from the latest API response)
+tok=$(jq -r '(.context_window.total_input_tokens // 0) + (.context_window.total_output_tokens // 0)' <<<"$in" 2>/dev/null) || tok=0
+k=$(awk -v t="${tok:-0}" 'BEGIN { printf (t >= 1000 ? "%.0fk" : "%d"), (t >= 1000 ? t / 1000 : t) }')
+printf '%s tokens\n' "$k"
+want="$k"
+
+[ -n "${REX_BLOCK:-}" ] || exit 0
+dir="$HOME/Library/Caches/dotfiles/claude-tokens"; mkdir -p "$dir"
+[ "$(cat "$dir/$REX_BLOCK" 2>/dev/null)" = "$want" ] && exit 0   # unchanged: no rex calls
+printf '%s' "$want" >"$dir/$REX_BLOCK"
+# relabel the tab now (tabs.lua does the same on its own events): "N name ◆ tokens"
+w=$(rex block inspect "$REX_BLOCK" --json 2>/dev/null | jq -r '.block.window_id // empty')
+[ -n "$w" ] || exit 0
+label=$(rex window ls --json 2>/dev/null | jq -r --arg w "$w" '.. | objects | select(.window_id? == $w) | .label' | head -1)
+base=$(sed -E 's/ ◆ .*$//; s/ \([0-9]+k?\)$//' <<<"$label")
+rex window rename "$w" "$base ($want)" >/dev/null 2>&1 &

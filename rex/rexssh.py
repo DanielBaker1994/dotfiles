@@ -3,6 +3,7 @@
 
   rexssh UAT1R                 Rex session UAT1R running `ssh <ssh>`; after login types each `send` line, then shows it
   rexssh UAT1R --no-show       same, without switching the Rex window (tests, scripts)
+  rexssh UAT1R --print         print the ssh command it would run (one line, shell-quoted), connect nothing
   rexssh --list                host names (Rex prefix+w lists them as ssh rows)
 
 Config: ~/external/rex/ssh-hosts.toml (machine-local; this file is only the logic), one table per host:
@@ -140,9 +141,17 @@ def main(argv):
         print((__doc__ or "").strip())
         return 0 if argv else 2
     if argv[0] == "--list":
-        print("\n".join(hosts()))
+        for name in hosts():
+            print(name)
         return 0
     name, show, client = argv[0], "--no-show" not in argv, None
+    if "--print" in argv:
+        try:
+            print(shlex.join(host(name)["argv"]))
+        except Fail as e:
+            print(f"rexssh {name}: {e}", file=sys.stderr)
+            return 1
+        return 0
     if "--client" in argv:
         client = argv[argv.index("--client") + 1]
     try:
