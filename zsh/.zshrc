@@ -245,8 +245,11 @@ fi
 
 # ---- Zsh plugins (installed via Homebrew / ./setup.sh deps; syntax-highlighting MUST be last) ----
 
-[[ -r /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] &&
+if [[ -r /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; then
     source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+    bindkey '^Y' autosuggest-accept
+    bindkey -M viins '^Y' autosuggest-accept
+fi
 
 [[ -r /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] &&
     source /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
