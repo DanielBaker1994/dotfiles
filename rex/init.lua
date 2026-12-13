@@ -218,7 +218,6 @@ rex.bind("ctrl+b>n", "new_session")
 rex.bind("ctrl+b>shift+s", "session.switch")         -- Rex's own switcher
 rex.bind("ctrl+b>shift+4", "session.rename")         -- $
 rex.bind("ctrl+b>.", "pane.rename")
-rex.bind("ctrl+b>g", "pane.go_to")                   -- Go to Anything
 -- title row like Ghostty's hidden titlebar: cycles always / on hover / hidden (setup.sh: hidden, tabs in left sidebar)
 rex.bind("ctrl+b>shift+t", "client.setting.interface.toolbar.auto_hide_toolbar")
 rex.bind("ctrl+b>b", "client.sidebar.toggle")        -- show/hide the tab sidebar
@@ -242,6 +241,24 @@ local function popup(ctx, label, argv, bounds)
     layout = rex.layout.block{ flavor = TERM_SHELL, label = label, options = { command = argv, exit = { on_completion = true } } },
   })
 end
+-- prefix+g / prefix+G: hunk diff / log of the focused pane's repo, full-window popup (rex/hunk.sh)
+local function hunk(mode)
+  return function(ctx)
+    local w = window_of(ctx)
+    if not w then return end
+    local r = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
+    local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd)) or HOME
+    assert(rex.session.new_layer{
+      session_id = ctx.session_id, window_id = w.window_id, bounds = { 0, 0, 1, 1 }, focus = true,
+      layout = rex.layout.block{ flavor = TERM_SHELL, label = "hunk", options = {
+        command = { DOT .. "/rex/hunk.sh", mode, cwd, ctx.client_id or "" }, shell = "none", exit = { on_completion = true } } },
+    })
+  end
+end
+rex.action{ name = "hunk_diff", title = "Hunk Diff", run = hunk("diff") }
+rex.action{ name = "hunk_log", title = "Hunk Log", run = hunk("log") }
+rex.bind("ctrl+b>g", "hunk_diff")
+rex.bind("ctrl+b>shift+g", "hunk_log")
 local function bg(argv) assert(rex.exec.start(argv, { env = ENV.env, detach = true })) end
 local COPY = DOT .. "/rex/copy-path.py"
 
