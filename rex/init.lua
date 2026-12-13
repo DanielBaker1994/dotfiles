@@ -12,7 +12,7 @@ rex.bind("shift+cmd+k", "session.switch")
 rex.bind("ctrl+b>ctrl+b", "pane.send_key", { key = "ctrl+b" })
 
 -- ============================================================ quick terminal (global hotkey)
--- ctrl+` pulls down the quake-style dropdown from any app (pinned to the top: setup.sh REX_SETTINGS).
+-- ctrl+` pulls down the quake-style dropdown while Rex is focused (global key: Rex Settings > Interface > Quick Terminal) (pinned to the top: setup.sh REX_SETTINGS).
 rex.bind("ctrl+`", "client.quick_terminal.toggle")
 
 -- ============================================================ vim-aware HJKL
