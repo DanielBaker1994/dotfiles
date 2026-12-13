@@ -413,7 +413,10 @@ st_shell() {
 }
 fix_shell() {
     local sh; sh="$(login_shell)"
-    [[ "$sh" == */zsh ]] || run chsh -s /bin/zsh
+    if [[ "$sh" != */zsh ]]; then
+        grep -qx /bin/zsh /etc/shells 2>/dev/null || run sudo sh -c 'echo /bin/zsh >> /etc/shells'
+        run chsh -s /bin/zsh
+    fi
 }
 # rex: the app settings our Ghostty/herdr config had, Remote Control (prefix+w/n/a/s switch sessions),
 # ~/external/rex/ssh-hosts.toml (rexssh hosts), and Claude's statusLine = rex/claude-status.sh (tokens + plan limits on the tab).
