@@ -30,7 +30,7 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 - An app ships its own machine steps as `Contents/Resources/setup.sh` with six verbs: `install` (links,
   login items, launch, one-time moves), `check`, `permissions` (the app raises each macOS prompt itself; see Permissions), `stop`,
   `logs` (prints its log file paths; `./setup.sh logs` lists them all), `uninstall`.
-  `setup.sh apps` downloads, stops the app (any LaunchAgent that names it, then pkill), swaps
+  `setup.sh apps [NAME]` downloads through the browser into `~/Downloads` (asks before deleting old copies), stops the app (any LaunchAgent that names it, then pkill), swaps
   `/Applications/<App>.app`, runs `install`, and on a signature change resets grants and runs `permissions`.
   Dotfiles holds one line per app (name, repo, zip, App) and changes when an app is added, not when one changes.
   `./setup.sh check` runs every installed app's `check`.

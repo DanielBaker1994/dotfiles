@@ -8,7 +8,9 @@
 #   ./setup.sh deps          brew install every missing dependency (the DEPS table below)
 #   ./setup.sh fix           repair symlinks, create missing ~/external files (dotfiles.toml, rex/ssh-hosts.toml), Rex settings
 #   ./setup.sh node          npm install the markdown node helpers (log: ~/.local/share/markdown_generator/npm-install.log)
-#   ./setup.sh apps [NAME|ZIP]  install/update bansho, twigly, murmur, lens from their GitHub release (or a downloaded zip)
+#   ./setup.sh apps lens     install/update ONE app: bansho | twigly | murmur | lens (several: apps lens twigly)
+#   ./setup.sh apps          all four.  The browser downloads the zip to ~/Downloads; ~/external settings are kept
+#   ./setup.sh apps ~/Downloads/Lens.zip   install a zip you already have
 #   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
 #   ./setup.sh sudo-cache    one sudo password lasts 60 min in every terminal (off: sudo rm /etc/sudoers.d/dotfiles)
 #   ./setup.sh logs [NAME]   every log file (dotfiles, mdgen, bansho, twigly, murmur, lens); NAME: its last 40 lines
@@ -20,7 +22,7 @@ BACKUP_PREFIX="${BACKUP_PREFIX:-/tmp/backup_configs}"
 #   WHAT (command, or a path for apps/fonts) | brew formula, "cask:NAME", or "-" (manual) | what needs it
 DEPS=(
     "git|git|everything"
-    "gh|gh|setup.sh apps: release downloads, private repos too (gh auth login once)"
+    "gh|gh|setup.sh: newest app release tag, private repos too (gh auth login once)"
     "/Applications/Rex.app|-|terminal + multiplexer, ~/.config/rex/init.lua (https://www.superlogical.com/rex)"
     "/Applications/Ghostty.app|cask:ghostty|terminal"
     "/Applications/AeroSpace.app|cask:nikitabobko/tap/aerospace|window tiling"
@@ -618,7 +620,7 @@ install() {
     dry || sudo_keepalive || exit 1   # one password prompt for the whole run
     if ! dry && [ ! -t 0 ]; then   # the apps need a person for the privacy panes
         todo=(deps node links settings rex sudo macos); echo "Non-interactive: skipping the apps. Run: $DOT/setup.sh apps"
-    elif ! ask "Install/update bansho, twigly, murmur and lens from GitHub releases too?"; then
+    elif ! ask "Install/update all four apps (bansho, twigly, murmur, lens) too? Your ~/external settings are kept. One only: setup.sh apps NAME."; then
         todo=(deps node links settings rex sudo macos)
     fi
     run_items "${todo[@]}" || true
@@ -637,6 +639,7 @@ menu() {
         else printf '  %2d \033[31m✘\033[0m %-9s %s\n' "$n" "$i" "$d"; bads+=("$i"); fi
     done
     printf '   e   edit ~/external/dotfiles.toml (settings)    l   logs    q   quit\n'
+    printf '\033[2m   one app only: %s apps lens   (bansho | twigly | murmur | lens; keeps ~/external)\033[0m\n' "$(tl "$DOT/setup.sh")"
     if [ "${YES_ALL:-0}" = 1 ]; then a=""; else
         read -rp "Fix which? [enter = every ✘ (${#bads[@]}), numbers like 1 7, a = all] " a || a=q; fi
     case "$a" in
@@ -680,7 +683,7 @@ logs_cmd() {
 }
 
 # ---- apps: bansho, twigly, murmur, lens from the one GitHub release each repo's `make release` publishes ----
-# Per app: download → unzip → xattr -cr → stop it → swap /Applications/X.app (sudo only if not writable) → the app's own
+# Per app: browser download to ~/Downloads (`open`; curl is unreliable at work) → unzip → xattr -cr → stop it → swap /Applications/X.app (sudo only if not writable) → the app's own
 # Contents/Resources/setup.sh install. Everything app-specific (login items, old names, privacy panes)
 # lives in that hook (CONVENTIONS.md); this file only knows where each release is. On a signature change
 # (first install) stale grants are reset and the hook's `permissions` opens the panes.
@@ -693,6 +696,52 @@ murmur|DanielBaker1994/murmur-youtube|dbVoiceAnywhere.zip|dbVoiceAnywhere
 lens|DanielBaker1994/lens|Lens.zip|Lens
 "
 AGENTS="$HOME/Library/LaunchAgents"
+DOWNLOADS="${DOWNLOADS:-$HOME/Downloads}"   # where the browser saves
+WAIT_SECS="${WAIT_SECS:-600}"               # how long to wait for it
+
+# dl_found STEM APP: this app's downloads (browsers add " (1)" or "-1"; Safari may unzip to APP.app)
+dl_found() {
+    local f
+    for f in "$DOWNLOADS/$1.zip" "$DOWNLOADS/$1 ("*").zip" "$DOWNLOADS/$1-"[0-9]*".zip" "$DOWNLOADS/$2.app"; do
+        [ -e "$f" ] && printf '%s\n' "$f"
+    done
+    return 0
+}
+
+# fetch STEM APP URL: offer to delete old downloads, open URL, wait for the new file (path in GOT)
+fetch() {
+    local stem=$1 app=$2 url=$3 f before t=0 olds=()
+    GOT="$DOWNLOADS/$stem.zip"
+    while IFS= read -r f; do [ -n "$f" ] && olds+=("$f"); done < <(dl_found "$stem" "$app")
+    if ((${#olds[@]})); then
+        echo "Old downloads of $app:"; for f in "${olds[@]}"; do echo "  $(tl "$f")"; done
+        if ask "Delete them?"; then run rm -rf "${olds[@]}" || return 1; fi
+    fi
+    before="$(dl_found "$stem" "$app")"   # anything still there is old: never installed
+    run open "$url" || return 1
+    echo "  waiting for $(tl "$GOT") (up to $((WAIT_SECS / 60)) min; sign in to GitHub if the browser asks; ctrl+c stops)"
+    dry && return 0
+    while ((t < WAIT_SECS)); do
+        while IFS= read -r f; do
+            [ -n "$f" ] && ! grep -qxF -- "$f" <<<"$before" || continue
+            case $f in
+                *.zip) unzip -tqq "$f" >/dev/null 2>&1 || continue ;;   # half-written: not yet
+                *) [ -f "$f/Contents/Info.plist" ] || continue ;;
+            esac
+            GOT="$f"; ok "downloaded $(tl "$f")"; return 0
+        done < <(dl_found "$stem" "$app")
+        sleep 2; t=$((t + 2))
+    done
+    warn "nothing arrived in $(tl "$DOWNLOADS") after ${WAIT_SECS}s"
+    return 1
+}
+
+# kept NAME: this app's settings that exist (installs never delete or overwrite them)
+kept() {
+    local p out=""
+    for p in "$HOME/external/$1" "$HOME/external/$1.toml"; do [ -e "$p" ] && out+=" $(tl "$p")"; done
+    echo "${out:- ~/external (nothing for $1 yet)}"
+}
 
 # hook APP.app VERB: the app's own setup.sh (DRY=1: it prints its commands); false if the bundle has none
 hook() {
@@ -730,16 +779,17 @@ apps() (
         if [ -n "$tag" ]; then url="https://github.com/$repo/releases/download/$tag/$asset"
         else url="https://github.com/$repo/releases/latest/download/$asset"; fi
         printf '\n\033[1;36m== %s %s ==\033[0m\n' "$name" "${zip:+(from $zip)}${zip:-${tag:-latest}}"
-        tmp="$(mktemp -d)"
+        echo "  replaces: $dst"
+        echo "  keeps:   $(kept "$name")   (your settings: not deleted)"
         if [ -z "$zip" ]; then
-            zip="$tmp/$asset"
-            if [ -n "$tag" ] && gh_ok; then
-                run gh release download "$tag" -R "$repo" -p "$asset" -D "$tmp" || { FAILED+=("$url"); rm -rf "$tmp"; return 0; }
-            else
-                run curl -fsSL --retry 3 --retry-all-errors -o "$zip" "$url" || { FAILED+=("$url"); rm -rf "$tmp"; return 0; }
-            fi
+            fetch "${asset%.zip}" "$app" "$url" || { FAILED+=("$url"); return 0; }
+            zip="$GOT"
         fi
-        run ditto -x -k "$zip" "$tmp"
+        tmp="$(mktemp -d)"
+        case "$zip" in
+            *.app) run ditto "$zip" "$tmp/$app.app" ;;   # Safari unzipped it
+            *) run ditto -x -k "$zip" "$tmp" ;;
+        esac
         dry || [ -d "$tmp/$app.app" ] || die "$zip has no $app.app"
         run xattr -cr "$tmp/$app.app"   # quarantine: the builds are not notarized
         if ! dry; then
@@ -792,7 +842,7 @@ apps() (
         install_one "$name" "$repo" "$asset" "$app" "${w#*|}"
     done
     if [ "${#FAILED[@]}" -gt 0 ]; then
-        printf '\n\033[31mNot installed. Open each link in your browser, then: %s apps ~/Downloads/<file>.zip\033[0m\n' "$DOT/setup.sh"
+        printf '\n\033[31mNot installed. Download each link yourself, then: %s apps ~/Downloads/<file>.zip\033[0m\n' "$DOT/setup.sh"
         printf '  %s\n' "${FAILED[@]}"
         exit 1
     fi
@@ -851,5 +901,5 @@ case "${1:-}" in
     remote) [ -n "${2:-}" ] || { echo "usage: ./setup.sh remote HOST" >&2; exit 2; }; remote_clip "$2" ;;
     test) shift; python3 "$MDGEN" test "$@" && run python3 -m unittest discover -s "$DOT/rex" -p 'test_*.py' && run "$DOT/rex/test_newsession.sh" ;;
     node) python3 "$MDGEN" node ;;
-    *) sed -n '2,17p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,19p' "$0" >&2; exit 2 ;;
 esac

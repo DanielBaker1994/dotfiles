@@ -7,6 +7,17 @@
 ./setup.sh plan     # every command install would run, nothing changed
 ```
 
+## One app
+
+```bash
+./setup.sh apps lens        # or bansho | twigly | murmur (several: apps lens twigly; none: all four)
+./setup.sh plan apps lens   # what that would run, nothing changed
+```
+
+The browser downloads the release zip into `~/Downloads` (sign in to GitHub for private repos); old copies there are
+listed and you're asked before they're deleted. The install replaces `/Applications/<App>.app`; your settings in
+`~/external` are never deleted or overwritten.
+
 This Mac's choices (worktrees on prefix+n, default session name, sudo cache) live in `~/external/dotfiles.toml`, made from
 `dotfiles.example.toml`. Repos live at `~/src/<repo>` (dotfiles is the exception). Rules shared with bansho, twigly, murmur and lens:
 [`CONVENTIONS.md`](CONVENTIONS.md).
@@ -38,7 +49,7 @@ Then worktrees y/n (`^t` flips) and the repos, in the same popup. Test without R
 ./setup.sh install           # everything, no questions
 ./setup.sh fix               # symlinks + ~/external placeholders
 ./setup.sh node              # mdgen node helpers (npm output on screen)
-./setup.sh apps [twigly|ZIP] # bansho, twigly, murmur, lens from GitHub releases (each app's own setup.sh does its steps)
+./setup.sh apps [NAME|ZIP]   # one app or all four (see "One app" above; each app's own setup.sh does its steps)
 ./setup.sh remote HOST       # vim clipboard on an ssh box
 ./setup.sh sudo-cache        # one sudo password lasts 60 min in every terminal
 ./setup.sh logs [NAME]       # every log file; NAME (dotfiles, mdgen, bansho, twigly, murmur, lens): its last 40 lines
