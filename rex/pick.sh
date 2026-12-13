@@ -110,19 +110,8 @@ new_session() {
     open_entry "$client" "$name" "$path"
 }
 
-# agent rows: KIND=agent, session, block, window, shown text (state · app · session · tab)
-agent_rows() {
-    local sid label bid wid st
-    rex ls --json | jq -r '.sessions[] | [.session_id, .label] | @tsv' | while IFS=$'\t' read -r sid label; do
-        rex block ls -s "$sid" --json 2>/dev/null | jq -r '.blocks[] | select(.placement == "placed") | [.block_id, .window_id] | @tsv' |
-            while IFS=$'\t' read -r bid wid; do
-                st=$(rex block call -s "$sid" -b "$bid" program_status 2>/dev/null | jq -r '.records[0] // empty | "\(.state)\t\(.effective_app // .app)"')
-                [ -n "$st" ] || continue
-                tab=$(rex session inspect "$sid" --json | jq -r --arg w "$wid" '.windows[] | select(.window_id == $w) | .label')
-                printf 'agent\t%s\t%s\t%s\t  %-8s %s  %s%s · %s%s\n' "$sid" "$bid" "$wid" "$(cut -f1 <<<"$st")" "$(cut -f2 <<<"$st")" "$D" "$label" "$tab" "$N"
-            done
-    done
-}
+# agent rows (rex/agents.lua: one server-side script, not a rex call per pane)
+agent_rows() { rex do "${self%/*}/agents.lua" --json 2>>"$log" | jq -r '.'; }
 
 agents() {
     local client=${1:-} pick
