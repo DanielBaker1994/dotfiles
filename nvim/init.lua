@@ -3,10 +3,10 @@ local fn = vim.fn
 vim.g.mapleader = ' '
 vim.o.shellcmdflag = '-lc'
 
--- :terminal starts bash as a LOGIN shell so it reads ~/.bash_profile (PATH,
--- DOTDIR, FZF_DEFAULT_OPTS, starship, ...) by itself — no manual `source` and
--- nothing typed into the terminal after it opens.
-if vim.o.shell:match('bash$') then
+-- :terminal starts bash/zsh as a LOGIN shell so it reads ~/.zprofile+~/.zshrc
+-- (or ~/.bash_profile) by itself — no manual `source` and nothing typed into
+-- the terminal after it opens.
+if vim.o.shell:match('bash$') or vim.o.shell:match('zsh$') then
     vim.o.shell = vim.o.shell .. ' --login'
 end
 
