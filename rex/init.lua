@@ -218,7 +218,6 @@ rex.bind("ctrl+b>b", "client.sidebar.toggle")        -- show/hide the tab sideba
 -- ============================================================ copy mode / paste / help
 rex.bind("ctrl+b>[", "pane.copy_mode.enter")
 rex.bind("ctrl+b>shift+/", "pane.copy_mode.enter") -- ?
-rex.bind("ctrl+shift+p", "client.palette.toggle")  -- command palette (prefix+/ is the scratch terminal)
 rex.bind("ctrl+b>]", "pane.paste")
 
 
