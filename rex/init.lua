@@ -94,18 +94,23 @@ local function current_window_id(ctx)
   return d.block.window_id
 end
 
--- prefix+l / prefix+L flip between the last two tabs / sessions. The first press uses the
--- app's back history (client.navigate.back); after that the pair is remembered here and flipped.
+-- prefix+l / prefix+L flip between the last two tabs / sessions. The first press asks the focus history for another
+-- tab / session, so moves inside one tab (the scratch terminal) don't count; after that the pair is flipped.
 local flip_tabs, flip_sessions = {}, {}   -- flip_tabs per session
 
-local function flip_to(m, here, show)
+local function flip_to(m, here, show, filter)
   local there = (m.to == nil or m.to == here) and m.from or nil
   if there and there ~= here then
     m.from, m.to = here, there
     return show(there)
   end
   m.from, m.to = here, nil
-  rex.client.queue("client.navigate.back")
+  local r = rex.call("focus_history.reverse", filter)
+  if r and r.reversed then
+    rex.client.queue("session.select", { session_id = r.session_id, window_id = r.window_id })
+  else
+    rex.client.queue("client.navigate.back")
+  end
 end
 
 rex.action{
@@ -113,7 +118,9 @@ rex.action{
   title = "Last Tab / Window",
   run   = function(ctx)
     flip_tabs[ctx.session_id] = flip_tabs[ctx.session_id] or {}
-    flip_to(flip_tabs[ctx.session_id], current_window_id(ctx), function(id) rex.client.queue("session.select", { session_id = ctx.session_id, window_id = id }) end)
+    local here = current_window_id(ctx)
+    flip_to(flip_tabs[ctx.session_id], here, function(id) rex.client.queue("session.select", { session_id = ctx.session_id, window_id = id }) end,
+      { session_id = ctx.session_id, not_window_id = here })
   end,
 }
 
@@ -121,7 +128,8 @@ rex.action{
   name  = "last_workspace",
   title = "Last Workspace / Session",
   run   = function(ctx)
-    flip_to(flip_sessions, ctx.session_id, function(id) rex.client.queue("session.select", { session_id = id }) end)
+    flip_to(flip_sessions, ctx.session_id, function(id) rex.client.queue("session.select", { session_id = id }) end,
+      { not_session_id = ctx.session_id })
   end,
 }
 
@@ -237,28 +245,64 @@ end
 local function bg(argv) assert(rex.exec.start(argv, { env = ENV.env, detach = true })) end
 local COPY = DOT .. "/rex/copy-path.py"
 
--- prefix+/: this tab's scratch terminal (bottom 40%, the pane's folder); again hides it, its programs keep running
+-- prefix+/: this tab's scratch terminal (bottom 40%, the pane's folder). Again hides it: the pane is detached, so
+-- it keeps running with nothing on screen, labelled with its tab until it is brought back.
+local SCRATCH_BOUNDS = { 0, 0.6, 1, 0.4 }
+local came_from = {} -- window_id -> the pane to focus again on hide
+
+local function has_block(layer, id)
+  for _, b in ipairs(layer.blocks or {}) do if b.block_id == id then return true end end
+  return false
+end
+
 rex.action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
-  local w = window_of(ctx)
+  local sid, w = ctx.session_id, window_of(ctx)
   if not w then return end
+  local function call(method, args) args.session_id = sid; return assert(rex.call(method, args)) end
   for _, layer in ipairs(w.layers or {}) do
     for _, b in ipairs(layer.kind == "floating" and layer.blocks or {}) do
       if b.label == "scratch" then
-        local focused = false
-        for _, x in ipairs(layer.blocks) do focused = focused or x.block_id == w.focused_block_id end
-        local show = layer.state == "minimized" or not focused
-        assert(rex.session.set_layer_state{ session_id = ctx.session_id, layer_id = layer.layer_id,
-          state = show and "normal" or "minimized", focus = show })
+        if layer.state == "minimized" or not has_block(layer, w.focused_block_id) then
+          came_from[w.window_id] = w.focused_block_id
+          call("session.set_layer_state", { layer_id = layer.layer_id, state = "normal", focus = true })
+        else
+          call("session.set_block_label", { block_id = b.block_id, label = "scratch@" .. w.window_id })
+          call("session.detach_block", { block_id = b.block_id })
+          if came_from[w.window_id] then rex.call("session.focus_block", { session_id = sid, block_id = came_from[w.window_id] }) end
+        end
         return
       end
     end
   end
-  local r = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
-  local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd))
-  assert(rex.session.new_layer{
-    session_id = ctx.session_id, window_id = w.window_id, bounds = { 0, 0.6, 1, 0.4 }, focus = true,
-    layout = rex.layout.block{ flavor = TERM_SHELL, label = "scratch", options = { cwd = cwd, exit = { on_completion = true } } },
+
+  -- hidden or not made yet; also close hidden ones whose tab is gone
+  local tabs, hidden = {}, nil
+  for _, x in ipairs(rex.session.view{ session_id = sid }.windows or {}) do tabs[x.window_id] = true end
+  for _, b in ipairs(call("session.list_blocks", {}).blocks or {}) do
+    local tab = b.placement == "detached" and (b.label or ""):match("^scratch@(.+)$")
+    if tab == w.window_id then hidden = b.block_id
+    elseif tab and not tabs[tab] then rex.call("block.close", { session_id = sid, block_id = b.block_id }) end
+  end
+  came_from[w.window_id] = w.focused_block_id
+
+  local options = { exit = { on_completion = true } }
+  if hidden then -- a detached pane can only be placed beside another: a short-lived one holds the layer open
+    options.command, options.shell = { "/bin/sleep", "10" }, "none"
+  else
+    local r = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
+    options.cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd))
+  end
+  local new = assert(rex.session.new_layer{
+    session_id = sid, window_id = w.window_id, bounds = SCRATCH_BOUNDS, focus = not hidden,
+    layout = rex.layout.block{ flavor = TERM_SHELL, label = hidden and "scratch-slot" or "scratch", options = options },
   })
+  if hidden then
+    local slot = new.block_ids[1]
+    call("session.move_block", { block_id = hidden, anchor_block_id = slot, direction = "vertical" })
+    call("block.close", { block_id = slot })
+    call("session.set_block_label", { block_id = hidden, label = "scratch" })
+    call("session.focus_block", { block_id = hidden })
+  end
 end }
 rex.bind("ctrl+b>/", "scratch")
 
