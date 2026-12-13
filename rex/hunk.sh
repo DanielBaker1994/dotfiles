@@ -1,37 +1,162 @@
 #!/usr/bin/env bash
-# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff; nvim <leader>gh / <leader>gH).
-# Usage: hunk.sh log|diff [DIR] [REX_CLIENT_ID]   (diff = merge-base with the default branch .. working tree, like a PR's Files changed)
+# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff, prefix+B remote branches session; nvim <leader>gh / <leader>gH).
+# Usage: hunk.sh log|diff|branches|session [DIR] [REX_CLIENT_ID]
 set -uo pipefail
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$REX_DIR"
-mode="${1:-diff}" dir="${2:-$PWD}" client="${3:-}"
-case $mode in diff|log) ;; *) echo "usage: hunk.sh diff|log [DIR] [REX_CLIENT_ID]" >&2; exit 2 ;; esac
+self="${BASH_SOURCE[0]}"
+mode="${1:-diff}"
+
+# Internal preview helper for `branches` mode: hunk.sh --preview BASE REF
+if [ "$mode" = "--preview" ]; then
+    base="${2:-}" ref="${3:-}"
+    [ -n "$base" ] && [ -n "$ref" ] || exit 0
+    mb=$(git merge-base "$base" "$ref" 2>/dev/null)
+    counts=$(git rev-list --left-right --count "$base...$ref" 2>/dev/null || echo "0 0")
+    behind=$(awk '{print $1}' <<<"$counts") ahead=$(awk '{print $2}' <<<"$counts")
+    printf '\033[1m%s\033[0m  \033[2m(%s...%s)\033[0m  \033[32m+%s\033[0m \033[31m-%s\033[0m\n\n' \
+        "${ref#*/}" "$base" "$ref" "$ahead" "$behind"
+    if [ "$ahead" = 0 ]; then
+        printf '\033[2mNo commits ahead of %s.\033[0m\n' "$base"
+    else
+        git log --color=always --format='%C(yellow)%h%C(reset) %s %C(dim)(%cr, %an)%C(reset)' -n 15 "$base..$ref" 2>/dev/null
+        echo
+        if [ -n "$mb" ]; then
+            git diff --color=always --stat "$mb" "$ref" 2>/dev/null
+        else
+            git diff --color=always --stat "$base" "$ref" 2>/dev/null
+        fi
+    fi
+    exit 0
+fi
+
+dir="${2:-$PWD}" client="${3:-}"
+case $mode in diff|log|branches|session) ;; *) echo "usage: hunk.sh diff|log|branches|session [DIR] [REX_CLIENT_ID]" >&2; exit 2 ;; esac
 cd "$dir" 2>/dev/null || { echo "no such folder: $dir"; read -rsn1; exit 1; }
 dir=$PWD
 
 # repos: the ones beside the repo DIR is in (current one first), else the ones directly in DIR; several -> fzf
+# In `branches` mode when DIR is already inside a git repo, stay pinned to that repo (dedicated session).
 cur=$(git rev-parse --show-toplevel 2>/dev/null)
-root=$dir
-[ -n "$cur" ] && root=${cur%/*}
-list=${cur:+$cur$'\n'}
-# a repo sitting directly in $HOME (.dotfiles) stands alone
-if [ -z "$cur" ] || [ "$root" != "$(cd "$HOME" && pwd -P)" ]; then
-    for g in "$root"/*/.git; do
-        [ -e "$g" ] && [ "${g%/.git}" != "$cur" ] && list="$list${g%/.git}"$'\n'
-    done
-fi
-list="${list%$'\n'}"
-n=0; [ -n "$list" ] && n=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
-if [ "$n" = 0 ]; then echo "no git repo in $dir (any key closes)"; read -rsn1; exit 1
-elif [ "$n" = 1 ]; then repo=$list
+if [ "$mode" = branches ] && [ -n "$cur" ]; then
+    repo=$cur
 else
-    rows=$(while IFS= read -r r; do
-        printf '%s\t%s  (%s)\n' "$r" "${r##*/}" "$(git -C "$r" branch --show-current 2>/dev/null)"
-    done <<<"$list")
-    repo=$(printf '%s\n' "$rows" | fzf --delimiter=$'\t' --with-nth=2 --layout=reverse --prompt="repo> " | cut -f1)
-    [ -n "$repo" ] || exit 0
+    root=$dir
+    [ -n "$cur" ] && root=${cur%/*}
+    list=${cur:+$cur$'\n'}
+    # a repo sitting directly in $HOME (.dotfiles) stands alone
+    if [ -z "$cur" ] || [ "$root" != "$(cd "$HOME" && pwd -P)" ]; then
+        for g in "$root"/*/.git; do
+            [ -e "$g" ] && [ "${g%/.git}" != "$cur" ] && list="$list${g%/.git}"$'\n'
+        done
+    fi
+    list="${list%$'\n'}"
+    n=0; [ -n "$list" ] && n=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
+    if [ "$n" = 0 ]; then echo "no git repo in $dir (any key closes)"; read -rsn1; exit 1
+    elif [ "$n" = 1 ]; then repo=$list
+    else
+        rows=$(while IFS= read -r r; do
+            printf '%s\t%s  (%s)\n' "$r" "${r##*/}" "$(git -C "$r" branch --show-current 2>/dev/null)"
+        done <<<"$list")
+        repo=$(printf '%s\n' "$rows" | fzf --delimiter=$'\t' --with-nth=2 --layout=reverse --prompt="repo> " | cut -f1)
+        [ -n "$repo" ] || exit 0
+    fi
 fi
 cd "$repo" || exit 1
+
+default_ref() {
+    local r b
+    r=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)
+    for b in $r origin/main origin/master main master; do
+        git rev-parse -q --verify "$b^{commit}" >/dev/null 2>&1 && { echo "$b"; return 0; }
+    done
+    return 1
+}
+
+# session: open or switch to a dedicated Rex session `gh:<repo>` running `hunk.sh branches`
+if [ "$mode" = session ]; then
+    name="gh:${repo##*/}"
+    [ -n "$client" ] || client=$(rex client list --json 2>/dev/null | jq -r '.clients[] | select(.info.kind=="app") | .client_id' 2>/dev/null | head -n1)
+    id=$(rex ls --json 2>/dev/null | jq -r --arg n "$name" '[.sessions[] | select(.label == $n)][0].session_id // empty')
+    if [ -z "$id" ]; then
+        id=$(rex new "$name" -c "$repo" --window "$name" --json -- \
+            /bin/bash -c '"$1" branches "$2"; exec "${SHELL:-/bin/bash}" -l' _ "$self" "$repo" \
+            2>/dev/null | jq -r '.session_id // empty' 2>/dev/null)
+        [ -n "$id" ] || { echo "rex new $name failed (any key closes)"; read -rsn1; exit 1; }
+    fi
+    rex ${client:+-C "$client"} do session.select session_id="$id" >/dev/null 2>&1
+    exit 0
+fi
+
+# branches: GitHub-style remote branch browser (B - A in hunk without checking out)
+if [ "$mode" = branches ]; then
+    remote="origin"
+    git remote get-url "$remote" >/dev/null 2>&1 || remote=$(git remote 2>/dev/null | head -n1)
+    if [ -z "$remote" ]; then
+        echo "no git remote in $repo (any key closes)"; read -rsn1; exit 1
+    fi
+    base=$(default_ref || true)
+    [ -n "$base" ] || base=$(git for-each-ref --sort=-committerdate --format='%(refname:short)' "refs/remotes/$remote" | grep -v "^$remote/HEAD$" | head -n1)
+    [ -n "$base" ] || { echo "no remote branches found; run git fetch (any key closes)"; read -rsn1; exit 1; }
+
+    G=$'\033[32m' D=$'\033[2m' N=$'\033[0m'
+    list_refs() {
+        local skip_base=${1:-1}
+        git for-each-ref --sort=-committerdate \
+            --format=$'%(refname:short)\t%(committerdate:relative)\t%(authorname)\t%(contents:subject)' \
+            "refs/remotes/$remote" | awk -F'\t' -v r="$remote" -v b="$base" -v sb="$skip_base" -v G="$G" -v D="$D" -v N="$N" '
+                $1 == r "/HEAD" { next }
+                sb == 1 && $1 == b { next }
+                {
+                    short = $1; sub("^" r "/", "", short)
+                    printf "%s\t%s%s%s  %s%s · %s · %s%s\n", $1, G, short, N, D, $2, $3, $4, N
+                }'
+    }
+
+    while true; do
+        rows=$(list_refs 1)
+        if [ -z "$rows" ]; then
+            printf 'No other remote branches on %s (base: %s). Press r to fetch or q to exit: ' "$remote" "$base"
+            read -rsn1 k; echo
+            case $k in r|R) git fetch --prune "$remote"; continue ;; *) exit 0 ;; esac
+        fi
+        out=$(printf '%s\n' "$rows" | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf \
+            --ansi --no-sort --layout=reverse --delimiter=$'\t' --with-nth=2 \
+            --prompt="${repo##*/} (${base#*/})> " \
+            --header="enter: diff (B-A) · ^l: log · ^b: base ($base) · ^r: fetch · esc: quit" \
+            --expect=ctrl-l,ctrl-b,ctrl-r \
+            --preview="\"$self\" --preview \"$base\" {1}" \
+            --preview-window='right:50%:wrap') || exit 0
+        key=$(sed -n '1p' <<<"$out")
+        ref=$(sed -n '2p' <<<"$out" | cut -f1)
+        case $key in
+            ctrl-r)
+                printf '\033[2mFetching %s...\033[0m\n' "$remote"
+                git fetch --prune "$remote"
+                continue ;;
+            ctrl-b)
+                new_base=$(list_refs 0 | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf \
+                    --ansi --no-sort --layout=reverse --delimiter=$'\t' --with-nth=2 \
+                    --prompt="base A> " --header="pick base branch A (current: $base)" | cut -f1)
+                [ -n "$new_base" ] && base=$new_base
+                continue ;;
+        esac
+        [ -n "$ref" ] || continue
+        if [ "$key" = ctrl-l ]; then
+            hunk log "$base..$ref"
+        else
+            mb=$(git merge-base "$base" "$ref" 2>/dev/null)
+            if [ -n "$mb" ] && git diff --quiet "$mb" "$ref" 2>/dev/null; then
+                printf '\nNo diff between %s and %s (any key returns)' "$base" "$ref"
+                read -rsn1
+            elif [ -n "$mb" ]; then
+                hunk diff "$mb" "$ref"
+            else
+                hunk diff "$base" "$ref"
+            fi
+        fi
+    done
+fi
 
 # hide Rex's tab sidebar while open (only if it is showing); toggle back on exit
 if command -v rex >/dev/null; then
@@ -45,9 +170,6 @@ fi
 
 if [ "$mode" = log ]; then hunk log; exit; fi
 base=""
-ref=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)
-for b in $ref origin/main origin/master main master; do
-    git rev-parse -q --verify "$b^{commit}" >/dev/null 2>&1 && base=$(git merge-base HEAD "$b" 2>/dev/null) && [ -n "$base" ] && break
-    base=""
-done
+ref=$(default_ref || true)
+[ -n "$ref" ] && base=$(git merge-base HEAD "$ref" 2>/dev/null)
 if [ -n "$base" ]; then hunk diff "$base"; else hunk diff; fi
