@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff, prefix+B remote branches session; nvim <leader>gh / <leader>gH).
-# Usage: hunk.sh log|diff|branches|session [DIR] [REX_CLIENT_ID]
+# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh / <leader>gH).
+# Usage: hunk.sh log|diff|branches [DIR] [REX_CLIENT_ID]
 set -uo pipefail
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$REX_DIR"
@@ -31,7 +31,7 @@ if [ "$mode" = "--preview" ]; then
 fi
 
 dir="${2:-$PWD}" client="${3:-}"
-case $mode in diff|log|branches|session) ;; *) echo "usage: hunk.sh diff|log|branches|session [DIR] [REX_CLIENT_ID]" >&2; exit 2 ;; esac
+case $mode in diff|log|branches) ;; *) echo "usage: hunk.sh diff|log|branches [DIR] [REX_CLIENT_ID]" >&2; exit 2 ;; esac
 cd "$dir" 2>/dev/null || { echo "no such folder: $dir"; read -rsn1; exit 1; }
 dir=$PWD
 
@@ -72,21 +72,6 @@ default_ref() {
     done
     return 1
 }
-
-# session: open or switch to a dedicated Rex session `gh:<repo>` running `hunk.sh branches`
-if [ "$mode" = session ]; then
-    name="gh:${repo##*/}"
-    [ -n "$client" ] || client=$(rex client list --json 2>/dev/null | jq -r '.clients[] | select(.info.kind=="app") | .client_id' 2>/dev/null | head -n1)
-    id=$(rex ls --json 2>/dev/null | jq -r --arg n "$name" '[.sessions[] | select(.label == $n)][0].session_id // empty')
-    if [ -z "$id" ]; then
-        id=$(rex new "$name" -c "$repo" --window "$name" --json -- \
-            /bin/bash -c '"$1" branches "$2"; exec "${SHELL:-/bin/bash}" -l' _ "$self" "$repo" \
-            2>/dev/null | jq -r '.session_id // empty' 2>/dev/null)
-        [ -n "$id" ] || { echo "rex new $name failed (any key closes)"; read -rsn1; exit 1; }
-    fi
-    rex ${client:+-C "$client"} do session.select session_id="$id" >/dev/null 2>&1
-    exit 0
-fi
 
 # branches: GitHub-style remote branch browser (B - A in hunk without checking out)
 if [ "$mode" = branches ]; then

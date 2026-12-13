@@ -397,6 +397,14 @@ check() {
   bash/worktree.sh NAME REPOS     Twigly twigly-wt.sh create -> $(tl "$base")/NAME/<repo>, branch NAME
   Rex session NAME opens there    saved to ~/external/sesh-created.toml (prefix+w lists it)
 EOF
+
+    hd "Dedicated remote-branch review space (~/external/sesh.toml)"
+    cat <<'EOF'
+  [[session]]
+  name = "gh:myrepo"
+  path = "~/src/myrepo"
+  startup_command = "~/.dotfiles/rex/hunk.sh branches"
+EOF
 }
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
