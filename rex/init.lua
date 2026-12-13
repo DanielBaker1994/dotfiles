@@ -11,6 +11,10 @@ rex.bind("shift+cmd+k", "session.switch")
 -- ctrl+b twice sends a literal ctrl+b to the focused program (prefix-prefix).
 rex.bind("ctrl+b>ctrl+b", "pane.send_key", { key = "ctrl+b" })
 
+-- ============================================================ quick terminal (global hotkey)
+-- ctrl+` pulls down the quake-style dropdown from any app (pinned to the top: setup.sh REX_SETTINGS).
+rex.bind("ctrl+`", "client.quick_terminal.toggle")
+
 -- ============================================================ vim-aware HJKL
 -- Forward the key into the editor when vim/nvim/vi owns the focused pane;
 -- otherwise move Rex pane focus. Bound as a Lua function (not an action) so we

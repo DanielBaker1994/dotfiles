@@ -1,5 +1,4 @@
 keybind = global:alt+space=toggle_quick_terminal
-keybind = global:ctrl+`=toggle_quick_terminal
 macos-titlebar-style = hidden
 # Inset the grid from the window edges so text clears the rounded corners.
 window-padding-x = 4

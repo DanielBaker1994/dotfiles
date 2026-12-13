@@ -38,6 +38,9 @@ key-mapping.preset = 'qwerty'
 
 on-window-detected = [
 
+  # Bitwarden popup (Chrome extension window): float at its own small size, never tiled. Must stay first.
+  { if = "test %{app-bundle-id} = com.google.Chrome && test %{window-title} ~= '^Bitwarden( - Google Chrome.*)?$'", run = ['layout floating'] },
+
   # Every new window stacks (accordion; alt-/ toggles side by side). Per-app rules below pick a workspace.
   { run = ['layout tiling', 'layout v_accordion'], check-further-callbacks = true },
 
