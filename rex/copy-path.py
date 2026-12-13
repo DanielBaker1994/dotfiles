@@ -1196,12 +1196,79 @@ def copy_text(text):
         sys.stdout.flush()
 
 
+_TOAST_JXA = r"""
+ObjC.import('Cocoa');
+function run(argv) {
+  var msg = argv[0] || 'Copied';
+  var app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyProhibited);
+
+  var label = $.NSTextField.labelWithString(msg);
+  label.setFont($.NSFont.systemFontOfSizeWeight(13, $.NSFontWeightMedium));
+  label.setTextColor($.NSColor.colorWithSRGBRedGreenBlueAlpha(0.75, 0.79, 0.96, 1.0));
+  label.setLineBreakMode($.NSLineBreakByTruncatingMiddle);
+  label.sizeToFit;
+  var padX = 14, padY = 7;
+  var textW = Math.min(Math.max(label.frame.size.width, 80), 500);
+  var textH = label.frame.size.height;
+  var w = textW + padX * 2, h = textH + padY * 2;
+  label.setFrame($.NSMakeRect(padX, padY, textW, textH));
+
+  var mouse = $.NSEvent.mouseLocation;
+  var screen = $.NSScreen.mainScreen;
+  var screens = $.NSScreen.screens;
+  for (var i = 0; i < screens.count; i++) {
+    var s = screens.objectAtIndex(i);
+    var f = s.frame;
+    if (mouse.x >= f.origin.x && mouse.x <= f.origin.x + f.size.width &&
+        mouse.y >= f.origin.y && mouse.y <= f.origin.y + f.size.height) {
+      screen = s;
+      break;
+    }
+  }
+  var vf = screen.visibleFrame;
+  var x = vf.origin.x + (vf.size.width - w) / 2;
+  var y = vf.origin.y + 44;
+
+  var mask = $.NSWindowStyleMaskBorderless | $.NSWindowStyleMaskNonactivatingPanel;
+  var panel = $.NSPanel.alloc.initWithContentRectStyleMaskBackingDefer(
+    $.NSMakeRect(x, y, w, h), mask, $.NSBackingStoreBuffered, false
+  );
+  panel.setOpaque(false);
+  panel.setBackgroundColor($.NSColor.clearColor);
+  panel.setHasShadow(true);
+  panel.setIgnoresMouseEvents(true);
+  panel.setLevel($.NSFloatingWindowLevel);
+  panel.setCollectionBehavior(
+    $.NSWindowCollectionBehaviorCanJoinAllSpaces |
+    $.NSWindowCollectionBehaviorStationary |
+    $.NSWindowCollectionBehaviorIgnoresCycle
+  );
+
+  var bg = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, w, h));
+  bg.setWantsLayer(true);
+  bg.layer.setCornerRadius(10);
+  bg.layer.setMasksToBounds(true);
+  bg.layer.setBackgroundColor($.NSColor.colorWithSRGBRedGreenBlueAlpha(0.10, 0.11, 0.15, 0.92).CGColor);
+  bg.layer.setBorderWidth(1);
+  bg.layer.setBorderColor($.NSColor.colorWithSRGBRedGreenBlueAlpha(0.48, 0.64, 0.97, 0.45).CGColor);
+  bg.addSubview(label);
+
+  panel.setContentView(bg);
+  panel.orderFrontRegardless;
+  $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(1.3));
+}
+"""
+
+
 def toast(title):
-    """A one-line note at the bottom of the tab for 1.5 s (Rex has no toast API)."""
+    """Compact borderless macOS HUD pill at bottom-center for 1.3 s (non-activating, click-through)."""
     try:
-        window, _ = window_of(*TARGET)
-        new_float(window, [0.25, 0.9, 0.5, 0.07], ["/bin/sh", "-c", 'printf " %s" "$1"; sleep 1.5', "toast", title],
-                  focus=False, label="copied")
+        subprocess.Popen(
+            ["osascript", "-l", "JavaScript", "-e", _TOAST_JXA, "--", title],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
     except Exception as e:  # a toast is never worth failing the copy for
         log(f"toast: {e}")
 
