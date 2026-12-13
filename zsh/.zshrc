@@ -253,6 +253,8 @@ fi
 # ---- Zsh plugins (installed via Homebrew / ./setup.sh deps; syntax-highlighting MUST be last) ----
 
 if [[ -r /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; then
+    # Suggest from history first, then fall back to live Tab-completion (files/dirs/flags)
+    ZSH_AUTOSUGGEST_STRATEGY=(history completion)
     source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
     bindkey '^Y' autosuggest-accept
     bindkey -M viins '^Y' autosuggest-accept
