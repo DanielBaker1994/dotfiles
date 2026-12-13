@@ -125,6 +125,10 @@ alias jira-doctor='$HOME/.config/bansho/jira/jira-doctor.sh'
 alias ..="cd .."
 alias ga='git add -u'
 alias gs='git status'
+# Zsh global pipe aliases (usable anywhere on a command line, e.g. `git diff C`)
+alias -g C='| pbcopy'
+alias -g J='| jq'
+alias -g L='| less'
 
 # Workflow helpers (ff, fs, funcsearch)
 if [[ -f "$HOME/.dotfiles/zsh/workflow.zsh" ]]; then
@@ -154,6 +158,9 @@ setopt HIST_IGNORE_SPACE
 setopt HIST_FIND_NO_DUPS
 setopt HIST_REDUCE_BLANKS
 setopt AUTO_CD
+setopt AUTO_PUSHD
+setopt PUSHD_IGNORE_DUPS
+setopt PUSHD_SILENT
 setopt INTERACTIVE_COMMENTS
 setopt NO_NOMATCH              # pass unmatched globs literally like Bash (e.g. git show HEAD^, URLs)
 
@@ -186,6 +193,44 @@ bindkey '^[[B' down-line-or-beginning-search
 bindkey -M vicmd 'k' up-line-or-beginning-search
 bindkey -M vicmd 'j' down-line-or-beginning-search
 
+# Edit current command line in $EDITOR (nvim): press Esc then v
+autoload -Uz edit-command-line
+zle -N edit-command-line
+bindkey -M vicmd 'v' edit-command-line
+
+# Vim text objects on the command line (ci", di(, da[, etc.)
+autoload -Uz select-bracketed select-quoted
+zle -N select-quoted
+zle -N select-bracketed
+for km in viopp visual; do
+    bindkey -M $km -- '-' vi-up-line-or-history
+    for c in {a,i}${(s..)^:-\'\"\`\|,./:;=+@}; do
+        bindkey -M $km $c select-quoted
+    done
+    for c in {a,i}${(s..)^:-'()[]{}<>bB'}; do
+        bindkey -M $km $c select-bracketed
+    done
+done
+
+# Ctrl-Z on an empty prompt runs `fg` (instant toggle between nvim and shell)
+_zle_fg_toggle() {
+    if [[ $#BUFFER -eq 0 ]]; then
+        BUFFER="fg"
+        zle accept-line -w
+    else
+        zle push-input -w
+        zle clear-screen -w
+    fi
+}
+zle -N _zle_fg_toggle
+bindkey '^Z' _zle_fg_toggle
+bindkey -M viins '^Z' _zle_fg_toggle
+bindkey -M vicmd '^Z' _zle_fg_toggle
+
+# Word-by-word autosuggestion accept (Alt-f / Alt-Right)
+bindkey -M viins '^[f' forward-word
+bindkey -M viins '^[[1;3C' forward-word
+
 # ---- completion (compinit, cached daily) ----
 
 [[ -d /opt/homebrew/share/zsh/site-functions ]] && fpath=(/opt/homebrew/share/zsh/site-functions $fpath)
@@ -200,11 +245,21 @@ else
 fi
 
 setopt COMPLETE_IN_WORD ALWAYS_TO_END
-zstyle ':completion:*' menu select
 zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*'
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
 zstyle ':completion:*' group-name ''
 zstyle ':completion:*:descriptions' format '%F{yellow}-- %d --%f'
+
+# fzf-tab: replace Tab completion menu with fzf + previews (must load after compinit, before autosuggestions)
+if [[ -r /opt/homebrew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh ]]; then
+    zstyle ':completion:*' menu no
+    source /opt/homebrew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh
+    zstyle ':fzf-tab:*' fzf-flags --bind=ctrl-y:accept
+    zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -la $realpath 2>/dev/null'
+    zstyle ':fzf-tab:complete:*:*' fzf-preview 'if [[ -d $realpath ]]; then ls -la $realpath; elif [[ -f $realpath ]]; then bat --color=always --style=plain --line-range=:100 $realpath 2>/dev/null || head -n 100 $realpath; fi'
+else
+    zstyle ':completion:*' menu select
+fi
 
 # ---- cached tool init (rebuild: rm -r ~/.cache/zsh-init) ----
 

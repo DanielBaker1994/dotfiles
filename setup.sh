@@ -38,6 +38,7 @@ DEPS=(
     "starship|starship|prompt"
     "/opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh|zsh-autosuggestions|zsh inline history suggestions"
     "/opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh|zsh-syntax-highlighting|zsh live command highlighting"
+    "/opt/homebrew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh|fzf-tab|zsh fzf completion menu"
     "python3|python|mdgen (markdown)"
     "pandoc|pandoc|mdgen"
     "weasyprint|weasyprint|mdgen PDF"
@@ -344,6 +345,11 @@ check() {
     else bad "sudo asks again every 5 min and in every tab (sudo_cache = true)" "$DOT/setup.sh sudo-cache"; fi
     local sh; sh="$(login_shell)"
     [[ "$sh" == */zsh ]] && ok "login shell is $sh" || bad "login shell is ${sh:-unknown} (not /bin/zsh)" "zsh -l (test)  then  chsh -s /bin/zsh"
+    if history_needs_import; then
+        bad "~/.bash_history not yet merged into ~/.zsh_history" "$DOT/setup.sh fix"
+    else
+        ok "~/.zsh_history ready ($(wc -l < "$HOME/.zsh_history" 2>/dev/null | tr -d ' ' || echo 0) lines)"
+    fi
 
     hd "Repos (~/src/<repo>, CONVENTIONS.md)"
     repos_check
@@ -407,9 +413,60 @@ fix_links() { links_fix; }
 st_settings() { settings_check >/dev/null 2>&1 && echo "ok|worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache)" || echo "bad|dotfiles.toml missing or has an old/unknown key"; }
 fix_settings() { settings_fix; }
 login_shell() { dscl . -read "/Users/${USER:-$(id -un)}" UserShell 2>/dev/null | awk '{print $2}'; }
+HIST_STAMP="$HOME/.local/state/dotfiles/bash-history-migrated"
+history_needs_import() {
+    [ ! -f "$HIST_STAMP" ] && [ -s "$HOME/.bash_history" ] || return 1
+    local bl zl
+    bl=$(wc -l < "$HOME/.bash_history" 2>/dev/null | tr -d ' ')
+    zl=$(wc -l < "$HOME/.zsh_history" 2>/dev/null | tr -d ' ' || echo 0)
+    [ "${zl:-0}" -lt "${bl:-0}" ]
+}
+history_import() {
+    history_needs_import || return 0
+    if dry; then
+        printf '\033[2m  $ merge ~/.bash_history -> ~/.zsh_history (one-time)\033[0m\n' >&2
+        return 0
+    fi
+    python3 - "$HOME/.bash_history" "$HOME/.zsh_history" "$HIST_STAMP" <<'PY'
+import os, re, sys, time
+bh, zh, stamp = sys.argv[1:4]
+now = int(time.time())
+entries = []
+ts = now
+with open(bh, "rb") as f:
+    for raw in f:
+        line = raw.decode("utf-8", "surrogateescape").rstrip("\r\n")
+        if not line:
+            continue
+        if re.fullmatch(r"#\d{9,11}", line):
+            ts = int(line[1:])
+            continue
+        if entries and entries[-1][1] == line:
+            continue
+        entries.append((ts, line))
+existing = b""
+if os.path.exists(zh):
+    with open(zh, "rb") as f:
+        existing = f.read()
+tmp = zh + ".tmp"
+with open(tmp, "wb") as out:
+    for t, cmd in entries:
+        out.write(f": {t}:0;{cmd}\n".encode("utf-8", "surrogateescape"))
+    if existing:
+        out.write(existing)
+os.chmod(tmp, 0o600)
+os.replace(tmp, zh)
+os.makedirs(os.path.dirname(stamp), exist_ok=True)
+open(stamp, "w").close()
+print(f"merged {len(entries)} entries from ~/.bash_history into ~/.zsh_history")
+PY
+    ok "merged ~/.bash_history into ~/.zsh_history"
+}
 st_shell() {
     local sh; sh="$(login_shell)"
-    [[ "$sh" == */zsh ]] && echo "ok|$sh" || echo "bad|login shell is ${sh:-unknown} (not /bin/zsh)"
+    if [[ "$sh" != */zsh ]]; then echo "bad|login shell is ${sh:-unknown} (not /bin/zsh)"
+    elif history_needs_import; then echo "bad|~/.bash_history not yet merged into ~/.zsh_history"
+    else echo "ok|$sh + zsh_history"; fi
 }
 fix_shell() {
     local sh; sh="$(login_shell)"
@@ -417,6 +474,7 @@ fix_shell() {
         grep -qx /bin/zsh /etc/shells 2>/dev/null || run sudo sh -c 'echo /bin/zsh >> /etc/shells'
         run chsh -s /bin/zsh
     fi
+    history_import
 }
 # rex: the app settings our Ghostty/herdr config had, Remote Control (prefix+w/n/a/s switch sessions),
 # ~/external/rex/ssh-hosts.toml (rexssh hosts), and Claude's statusLine = rex/claude-status.sh (tokens + plan limits on the tab).
@@ -782,7 +840,7 @@ case "${1:-}" in
     install) install ;;
     plan) shift; export DRY=1; if [ "${1:-}" = apps ]; then shift; apps "$@"; else install; fi ;;
     check) check ;;
-    fix) links_fix; settings_fix; fix_rex ;;
+    fix) links_fix; settings_fix; history_import; fix_rex ;;
     logs) shift; logs_cmd "$@" ;;
     deps) deps_fix ;;
     sudo-cache) sudo_cache_fix && { [ "$(setting sudo_cache)" != false ] || setting_set sudo_cache true; } ;;
