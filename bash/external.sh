@@ -19,6 +19,9 @@ export JIRA_URL="https://sudosignup.atlassian.net"
 function EXTERNAL_PATHS_GLOBAL() {
     quickpaths=(
         "$DOTDIR"
+        "$DOTDIR/zsh/.zshrc"
+        "$DOTDIR/zsh/.zprofile"
+        "$DOTDIR/zsh/workflow.zsh"
         "$DOTDIR/bash/.bashrc"
         "$DOTDIR/bash/.inputrc"
         "$DOTDIR/bash/.bash_profile"
@@ -53,4 +56,4 @@ EOF
 function EXTERNAL_BUILD_AND_OPEN_PDF() { mdgen build "$1" "$2" --open "${MDGEN_OPEN:-html}"; }
 function EXTERNAL_BUILD_EMAIL() { mdgen email "$1" "$2"; }
 function EXTERNAL_BUILD_CONFLUENCE() { mdgen confluence "$1" "$2"; }
-export -f EXTERNAL_BUILD_AND_OPEN_PDF EXTERNAL_BUILD_EMAIL EXTERNAL_BUILD_CONFLUENCE
+[[ -n ${BASH_VERSION-} ]] && export -f EXTERNAL_BUILD_AND_OPEN_PDF EXTERNAL_BUILD_EMAIL EXTERNAL_BUILD_CONFLUENCE

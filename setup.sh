@@ -36,6 +36,8 @@ DEPS=(
     "nvim|neovim|editor"
     "lazygit|lazygit|git UI"
     "starship|starship|prompt"
+    "/opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh|zsh-autosuggestions|zsh inline history suggestions"
+    "/opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh|zsh-syntax-highlighting|zsh live command highlighting"
     "python3|python|mdgen (markdown)"
     "pandoc|pandoc|mdgen"
     "weasyprint|weasyprint|mdgen PDF"
@@ -47,6 +49,8 @@ DEPS=(
 MDGEN="$DOT/markdown_generator/mdgen.py"
 # ~/TARGET|REPO_SOURCE
 LINKS=(
+    ".zprofile|zsh/.zprofile"
+    ".zshrc|zsh/.zshrc"
     ".bash_profile|bash/.bash_profile"
     ".bashrc|bash/.bashrc"
     ".inputrc|bash/.inputrc"
@@ -293,7 +297,7 @@ setting() {
     { sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SETTINGS" 2>/dev/null || true; } | tail -1 |
         sed -E 's/[[:space:]]*#.*$//; s/^"(.*)"$/\1/'
 }
-legacy_wt_files() { local f; for f in "$HOME/external/.bash_profile" "$HOME/external/.bashrc"; do grep -qsE "$LEGACY_WT" "$f" && echo "$f"; done; return 0; }
+legacy_wt_files() { local f; for f in "$HOME/external/.bash_profile" "$HOME/external/.bashrc" "$HOME/external/.zprofile" "$HOME/external/.zshrc"; do grep -qsE "$LEGACY_WT" "$f" && echo "$f"; done; return 0; }
 
 settings_check() {
     local k n=0

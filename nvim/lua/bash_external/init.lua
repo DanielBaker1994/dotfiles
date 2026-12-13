@@ -14,9 +14,10 @@ function M.sh(s)
     return string.format("'%s'", tostring(s):gsub("'", "'\\''"))
 end
 
--- Build a `bash -lc` command table for a shell expression
+-- Build a `zsh -lc` command table for a shell expression (reads ~/.zprofile,
+-- which sources ~/.dotfiles/bash/external.sh and ~/external/.zprofile).
 function M.bash(expr)
-    return { 'bash', '-lc', expr }
+    return { 'zsh', '-lc', expr }
 end
 
 -- Cached value loader with async prefetch + sync fallback.

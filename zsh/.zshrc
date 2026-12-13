@@ -1,0 +1,256 @@
+# ~/.zshrc (tracked at ~/.dotfiles/zsh/.zshrc; ./setup.sh links it)
+# Interactive Zsh config: aliases, functions, completion, vi-mode, starship, plugins.
+
+# Machine-local overrides (not in this repo). Keep ~/external/.bashrc intact for
+# Neovim's `bash -lc` and remote/bash tools; put Zsh overrides in ~/external/.zshrc.
+if [[ -f "$HOME/external/.zshrc" ]]; then
+    source "$HOME/external/.zshrc"
+fi
+
+# ---- functions ----
+
+# List every AeroSpace window: id | app | workspace | layout | title
+aerospacelist() {
+    aerospace list-windows --all --format "%{window-id} | %{app-name} | %{workspace} | %{window-parent-container-layout} | %{window-title}"
+}
+
+# Restart AeroSpace to re-tile everything
+refresh_aerospace() {
+    pkill -x AeroSpace
+    while pgrep -x AeroSpace >/dev/null; do sleep 0.1; done
+    open -a AeroSpace && echo "AeroSpace restarted"
+}
+
+# Close Rex sessions by label (default $CLOSE_SPACES, override in ~/external/.zshrc); skips current session
+#   close_spaces bansho quickterm
+export CLOSE_SPACES="${CLOSE_SPACES:-bansho quickterm}"
+close_spaces() {
+    local -a names=("$@")
+    # Zsh does not word-split unquoted vars by default; ${=...} opts in.
+    (( ${#names[@]} )) || names=(${=CLOSE_SPACES})
+    local json name id here
+    json=$(rex ls --json) || return 1
+    here=$(rex whoami --json 2>/dev/null | jq -r '.session_id // empty')
+    for name in "${names[@]}"; do
+        id=$(jq -r --arg n "$name" '.sessions[] | select(.label==$n) | .session_id' <<<"$json" | head -n1)
+        if [[ -z "$id" ]]; then echo "close_spaces: no session named '$name'" >&2; continue; fi
+        if [[ "$id" == "$here" ]]; then echo "close_spaces: skipping '$name' (you're in it)" >&2; continue; fi
+        rex kill "$id" >/dev/null && echo "closed $name"
+    done
+}
+
+# ssh in a Rex pane: label the pane with the host while connected (prefix+. renames by hand)
+#   ssh media-stack
+ssh() {
+    [[ -n "${REX_BLOCK:-}" ]] || { command ssh "$@"; return; }
+    local host old rc
+    host=$(command ssh -G "$@" 2>/dev/null | awk '/^host /{print $2; exit}')
+    old=$(rex block inspect "$REX_BLOCK" --json 2>/dev/null | jq -r '.block.label // ""')
+    [[ -n "$host" ]] && rex block rename "$REX_BLOCK" "$host" >/dev/null 2>&1
+    command ssh "$@"; rc=$?
+    [[ -n "$host" ]] && rex block rename "$REX_BLOCK" "$old" >/dev/null 2>&1
+    return "$rc"
+}
+
+# fzf a file: enter opens it in nvim, ctrl-y copies its absolute path
+unalias f 2>/dev/null
+f() {
+    local sel
+    sel=$(fzf --bind 'ctrl-y:execute(printf %s $PWD/{} | command pbcopy)+abort') || return
+    nvim "$PWD/$sel"
+}
+
+setdebug() {
+    PS4='+%N:%i:%_> '
+    set -x
+}
+unsetdebug() {
+    PS4='+%N:%i> '
+    set +x
+}
+
+killshellcheck() {
+    pkill -9 -i shellcheck
+}
+
+# Find what turns on `set -u` / `nounset`. Usage: findnounset
+findnounset() {
+    grep -rnE 'set (-[a-z]*u|-o nounset)|setopt.*nounset' \
+        ~/.zshrc ~/.zprofile ~/.zshenv ~/.bashrc ~/.bash_profile \
+        ~/.dotfiles/zsh ~/.dotfiles/bash ~/external/.*rc ~/external/.*profile 2>/dev/null
+}
+
+oil() { nvim -c ":Oil"; }
+
+# worktree: runs bash/worktree.sh (interactive Twigly worktrees) and cds into the ticket folder
+worktree() { local d; d=$("$HOME/.dotfiles/bash/worktree.sh" "$@") && cd "$d"; }
+
+# fzf any AeroSpace window and focus it
+win() {
+    aerospace list-windows --all |
+        fzf --prompt='window> ' \
+            --header='enter: focus | esc: cancel' \
+            --bind='enter:execute($SHELL -c "aerospace focus --window-id {1}")+abort' \
+            --bind='esc:abort'
+}
+
+# ---- aliases ----
+
+alias zshr='source ~/.zprofile && source ~/.zshrc'
+alias zzopen='nvim ~/.zprofile'
+alias zopen='nvim ~/.zshrc'
+alias ezopen='nvim ~/external/.zshrc'
+alias bashr='source ~/.bash_profile'
+alias bbopen='nvim ~/.bash_profile'
+alias bopen='nvim ~/.bashrc'
+alias ebopen='nvim ~/external/.bashrc'
+alias vi='nvim'
+alias vim='nvim'
+alias vopen='nvim ~/.config/nvim/init.lua'
+alias bat='bat --no-pager'
+alias clear="TERM=xterm /usr/bin/clear" # terminals database is inaccessible
+alias cls="clear && printf '\e[3J'"
+alias pbcopy="perl -pe 'chomp if eof' | command pbcopy"
+alias cddot="cd ~/.dotfiles"
+alias shellprof='bash ~/.dotfiles/bash/shellprof.sh'
+alias zshellprof='ZPROF=1 zsh -lic exit'
+alias jira-doctor='$HOME/.config/bansho/jira/jira-doctor.sh'
+alias ..="cd .."
+alias ga='git add -u'
+alias gs='git status'
+
+# Workflow helpers (ff, fs, funcsearch)
+if [[ -f "$HOME/.dotfiles/zsh/workflow.zsh" ]]; then
+    source "$HOME/.dotfiles/zsh/workflow.zsh"
+fi
+
+# Commands/config shared with nvim (already sourced by .zprofile for login shells)
+if ! (( $+functions[EXTERNAL_PATHS_GLOBAL] )) && [[ -f "$HOME/.dotfiles/bash/external.sh" ]]; then
+    source "$HOME/.dotfiles/bash/external.sh"
+fi
+
+if [[ -f "$HOME/.config/bansho/bin/utils.sh" ]]; then
+    source "$HOME/.config/bansho/bin/utils.sh"
+fi
+
+# ---- history & shell options ----
+
+HISTFILE="$HOME/.zsh_history"
+HISTSIZE=100000
+SAVEHIST=200000
+setopt EXTENDED_HISTORY
+setopt APPEND_HISTORY
+setopt SHARE_HISTORY
+setopt HIST_IGNORE_DUPS
+setopt HIST_IGNORE_ALL_DUPS
+setopt HIST_IGNORE_SPACE
+setopt HIST_FIND_NO_DUPS
+setopt HIST_REDUCE_BLANKS
+setopt AUTO_CD
+setopt INTERACTIVE_COMMENTS
+setopt NO_NOMATCH              # pass unmatched globs literally like Bash (e.g. git show HEAD^, URLs)
+
+# ---- vi-mode & line editor (replaces ~/.inputrc) ----
+
+bindkey -v
+export KEYTIMEOUT=2            # 20 ms Esc timeout (matches .inputrc keyseq-timeout)
+
+# Cursor shape per vi mode: blinking bar in insert, blinking block in normal (matches .inputrc)
+_zle_cursor_ins() { printf '\e[5 q'; }
+_zle_cursor_cmd() { printf '\e[1 q'; }
+zle-keymap-select() {
+    case $KEYMAP in
+        vicmd) _zle_cursor_cmd ;;
+        viins|main) _zle_cursor_ins ;;
+    esac
+}
+zle-line-init() { _zle_cursor_ins; }
+zle -N zle-keymap-select
+zle -N zle-line-init
+
+# Backspace past vi-insert entry point + prefix history search on Up/Down
+bindkey -M viins '^?' backward-delete-char
+bindkey -M viins '^H' backward-delete-char
+autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
+zle -N up-line-or-beginning-search
+zle -N down-line-or-beginning-search
+bindkey '^[[A' up-line-or-beginning-search
+bindkey '^[[B' down-line-or-beginning-search
+bindkey -M vicmd 'k' up-line-or-beginning-search
+bindkey -M vicmd 'j' down-line-or-beginning-search
+
+# ---- completion (compinit, cached daily) ----
+
+[[ -d /opt/homebrew/share/zsh/site-functions ]] && fpath=(/opt/homebrew/share/zsh/site-functions $fpath)
+[[ -d /opt/homebrew/share/zsh-completions ]] && fpath=(/opt/homebrew/share/zsh-completions $fpath)
+
+autoload -Uz compinit
+# Rebuild ~/.zcompdump at most once a day; use -C (cached) otherwise (~3 ms).
+if [[ -f "$HOME/.zcompdump" && -z $(find "$HOME/.zcompdump" -mtime +1 2>/dev/null) ]]; then
+    compinit -C
+else
+    compinit
+fi
+
+setopt COMPLETE_IN_WORD ALWAYS_TO_END
+zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*'
+zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
+zstyle ':completion:*' group-name ''
+zstyle ':completion:*:descriptions' format '%F{yellow}-- %d --%f'
+
+# ---- cached tool init (rebuild: rm -r ~/.cache/zsh-init) ----
+
+source_init() {
+    local name="$1" bin cache="$HOME/.cache/zsh-init/$1.zsh"
+    bin="${commands[$name]}"
+    [[ -n "$bin" ]] || return 0
+    if [[ ! -s $cache || $bin -nt $cache || ${bin:h} -nt $cache ]]; then
+        mkdir -p "${cache:h}"
+        "$@" >"$cache.$$" && mv -f "$cache.$$" "$cache" || {
+            rm -f "$cache.$$"
+            return 0
+        }
+    fi
+    source "$cache"
+}
+
+source_init zoxide init zsh
+source_init fzf --zsh
+source_init starship init zsh
+
+# ---- Rex OSC 7 & Ghostty shell integration ----
+
+if [[ -n ${REX_BLOCK-} ]]; then
+    _rex_osc7() { printf '\e]7;file://%s%s\e\\' "${HOST:-$(hostname)}" "$PWD"; }
+    precmd_functions+=(_rex_osc7)
+fi
+
+if [[ -n ${GHOSTTY_RESOURCES_DIR-} && -z ${GHOSTTY_SHELL_INTEGRATION_LOADED-} \
+      && -r $GHOSTTY_RESOURCES_DIR/shell-integration/zsh/ghostty-integration ]]; then
+    GHOSTTY_SHELL_INTEGRATION_LOADED=1
+    source "$GHOSTTY_RESOURCES_DIR/shell-integration/zsh/ghostty-integration"
+fi
+
+# Daily Ghostty background photo (Eastern time); idempotent, ~50 ms.
+[[ -x $HOME/.config/ghostty/rotate-bg.sh ]] && "$HOME/.config/ghostty/rotate-bg.sh" >/dev/null 2>&1
+
+# Re-link AeroSpace config if the symlink is wrong or ~/.aerospace.toml shadows it
+if [[ "$(uname)" == Darwin && -f "$HOME/.dotfiles/setup.sh" ]]; then
+    if [[ "$(readlink "$HOME/.config/aerospace/aerospace.toml" 2>/dev/null)" != "$HOME/.dotfiles/aerospace/aerospace.toml" ]] ||
+        [[ -e "$HOME/.aerospace.toml" ]]; then
+        bash "$HOME/.dotfiles/setup.sh" fix
+    fi
+fi
+
+# ---- Zsh plugins (installed via Homebrew / ./setup.sh deps; syntax-highlighting MUST be last) ----
+
+[[ -r /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] &&
+    source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+
+[[ -r /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] &&
+    source /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+
+if [[ -n ${ZPROF-} ]]; then
+    zprof
+fi
