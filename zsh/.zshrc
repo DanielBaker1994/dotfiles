@@ -318,6 +318,12 @@ fi
 [[ -r /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] &&
     source /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 
+if [[ -n ${_zshprof_ps4+x} ]]; then
+    unsetopt XTRACE
+    exec 2>&3 3>&-
+    PS4="$_zshprof_ps4"
+    unset _zshprof_ps4 ZSHPROF
+fi
 if [[ -n ${ZPROF-} ]]; then
     zprof
 fi

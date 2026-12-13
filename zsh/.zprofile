@@ -1,7 +1,17 @@
 # ~/.zprofile (tracked at ~/.dotfiles/zsh/.zprofile; ./setup.sh links it)
 # Login-shell environment: PATH, exports, Homebrew. Interactive config lives in ~/.zshrc.
 
-# Optional startup profiler: `ZPROF=1 zsh -lic exit`
+# Startup profiler hooks:
+#   `shellprof [trace]` sets ZSHPROF=FILE to xtrace every startup line into FILE.
+#   `ZPROF=1 zsh -lic exit` (or `shellprof zprof`) prints Zsh's function-level zprof table.
+if [[ -n ${ZSHPROF-} ]]; then
+    zmodload zsh/datetime
+    setopt PROMPT_SUBST
+    _zshprof_ps4="$PS4"
+    PS4='+$EPOCHREALTIME	%x:%I	${funcstack[1]:-}	'
+    exec 3>&2 2>>"$ZSHPROF"
+    setopt XTRACE
+fi
 if [[ -n ${ZPROF-} ]]; then
     zmodload zsh/zprof
 fi
