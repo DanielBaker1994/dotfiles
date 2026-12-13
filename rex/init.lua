@@ -67,17 +67,20 @@ rex.bind("ctrl+b>shift+.", "client.tab.move.forward")  -- > (swap/move right)
 rex.bind("ctrl+b>shift+,", "client.tab.move.backward") -- < (swap/move left)
 -- Jump to the Nth tab in the *current* session (matching rex/tabs.lua's 1..N numbering;
 -- `client.tab.goto` indexes across all sessions in vertical sidebar mode).
-local function goto_session_tab(i)
-  return function(ctx)
-    local view = rex.session.view{ session_id = ctx.session_id }
-    local w = view and view.windows and view.windows[i]
-    if w and w.window_id then
-      rex.client.queue("session.select", { session_id = ctx.session_id, window_id = w.window_id })
-    end
-  end
-end
 for i = 1, 9 do
-  rex.bind("ctrl+b>" .. i, goto_session_tab(i))
+  local name = "session_tab_" .. i
+  rex.action{
+    name  = name,
+    title = "Go to Session Tab " .. i,
+    run   = function(ctx)
+      local view = rex.session.view{ session_id = ctx.session_id }
+      local w = view and view.windows and view.windows[i]
+      if w and w.window_id then
+        rex.client.queue("session.select", { session_id = ctx.session_id, window_id = w.window_id })
+      end
+    end,
+  }
+  rex.bind("ctrl+b>" .. i, name)
 end
 
 -- ============================================================ last tab / last workspace
