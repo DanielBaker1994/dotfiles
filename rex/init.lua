@@ -218,7 +218,7 @@ rex.bind("ctrl+b>b", "client.sidebar.toggle")        -- show/hide the tab sideba
 -- ============================================================ copy mode / paste / help
 rex.bind("ctrl+b>[", "pane.copy_mode.enter")
 rex.bind("ctrl+b>shift+/", "pane.copy_mode.enter") -- ?
-rex.bind("ctrl+b>/", "client.palette.toggle")      -- / command palette
+rex.bind("ctrl+shift+p", "client.palette.toggle")  -- command palette (prefix+/ is the scratch terminal)
 rex.bind("ctrl+b>]", "pane.paste")
 
 
@@ -237,6 +237,31 @@ local function popup(ctx, label, argv, bounds)
 end
 local function bg(argv) assert(rex.exec.start(argv, { env = ENV.env, detach = true })) end
 local COPY = DOT .. "/rex/copy-path.py"
+
+-- prefix+/: this tab's scratch terminal (bottom 40%, the pane's folder); again hides it, its programs keep running
+rex.action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
+  local w = window_of(ctx)
+  if not w then return end
+  for _, layer in ipairs(w.layers or {}) do
+    for _, b in ipairs(layer.kind == "floating" and layer.blocks or {}) do
+      if b.label == "scratch" then
+        local focused = false
+        for _, x in ipairs(layer.blocks) do focused = focused or x.block_id == w.focused_block_id end
+        local show = layer.state == "minimized" or not focused
+        assert(rex.session.set_layer_state{ session_id = ctx.session_id, layer_id = layer.layer_id,
+          state = show and "normal" or "minimized", focus = show })
+        return
+      end
+    end
+  end
+  local r = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
+  local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd))
+  assert(rex.session.new_layer{
+    session_id = ctx.session_id, window_id = w.window_id, bounds = { 0, 0.6, 1, 0.4 }, focus = true,
+    layout = rex.layout.block{ flavor = TERM_SHELL, label = "scratch", options = { cwd = cwd, exit = { on_completion = true } } },
+  })
+end }
+rex.bind("ctrl+b>/", "scratch")
 
 -- prefix+f hint paths/URLs/ids on screen (letters copy, shift+letter pastes); prefix+y copy last output;
 -- prefix+F fzf over scrollback (enter copy, ^o paste); prefix+e scrollback in nvim
