@@ -331,7 +331,7 @@ vim.keymap.set('n', '<leader>yn', function()
 end, { desc = 'Yank file name' })
 
 vim.api.nvim_create_autocmd("LspAttach", {
-    pattern = { '*.py', '*.lua', '*.bashrc', '*.bash_profile', '*.sh', '*.bash' },
+    pattern = { '*.py', '*.lua', '*.bashrc', '*.bash_profile', '*.sh', '*.bash', '*.zsh', '*.zshrc', '*.zprofile', '*.zshenv' },
     group = vim.api.nvim_create_augroup("UserLspInlayHints", { clear = true }),
     callback = function(args)
         if not (args.data and args.data.client_id) then

@@ -469,7 +469,7 @@ if not vim.g.lazy_did_setup then
 
                 vim.lsp.config.bashls = {
                     cmd = { 'bash-language-server', 'start' },
-                    filetypes = { 'sh' }
+                    filetypes = { 'sh', 'bash', 'zsh' },
                 }
                 vim.lsp.enable 'bashls'
 
@@ -550,8 +550,8 @@ if not vim.g.lazy_did_setup then
                 -- vim.lsp.enable('harper_ls')
 
                 vim.api.nvim_create_autocmd('BufWritePre', {
-                    pattern = { '**.bash', '**.sh', '**.bashrc', '**.bash_profile' },
-                    desc = 'Format Bash on save',
+                    pattern = { '**.bash', '**.sh', '**.bashrc', '**.bash_profile', '**.zsh', '**.zshrc', '**.zprofile', '**.zshenv' },
+                    desc = 'Format shell scripts on save',
                     callback = function()
                         vim.lsp.buf.format()
                     end,
