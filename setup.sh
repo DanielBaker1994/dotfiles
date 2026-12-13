@@ -342,6 +342,8 @@ check() {
     if [ "$(setting sudo_cache)" = false ]; then ok "sudo cache off (sudo_cache = false)"
     elif sudo_cache_ok; then ok "sudo password cached 60 min, all terminals ($SUDO_CACHE)"
     else bad "sudo asks again every 5 min and in every tab (sudo_cache = true)" "$DOT/setup.sh sudo-cache"; fi
+    local sh; sh="$(login_shell)"
+    [[ "$sh" == */zsh ]] && ok "login shell is $sh" || bad "login shell is ${sh:-unknown} (not /bin/zsh)" "zsh -l (test)  then  chsh -s /bin/zsh"
 
     hd "Repos (~/src/<repo>, CONVENTIONS.md)"
     repos_check
@@ -390,7 +392,7 @@ EOF
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
 # st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
-ITEMS="deps node links settings rex herdr bansho twigly murmur lens sudo macos"
+ITEMS="deps node links settings shell rex herdr bansho twigly murmur lens sudo macos"
 
 st_deps() {
     local d w m=()
@@ -404,6 +406,15 @@ st_links() { links_check >/dev/null 2>&1 && echo "ok|${#LINKS[@]} symlinks + ses
 fix_links() { links_fix; }
 st_settings() { settings_check >/dev/null 2>&1 && echo "ok|worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache)" || echo "bad|dotfiles.toml missing or has an old/unknown key"; }
 fix_settings() { settings_fix; }
+login_shell() { dscl . -read "/Users/${USER:-$(id -un)}" UserShell 2>/dev/null | awk '{print $2}'; }
+st_shell() {
+    local sh; sh="$(login_shell)"
+    [[ "$sh" == */zsh ]] && echo "ok|$sh" || echo "bad|login shell is ${sh:-unknown} (not /bin/zsh)"
+}
+fix_shell() {
+    local sh; sh="$(login_shell)"
+    [[ "$sh" == */zsh ]] || run chsh -s /bin/zsh
+}
 # rex: the app settings our Ghostty/herdr config had, Remote Control (prefix+w/n/a/s switch sessions),
 # ~/external/rex/ssh-hosts.toml (rexssh hosts), and Claude's statusLine = rex/claude-status.sh (tokens + plan limits on the tab).
 # Each setting: stored key | stored value | app action that sets it | its value (applied with `rex do`; Rex not running: defaults write)
