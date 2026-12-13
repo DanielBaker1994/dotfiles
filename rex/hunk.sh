@@ -9,24 +9,27 @@ case $mode in diff|log) ;; *) echo "usage: hunk.sh diff|log [DIR] [REX_CLIENT_ID
 cd "$dir" 2>/dev/null || { echo "no such folder: $dir"; read -rsn1; exit 1; }
 dir=$PWD
 
-# repo: DIR itself if inside one, else the repos below it (.git dir or file, two levels)
-repo=$(git rev-parse --show-toplevel 2>/dev/null)
-if [ -z "$repo" ]; then
-    list=""
-    for g in "$dir"/*/.git "$dir"/*/*/.git; do
-        [ -e "$g" ] && list="$list${g%/.git}"$'\n'
+# repos: the ones beside the repo DIR is in (current one first), else the ones directly in DIR; several -> fzf
+cur=$(git rev-parse --show-toplevel 2>/dev/null)
+root=$dir
+[ -n "$cur" ] && root=${cur%/*}
+list=${cur:+$cur$'\n'}
+# a repo sitting directly in $HOME (.dotfiles) stands alone
+if [ -z "$cur" ] || [ "$root" != "$(cd "$HOME" && pwd -P)" ]; then
+    for g in "$root"/*/.git; do
+        [ -e "$g" ] && [ "${g%/.git}" != "$cur" ] && list="$list${g%/.git}"$'\n'
     done
-    list="${list%$'\n'}"
-    n=0; [ -n "$list" ] && n=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
-    if [ "$n" = 0 ]; then echo "no git repo in $dir (any key closes)"; read -rsn1; exit 1
-    elif [ "$n" = 1 ]; then repo=$list
-    else
-        rows=$(while IFS= read -r r; do
-            printf '%s\t%s  (%s)\n' "$r" "${r#"$dir"/}" "$(git -C "$r" branch --show-current 2>/dev/null)"
-        done <<<"$list")
-        repo=$(printf '%s\n' "$rows" | fzf --delimiter=$'\t' --with-nth=2 --prompt="repo> " | cut -f1)
-        [ -n "$repo" ] || exit 0
-    fi
+fi
+list="${list%$'\n'}"
+n=0; [ -n "$list" ] && n=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
+if [ "$n" = 0 ]; then echo "no git repo in $dir (any key closes)"; read -rsn1; exit 1
+elif [ "$n" = 1 ]; then repo=$list
+else
+    rows=$(while IFS= read -r r; do
+        printf '%s\t%s  (%s)\n' "$r" "${r##*/}" "$(git -C "$r" branch --show-current 2>/dev/null)"
+    done <<<"$list")
+    repo=$(printf '%s\n' "$rows" | fzf --delimiter=$'\t' --with-nth=2 --layout=reverse --prompt="repo> " | cut -f1)
+    [ -n "$repo" ] || exit 0
 fi
 cd "$repo" || exit 1
 
