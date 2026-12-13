@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# hunk.sh: review a repo with hunk inside Rex (prefix+g diff, prefix+G log; nvim <leader>gh / <leader>gH).
-# Usage: hunk.sh diff|log [DIR] [REX_CLIENT_ID]   (diff = merge-base with the default branch .. working tree, like a PR's Files changed)
+# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff; nvim <leader>gh / <leader>gH).
+# Usage: hunk.sh log|diff [DIR] [REX_CLIENT_ID]   (diff = merge-base with the default branch .. working tree, like a PR's Files changed)
 set -uo pipefail
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$REX_DIR"
