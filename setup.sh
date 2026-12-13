@@ -493,6 +493,7 @@ REX_SETTINGS=(
     "Workspace.showsProgramActivityNotifications|1|client.setting.notifications.activity.system_notifications|true"
     "Workspace.terminalPaddingX|4|client.setting.interface.pane_padding.horizontal|4"
     "Workspace.terminalPaddingY|4|client.setting.interface.pane_padding.vertical|4"
+    "Workspace.floatingTaskbarCorner|top-left|-|top-left"
     "Workspace.quickTerminalPin|top|-|top"
     "Workspace.quickTerminalPinWidthPercent|100|-|100"
     "Workspace.quickTerminalPinHeightPercent|40|-|40"
