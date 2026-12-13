@@ -57,6 +57,11 @@ f() {
 }
 
 alias bashr='source ~/.bash_profile'
+reload_shells() {
+    "$HOME/.dotfiles/rex/reload-shells.sh" "$@" || return
+    [[ " $* " == *" -n "* || " $* " == *" --dry-run "* || " $* " == *" -h "* || " $* " == *" --help "* ]] ||
+        source ~/.bash_profile
+}
 alias bbopen='nvim ~/.bash_profile'
 alias bopen='nvim ~/.bashrc'
 alias ebopen='nvim ~/external/.bashrc'

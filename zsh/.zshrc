@@ -105,6 +105,12 @@ alias bashr='source ~/.zprofile && source ~/.zshrc'
 alias bbopen='nvim ~/.zprofile'
 alias bopen='nvim ~/.zshrc'
 alias ebopen='nvim ~/external/.zshrc'
+# Reload this shell + every idle zsh/bash pane across all Rex sessions (-n: dry-run, --to-zsh: upgrade bash panes)
+reload_shells() {
+    "$HOME/.dotfiles/rex/reload-shells.sh" "$@" || return
+    [[ " $* " == *" -n "* || " $* " == *" --dry-run "* || " $* " == *" -h "* || " $* " == *" --help "* ]] ||
+        { source ~/.zprofile && source ~/.zshrc; }
+}
 alias vi='nvim'
 alias vim='nvim'
 alias vopen='nvim ~/.config/nvim/init.lua'
