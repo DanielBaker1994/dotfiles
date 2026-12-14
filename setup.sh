@@ -6,6 +6,7 @@
 #   ./setup.sh install       everything, no questions: dependencies, symlinks, Rex, apps, macOS tweaks
 #   ./setup.sh plan          print every command `install` would run, change nothing (also: ./setup.sh plan apps)
 #   ./setup.sh deps          brew install every missing dependency (the DEPS table below)
+#   ./setup.sh theme         import + select the Rex Tokyo Night theme; output also copied to the clipboard
 #   ./setup.sh fix           repair symlinks, create missing ~/external files (dotfiles.toml, rex/ssh-hosts.toml), Rex settings
 #   ./setup.sh node          npm install the markdown node helpers (log: ~/.local/share/markdown_generator/npm-install.log)
 #   ./setup.sh apps lens     install/update ONE app: bansho | twigly | murmur | lens (several: apps lens twigly)
@@ -492,6 +493,7 @@ fix_shell() {
 # Each setting: stored key | stored value | app action that sets it | its value (applied with `rex do`; Rex not running: defaults write)
 REX_DOMAIN=com.superlogical.rex
 REX_SETTINGS=(
+    "Workspace.appearance|dark|-|dark"
     "rex.client.remoteControl|1|-|true"
     "Workspace.tabStyle|vertical|client.setting.interface.toolbar.layout|left"
     "Workspace.toolbarBehavior|hidden|client.setting.interface.toolbar.auto_hide_toolbar|hidden"
@@ -512,13 +514,37 @@ REX_THEME="$DOT/rex/themes/tokyonight-night"
 REX_SSH_HOSTS="$HOME/external/rex/ssh-hosts.toml"
 STATUSLINE_CMD='$HOME/.dotfiles/rex/claude-status.sh'
 statusline_ok() { ! command -v claude >/dev/null || [ "$(jq -r '.statusLine.command // ""' "$HOME/.claude/settings.json" 2>/dev/null)" = "$STATUSLINE_CMD" ]; }
-# prints selected | imported | missing for the theme file's name; usage: rex_theme_state
+# prints selected | imported ID | missing for the theme file's name; usage: rex_theme_state
 rex_theme_state() {
     defaults export "$REX_DOMAIN" - 2>/dev/null | python3 -I -c 'import json,plistlib,sys
 try: d=plistlib.loads(sys.stdin.buffer.read()); t=json.loads(d.get("Workspace.customThemes",b"[]"))
 except Exception: d,t={},[]
 ids=[x.get("id") for x in t if x.get("name")==sys.argv[1]]
-print("selected" if d.get("Workspace.darkThemeID") in ids else "imported" if ids else "missing")' "${REX_THEME##*/}"
+print("selected" if d.get("Workspace.darkThemeID") in ids else "imported "+ids[-1] if ids else "missing")' "${REX_THEME##*/}"
+}
+# import the theme if missing, select it if not selected; usage: ./setup.sh theme
+rex_theme_fix() {
+    local st
+    # Rex only shows the dark theme while its own appearance is dark
+    if [ "$(defaults read "$REX_DOMAIN" Workspace.appearance 2>/dev/null)" != dark ]; then
+        run defaults write "$REX_DOMAIN" Workspace.appearance -string dark
+        warn "Rex set to dark: quit and reopen Rex to see it"
+    fi
+    st="$(rex_theme_state)"
+    if [ "$st" = missing ]; then run rex do client.theme.import path="$REX_THEME"; dry || sleep 1; st="$(rex_theme_state)"; fi
+    case $st in "imported "*)
+        run defaults write "$REX_DOMAIN" Workspace.darkThemeID -string "${st#imported }"; dry || sleep 1
+        warn "theme selected: quit and reopen Rex to see it" ;;
+    esac
+    dry || [ "$(rex_theme_state)" != missing ] || warn "theme not imported: open Rex, then rerun $DOT/setup.sh theme"
+}
+# everything needed to debug the theme, printed and copied to the clipboard
+theme_cmd() {
+    echo "repo: $(git -C "$DOT" log --oneline -1)"
+    echo "before: $(rex_theme_state)"
+    rex_theme_fix
+    echo "after: $(rex_theme_state)"
+    echo "Rex appearance: $(defaults read "$REX_DOMAIN" Workspace.appearance 2>/dev/null || echo unset)"
 }
 rex_gaps() {
     local g=() l key want
@@ -527,7 +553,7 @@ rex_gaps() {
         IFS='|' read -r key want _ _ <<<"$l"
         [ "$(defaults read "$REX_DOMAIN" "$key" 2>/dev/null)" = "$want" ] || g+=("${key#*.} not $want")
     done
-    [ "$(rex_theme_state)" = selected ] || g+=("theme ${REX_THEME##*/} $(rex_theme_state), not selected")
+    [ "$(rex_theme_state)" = selected ] || g+=("theme ${REX_THEME##*/} not selected")
     [ -f "$REX_SSH_HOSTS" ] || g+=("$(tl "$REX_SSH_HOSTS") missing")
     statusline_ok || g+=("Claude statusLine is not rex/claude-status.sh")
     (IFS=','; echo "${g[*]}")
@@ -549,11 +575,7 @@ fix_rex() {
         case $want in 0|1) t=-bool; [ "$want" = 1 ] && want=true || want=false ;; *[!0-9.]*) t=-string ;; *) t=-float ;; esac
         run defaults write "$REX_DOMAIN" "$key" "$t" "$want"
     done
-    if [ "$(rex_theme_state)" = missing ]; then run rex do client.theme.import path="$REX_THEME"; dry || sleep 1; fi
-    dry || case "$(rex_theme_state)" in
-        missing) warn "theme not imported: open Rex, then rerun $DOT/setup.sh fix" ;;
-        imported) warn "theme imported but not selected: pick ${REX_THEME##*/} as the dark theme in Rex's settings" ;;
-    esac
+    rex_theme_fix
     if [ ! -f "$REX_SSH_HOSTS" ]; then run mkdir -p "${REX_SSH_HOSTS%/*}" && run cp "$DOT/rex/ssh-hosts.example.toml" "$REX_SSH_HOSTS"; fi
     statusline_ok || { run mkdir -p "$HOME/.claude"
         run python3 -c 'import json,os,sys; p,c=sys.argv[1],sys.argv[2]; d=json.load(open(p)) if os.path.exists(p) else {}; d["statusLine"]={"type":"command","command":c}; open(p+".tmp","w").write(json.dumps(d,indent=2)+"\n"); os.replace(p+".tmp",p)' "$HOME/.claude/settings.json" "$STATUSLINE_CMD"; }
@@ -914,6 +936,7 @@ case "${1:-}" in
     install) install ;;
     plan) shift; export DRY=1; if [ "${1:-}" = apps ]; then shift; apps "$@"; else install; fi ;;
     check) check ;;
+    theme) theme_cmd 2>&1 | tee >(pbcopy) ;;
     fix) links_fix; settings_fix; history_import; fix_rex ;;
     logs) shift; logs_cmd "$@" ;;
     deps) deps_fix ;;
@@ -922,5 +945,5 @@ case "${1:-}" in
     remote) [ -n "${2:-}" ] || { echo "usage: ./setup.sh remote HOST" >&2; exit 2; }; remote_clip "$2" ;;
     test) shift; python3 "$MDGEN" test "$@" && run python3 -m unittest discover -s "$DOT/rex" -p 'test_*.py' && run "$DOT/rex/test_newsession.sh" ;;
     node) python3 "$MDGEN" node ;;
-    *) sed -n '2,19p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,20p' "$0" >&2; exit 2 ;;
 esac
