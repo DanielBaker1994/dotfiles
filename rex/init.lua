@@ -432,6 +432,10 @@ rex.action{ name = "ssh_host", title = "SSH Host…",
   end }
 rex.bind("ctrl+b>s", "ssh_host")
 
+-- stop the removed REMOTE grouping watcher if it is still running (a reload alone leaves it alive)
+rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-group.pid"; '
+  .. '[ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; rm -f "$p"' }, { detach = true })
+
 -- tab numbers: rex/tabs.lua listens to every session (restarted on each config load to pick up changes)
 -- pid file, not pkill -f: a pattern would also kill any shell whose command line mentions tabs.lua
 rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-tabs.pid"; mkdir -p "${p%/*}"; '
