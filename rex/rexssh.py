@@ -14,6 +14,7 @@ Config: ~/external/rex/ssh-hosts.toml (machine-local; this file is only the logi
                                                                 # (sent inside the ssh command; nothing is written on the server)
   prompt  = '[$#%>❯] ?$'                                        # optional: regex for the logged-in prompt line
   timeout = 30                                                  # optional: seconds to wait for each prompt
+UAT* PRD* DEV* sessions are moved into session REMOTE by rex/group.lua; --reuse (prefix+w) shows an open tab.
 A live session with that name gets a new tab. Log: ~/Library/Logs/dotfiles/rexssh.log
 """
 import base64
@@ -97,10 +98,20 @@ def screen(s, b):
     return [l.rstrip() for l in text.split("\n")] if isinstance(text, str) else []
 
 
+def where(b, default):
+    """The session that holds block b now (rex/group.lua moves UAT*/PRD*/DEV* tabs into REMOTE)."""
+    for x in rex("ls", "--json")["sessions"]:
+        got = rex("window", "ls", "-s", x["session_id"], "--json", check=False)
+        if isinstance(got, dict) and b in json.dumps(got):
+            return x["session_id"]
+    return default
+
+
 def wait_prompt(s, b, h, after=0):
     """Wait until the last non-empty screen line (past row `after`) is a prompt; returns the row count then."""
     end = time.time() + h["timeout"]
     while time.time() < end:
+        s = where(b, s)
         proc = rex("block", "call", "-s", s, "-b", b, "process", check=False)
         if isinstance(proc, dict) and proc.get("last_exit") is not None:
             raise Fail(f"ssh ended (exit {proc['last_exit'].get('code', proc['last_exit'])}): " + " | ".join(l for l in screen(s, b)[-4:] if l))
@@ -113,8 +124,24 @@ def wait_prompt(s, b, h, after=0):
     raise Fail(f"no prompt matching /{h['prompt'].pattern}/ within {h['timeout']:.0f}s; last line: {(screen(s, b) or [''])[-1]!r}")
 
 
-def open_host(name, show=True, client=None):
+def remote_tab(name):
+    """(session, window) of the REMOTE tab for host name (rex/group.lua labels it "N NAME"), or None."""
+    s = next((x["session_id"] for x in rex("ls", "--json")["sessions"] if x["label"] == "REMOTE"), None)
+    for w in rex("window", "ls", "-s", s, "--json")["windows"] if s else []:
+        if name in (w["label"] or "").split():
+            return s, w
+    return None
+
+
+def open_host(name, show=True, client=None, reuse=False):
     h = host(name)
+    tab = remote_tab(name) if reuse else None
+    if tab:   # already connected: show it instead of a second ssh
+        s, w = tab
+        if show:
+            rex(*(["-C", client] if client else []), "do", "session.select", f"session_id={s}")
+            rex("window", "focus", w["window_id"], "-s", s)
+        return s, w["focused_block_id"]
     live = next((x["session_id"] for x in rex("ls", "--json")["sessions"] if x["label"] == name), None)
     if live:
         made = rex("window", "new", name, "-s", live, "--keep-open", "--focus=false", "--json", "--", *h["argv"])
@@ -128,6 +155,7 @@ def open_host(name, show=True, client=None):
     rows = wait_prompt(s, b, h)
     log(f"{name}: logged in")
     for line in h["send"]:
+        s = where(b, s)
         rex("send", "-s", s, "-b", b, line)
         rex("send-key", "-s", s, "-b", b, "enter")
         time.sleep(0.3)
@@ -155,7 +183,7 @@ def main(argv):
     if "--client" in argv:
         client = argv[argv.index("--client") + 1]
     try:
-        s, b = open_host(name, show, client)
+        s, b = open_host(name, show, client, "--reuse" in argv)
     except Fail as e:
         log(f"ERROR {name}: {e}")
         print(f"rexssh {name}: {e}", file=sys.stderr)

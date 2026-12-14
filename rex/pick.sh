@@ -297,6 +297,6 @@ pick="$(rows all | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi 
 f() { cut -f"$1" <<<"$pick"; }
 case "$(f 1)" in
     live) show "$client" "$(f 2)" ;;
-    ssh) "${self%/*}/rexssh.py" "$(f 2)" ${client:+--client "$client"} || fail "rexssh $(f 2) failed (above)" ;;
+    ssh) "${self%/*}/rexssh.py" "$(f 2)" --reuse ${client:+--client "$client"} || fail "rexssh $(f 2) failed (above)" ;;
     *) open_entry "$client" "$(f 2)" "$(f 3)" "$(f 4)" ;;
 esac
