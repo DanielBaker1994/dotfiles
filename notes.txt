@@ -56,7 +56,7 @@ Tabs: numbered in the left sidebar (rex/tabs.lua); a pane running Claude adds it
 | `/` | this tab's scratch terminal: show / hide (keeps running); palette is `cmd+shift+p` ("! Git Push": `push -u` the pane's repo, asks before `--force-with-lease`) |
 | `space` `backspace` | cycle layout columns → rows → main-left (then rotate) |
 | `[` `]` `b` `T` | copy mode, paste, show/hide the tab sidebar, title row |
-| `g` / `G` | hunk log (commits only; `q` goes back from a commit) / hunk diff (vs default branch + uncommitted) of the pane's repo, full-window; repos beside it in an fzf list, current first (`rex/hunk.sh branches` for a dedicated sesh remote-branch session; nvim `<leader>gh` / `<leader>gH`) |
+| `g` / `G` | hunk log (commits only; `q` goes back from a commit) / hunk with everything: unstaged, staged, each commit not on the default branch (none: last 10), grouped in the sidebar of the pane's repo, full-window; repos beside it in an fzf list, current first (`rex/hunk.sh branches` for a dedicated sesh remote-branch session; nvim `<leader>gh` / `<leader>gH`) |
 | `cmd+shift+j` / `cmd+shift+o` | scrollback to a file (path typed) / screen to a file (opened) |
 
 Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).

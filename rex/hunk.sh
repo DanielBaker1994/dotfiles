@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff, palette "! Git Push"; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh / <leader>gH).
+# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G unstaged + staged + commits, palette "! Git Push"; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh / <leader>gH).
 # Usage: hunk.sh log|diff|push|branches [DIR] [REX_CLIENT_ID]
 set -uo pipefail
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
@@ -175,7 +175,24 @@ if command -v rex >/dev/null; then
 fi
 
 if [ "$mode" = log ]; then hunk log; exit; fi
-base=""
-ref=$(default_ref || true)
-[ -n "$ref" ] && base=$(git merge-base HEAD "$ref" 2>/dev/null)
-if [ -n "$base" ]; then hunk diff "$base"; else hunk diff; fi
+
+# everything: one patch, grouped in hunk's sidebar by a fake top folder: unstaged, staged, one per commit
+part() { local d=$1; shift; git -c core.quotepath=off "$@" --no-color --no-ext-diff --no-renames --src-prefix="a/$d/" --dst-prefix="b/$d/"; }
+everything() {
+    local f n=3 range h label
+    part 01-unstaged diff
+    while IFS= read -r -d '' f; do part 01-unstaged diff --no-index /dev/null "$f"; done < <(git ls-files --others --exclude-standard -z)
+    part 02-staged diff --cached
+    # commits not on the default branch; none (working on it) -> the last 10
+    range=HEAD
+    ref=$(default_ref) && [ "$(git rev-list --count "$ref..HEAD")" != 0 ] && range="$ref..HEAD"
+    while read -r h label; do
+        label=$(printf '%s' "$label" | tr -cs 'A-Za-z0-9._' '-' | cut -c1-50)
+        part "$(printf '%02d' $n)-$h-${label%-}" show --format= "$h"
+        n=$((n + 1))
+    done < <(git log --no-merges -n "$([ "$range" = HEAD ] && echo 10 || echo 50)" --format='%h %s' "$range" 2>/dev/null)
+}
+patch=$(mktemp -t hunk-all)
+everything >"$patch"
+if [ -s "$patch" ]; then hunk patch "$patch"; else echo "nothing to show in $repo (any key closes)"; read -rsn1; fi
+rm -f "$patch"
