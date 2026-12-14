@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hunk.sh: review a repo with hunk inside Rex (prefix+g: staged + unstaged + commits in one view, palette "! Git Push"; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh).
+# hunk.sh: review a repo with hunk inside Rex (prefix+g: commit list with staged / unstaged as the top rows, palette "! Git Push"; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh).
 # Usage: hunk.sh diff|push|branches [DIR] [REX_CLIENT_ID]
 set -uo pipefail
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
@@ -174,23 +174,13 @@ if command -v rex >/dev/null; then
     fi
 fi
 
-# everything: one patch, grouped in hunk's sidebar by a fake top folder: staged, unstaged, one per commit
-part() { local d=$1; shift; git -c core.quotepath=off "$@" --no-color --no-ext-diff --no-renames --src-prefix="a/$d/" --dst-prefix="b/$d/"; }
-everything() {
-    local f n=3 range h label
-    part 01-staged diff --cached
-    part 02-unstaged diff
-    while IFS= read -r -d '' f; do part 02-unstaged diff --no-index /dev/null "$f"; done < <(git ls-files --others --exclude-standard -z)
-    # commits not on the default branch; none (working on it) -> the last 10
-    range=HEAD
-    ref=$(default_ref) && [ "$(git rev-list --count "$ref..HEAD")" != 0 ] && range="$ref..HEAD"
-    while read -r h label; do
-        label=$(printf '%s' "$label" | tr -cs 'A-Za-z0-9._' '-' | cut -c1-50)
-        part "$(printf '%02d' $n)-$h-${label%-}" show --format= "$h"
-        n=$((n + 1))
-    done < <(git log --no-merges -n "$([ "$range" = HEAD ] && echo 10 || echo 50)" --format='%h %s' "$range" 2>/dev/null)
-}
-patch=$(mktemp -t hunk-all)
-everything >"$patch"
-if [ -s "$patch" ]; then hunk patch "$patch"; else echo "nothing to show in $repo (any key closes)"; read -rsn1; fi
-rm -f "$patch"
+# one commit list: uncommitted work is the top rows, as throwaway commits (no refs, index or files touched)
+tip=$(git rev-parse -q --verify HEAD) || { hunk diff; exit; }
+row() { [ -z "$1" ] || [ "$1" = "$(git rev-parse "$tip^{tree}")" ] || tip=$(git commit-tree "$1" -p "$tip" -m "$2"); }
+idx=$(mktemp -t hunk-idx)
+cp "$(git rev-parse --git-path index)" "$idx"
+row "$(git write-tree 2>/dev/null)" "STAGED (not committed)"
+GIT_INDEX_FILE=$idx git add -A
+row "$(GIT_INDEX_FILE=$idx git write-tree)" "UNSTAGED + untracked (not committed)"
+rm -f "$idx"
+hunk log "$tip"

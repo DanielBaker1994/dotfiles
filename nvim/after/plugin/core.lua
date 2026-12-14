@@ -110,7 +110,7 @@ vim.keymap.set('n', '<leader>gs', require('user.git_history').open,
 
 local gitsigns = require('gitsigns')
 vim.keymap.set('n', '<leader>gb', gitsigns.blame_line, { desc = '[G]it [B]lame line' })
--- hunk (uncommitted + commits) of the buffer's repo (cwd if no file) in a new tab; the tab closes when hunk exits.
+-- hunk commit list (uncommitted on top) of the buffer's repo (cwd if no file) in a new tab; the tab closes when hunk exits.
 local function hunk_tab()
     return function()
         local dir = vim.fn.expand('%:p:h')

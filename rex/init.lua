@@ -275,7 +275,7 @@ local function popup(ctx, label, argv, bounds)
     layout = rex.layout.block{ flavor = TERM_SHELL, label = label, options = { command = argv, exit = { on_completion = true } } },
   })
 end
--- prefix+g / palette "! Git Push": hunk, uncommitted + commits in one view (full-window) / git push (small popup) of the focused pane's repo (rex/hunk.sh)
+-- prefix+g / palette "! Git Push": hunk commit list, uncommitted on top (full-window) / git push (small popup) of the focused pane's repo (rex/hunk.sh)
 local function hunk(mode)
   return function(ctx)
     local w = window_of(ctx)
