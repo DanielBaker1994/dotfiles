@@ -54,6 +54,7 @@ Tabs: numbered in the left sidebar (rex/tabs.lua); a pane running Claude adds it
 | `f` `y` `F` `e` | hint+copy paths (rex/copy-path.py) / copy last output / fzf scrollback grab / scrollback in nvim |
 | `-` `\|` `z` `!` `x` `r` | split down / right, zoom, pane to new tab, close pane, resize mode |
 | `/` | this tab's scratch terminal: show / hide (keeps running); palette is `cmd+shift+p` |
+| `P` | `git push -u origin <branch>` of the pane's repo (same repo picker as `g`); if it fails, lists origin-only commits and asks before `git push -f` |
 | `space` `backspace` | cycle layout columns → rows → main-left (then rotate) |
 | `[` `]` `b` `T` | copy mode, paste, show/hide the tab sidebar, title row |
 | `g` / `G` | hunk log (commits only; `q` goes back from a commit) / hunk diff (vs default branch + uncommitted) of the pane's repo, full-window; repos beside it in an fzf list, current first (`rex/hunk.sh branches` for a dedicated sesh remote-branch session; nvim `<leader>gh` / `<leader>gH`) |
