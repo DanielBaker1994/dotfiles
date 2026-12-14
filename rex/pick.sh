@@ -224,7 +224,7 @@ sessions_header() {
     local k=$'\e[1;33m' o=$'\e[0m'
     printf '%s\n' "${k}enter$o open     ${k}esc$o close    ${k}^n/^p$o move" \
         "${k}^a$o    all      ${k}^s$o  live     ${k}^x$o    folders" \
-        "${k}^d$o    kill     ${k}⇄$o   ssh host"
+        "${k}^d$o    kill"
 }
 
 fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
