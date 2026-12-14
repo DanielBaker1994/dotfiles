@@ -1,5 +1,5 @@
 -- ~/.config/rex/init.lua  (tracked at ~/.dotfiles/rex/init.lua; ./setup.sh links it)
--- Leader is ctrl+b. prefix+w = session picker (rex/pick.sh, fzf in a float),
+-- Leader is ctrl+b. prefix+w = session picker (Rex's own picker, built here),
 -- prefix+n = new session popup (rex/pick.sh --newprompt: readline keys, suggestions, ~/jira/<date> default, Twigly worktrees), prefix+, / . / $ = rename tab / pane / session.
 
 -- ============================================================ basics
@@ -142,8 +142,8 @@ rex.bind("ctrl+b>shift+1", "pane.move_to_new_tab") -- ! break pane
 rex.bind("ctrl+b>x", "pane.close")
 
 -- ============================================================ sessions: picker, new, rename
--- Actions only open the popup / ask the questions and return at once (Rex stops an action after 30 s);
--- rex/pick.sh does the rest and shows the session with `rex -C CLIENT do session.select` (needs Remote Control on).
+-- Actions only ask / pick, then hand slow work to a detached command and return;
+-- rex/pick.sh shows the session with `rex -C CLIENT do session.select` (needs Remote Control on).
 local HOME = os.getenv("HOME")
 local DOT = HOME .. "/.dotfiles"
 local PICK = DOT .. "/rex/pick.sh"
@@ -170,19 +170,52 @@ local function window_of(ctx)
   end
 end
 
--- prefix+w: rex/pick.sh (fzf) in a floating pane; it switches/creates the session itself
+-- prefix+w: Rex's own picker (no pane, no script to start). Live sessions come from the server, the rest from the
+-- rows `pick.sh --refresh` saved last time; each press refreshes them for the next one.
+local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
+
+local function pick_items()
+  local items, picks, live = {}, {}, {}
+  local function add(pick, title, detail, icon)
+    local id = tostring(#items + 1)
+    picks[id] = pick
+    items[#items + 1] = { id = id, title = title, detail = detail, icon = icon }
+  end
+  for _, s in ipairs(rex.call("session.list").sessions or {}) do
+    live[s.label] = true
+    add({ kind = "live", session_id = s.session_id }, "● " .. s.label, nil, "terminal")
+  end
+  local f = io.open(ROWS)
+  if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
+  if not f then return items, picks end
+  for line in f:lines() do
+    local kind, name, path, cmd, detail = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$")
+    if kind and not live[name] then
+      local pick = { kind = kind, name = name, path = path, cmd = cmd }
+      if kind == "dir" then add(pick, detail, nil, "folder")
+      else add(pick, name, detail, kind == "ssh" and "server" or "star") end
+    end
+  end
+  f:close()
+  return items, picks
+end
+
 rex.action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
   run = function(ctx)
-    local w = window_of(ctx)
-    if not w then return rex.client.queue("session.switch") end   -- session without a tab: Rex's own switcher
-    assert(rex.session.new_layer{
-      session_id = ctx.session_id, window_id = w.window_id, bounds = { 0.06, 0.06, 0.88, 0.88 }, focus = true,
-      layout = rex.layout.block{ flavor = TERM_SHELL, label = "sessions",
-        -- shell = "none": run pick.sh directly, no login shell + profile first (pick.sh sets its own PATH)
-        options = { command = { BASH, PICK, ctx.client_id or "" }, shell = "none", exit = { on_completion = true } } },
-    })
+    local items, picks = pick_items()
+    rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
+    local id = rex.ui.pick{ title = "Sessions", items = items }
+    local p = id and picks[id]
+    if not p then return end
+    local client = ctx.client_id or ""
+    if p.kind == "live" then rex.client.queue("session.select", { session_id = p.session_id })
+    elseif p.kind == "ssh" then
+      rex.exec.start({ DOT .. "/rex/rexssh.py", p.name, "--client", client }, { detach = true, env = ENV.env })
+    else
+      rex.exec.start({ BASH, PICK, "--open", client, p.name, p.path, p.cmd }, { detach = true, env = ENV.env })
+    end
   end,
 }
 

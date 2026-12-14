@@ -31,7 +31,7 @@ DEPS=(
     "$HOME/Library/Fonts/HackNerdFont-Regular.ttf|cask:font-hack-nerd-font|terminal + markdown font"
     "sesh|sesh|Rex prefix+w: sessions from sesh.toml"
     "zoxide|zoxide|cd, Rex prefix+w folders"
-    "fzf|fzf|Rex prefix+w/n, worktree, ff"
+    "fzf|fzf|Rex prefix+n/a, worktree, ff"
     "jq|jq|Rex prefix+w, setup.sh"
     "hunk|hunk|Rex prefix+g/G, palette Git Push, nvim <leader>gh/gH (rex/hunk.sh)"
     "claude|-|nvim <leader>mdr email agent (curl -fsSL https://claude.ai/install.sh | bash)"

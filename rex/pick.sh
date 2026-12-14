@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# pick.sh: Rex prefix+w/n. fzf over live Rex sessions, sesh.toml sessions and zoxide folders; shows the pick in the app.
-#   pick.sh CLIENT                    prefix+w popup (init.lua pick_session): enter opens, esc closes
+# pick.sh: what Rex prefix+w/n/a need outside init.lua.
+#   pick.sh --refresh                 save prefix+w's rows (sesh.toml, ssh hosts, zoxide) for init.lua's picker
+#   pick.sh --open CLIENT NAME PATH [CMD]   show the session NAME, creating it in PATH (running CMD) if not live
 #   pick.sh --newprompt CLIENT        prefix+n popup (init.lua new_session): fzf as a line editor (readline keys) with suggestions
 #                                     (~/jira folders, Bansho tickets, zoxide/sesh/path completion), empty ⏎ = ~/jira/<date>;
 #                                     then worktrees y/n + repos in the same popup, then --new
 #   pick.sh --new CLIENT NAME [REPO…] ~/jira/NAME (Twigly worktrees with REPOs), open it
 #   pick.sh --suggest QUERY | --default-name | --resolve KEY QUERY KIND VALUE SHOWN   (what the prompt uses; rex/test_newsession.sh)
 #   pick.sh --agents CLIENT           prefix+a: panes reporting a program status (Claude…) in every session; enter jumps there
-# prefix+w also lists the ssh hosts of ~/external/rex/ssh-hosts.toml (rex/rexssh.py): enter logs in and types their lines.
+# prefix+w also lists the ssh hosts of ~/external/rex/ssh-hosts.toml (rex/rexssh.py).
 # Showing a session = `rex -C CLIENT do session.select` (Rex Settings > General > Remote Control on; setup.sh checks it).
 # prefix+n settings (~/external/dotfiles.toml): worktree_on_create, new-session-default (strftime pattern, default %Y-%m-%d).
 # Bansho tickets: any *jira*/*ticket*/*issue* *.json under ~/.config/bansho (or $BANSHO_DIR) holding objects with a Jira "key" + "summary".
@@ -51,45 +52,24 @@ open_entry() {
     show "$client" "$id"
 }
 
+# rows: what prefix+w lists besides live sessions, "KIND<tab>NAME<tab>PATH<tab>CMD<tab>DETAIL" (init.lua drops the live names)
 rows() {
-    local mode=${1:-all} live labels tmp
-    live="$(rex ls --json 2>/dev/null)"
-    labels="$(jq -c '[.sessions[].label]' <<<"$live")"
-    # live sessions first (fzf draws them at once); the slower sources load in parallel meanwhile
-    [ "$mode" != dirs ] && jq -r --arg G "$G" --arg N "$N" '.sessions[] | "live\t\(.session_id)\t\t\t\($G)● \(.label)\($N)"' <<<"$live"
-    [ "$mode" = live ] && return
+    local tmp
     tmp=$(mktemp -d)
-    if [ "$mode" = all ]; then
-        # sesh entries (sesh.toml + ~/external imports) and rexssh hosts, minus names already live
-        sesh list -c --json 2>/dev/null | jq -r --argjson live "$labels" --arg D "$D" --arg N "$N" --arg H "$HOME" '
-            .[] | select(.Name as $n | $live | index($n) | not) |
-            "open\t\(.Name)\t\(.Path)\t\(.StartupCommand)\t  \(.Name) \($D)\(if .StartupCommand != "" then .StartupCommand else (.Path | sub("^" + $H; "~")) end)\($N)"' >"$tmp/sesh" &
-        "${self%/*}/rexssh.py" --list 2>/dev/null | jq -R -r --argjson live "$labels" --arg D "$D" --arg N "$N" '
-            select(length > 0 and (. as $n | $live | index($n) | not)) | "ssh\t\(.)\t\t\t  ⇄ \(.) \($D)ssh\($N)"' >"$tmp/ssh" &
-    fi
-    zoxide query -l 2>/dev/null | head -200 | awk -v D="$D" -v N="$N" -v H="$HOME" '{
+    sesh list -c --json 2>/dev/null | jq -r --arg H "$HOME" '.[] |
+        "open\t\(.Name)\t\(.Path)\t\(.StartupCommand)\t\(if .StartupCommand != "" then .StartupCommand else (.Path | sub("^" + $H; "~")) end)"' >"$tmp/sesh" &
+    "${self%/*}/rexssh.py" --list 2>/dev/null | awk 'length { printf "ssh\t%s\t\t\tssh\n", $0 }' >"$tmp/ssh" &
+    zoxide query -l 2>/dev/null | head -200 | awk -v H="$HOME" '{
         n = $0; sub(/.*\//, "", n); s = $0; if (index(s, H) == 1) s = "~" substr(s, length(H) + 1)
-        printf "open\t%s\t%s\t\t  %s%s%s\n", n, $0, D, s, N }' >"$tmp/dirs" &
+        printf "dir\t%s\t%s\t\t%s\n", n, $0, s }' >"$tmp/dirs" &
     wait
     cat "$tmp/sesh" "$tmp/ssh" "$tmp/dirs" 2>/dev/null
     rm -rf "$tmp"
 }
 
-# refresh: the full list, saved so the next prefix+w paints it before anything is queried
+# refresh: save the rows, so the next prefix+w opens without querying anything
 ROWS="$HOME/Library/Caches/dotfiles/pick-rows.tsv"
-refresh() { mkdir -p "${ROWS%/*}"; rows all | tee "$ROWS.$$"; mv -f "$ROWS.$$" "$ROWS"; }
-
-# preview KIND ID PATH CMD: a live session's focused pane, else the folder
-preview() {
-    if [ "$1" = live ]; then
-        local b
-        b="$(rex session inspect "$2" --json 2>/dev/null | jq -r '.active_window_id as $a | .windows[] | select(.window_id == $a) | .focused_block_id')"
-        [ -n "$b" ] && rex capture -s "$2" -b "$b" --trim 2>/dev/null | tail -n "${FZF_PREVIEW_LINES:-40}"
-    else
-        [ -n "$4" ] && printf '$ %s\n\n' "$4"
-        ls -1p "$3" 2>/dev/null | head -n 60
-    fi
-}
+refresh() { mkdir -p "${ROWS%/*}"; rows >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"; }
 
 # new CLIENT NAME [REPO…]: folder path as is; else ~/jira/NAME, with Twigly worktrees when REPOs are given
 new_session() {
@@ -222,14 +202,6 @@ new_header() {
         "${base/#"$HOME"/$TILDE}" "$(default_name)" "${st:-ask}"
 }
 
-# prefix+w key help: short lines so the list column (beside the preview) never cuts them; keys bold yellow
-sessions_header() {
-    local k=$'\e[1;33m' o=$'\e[0m'
-    printf '%s\n' "${k}enter$o open     ${k}esc$o close    ${k}^n/^p$o move" \
-        "${k}^a$o    all      ${k}^s$o  live     ${k}^x$o    folders" \
-        "${k}^d$o    kill"
-}
-
 fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
 
 # newprompt CLIENT: name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
@@ -271,9 +243,8 @@ newprompt() {
 
 case "${1:-}" in
     --agents) shift; agents "$@"; exit ;;
-    --list) if [ "${2:-all}" = all ]; then refresh; else rows "$2"; fi; exit ;;
-    --preview) shift; preview "$@"; exit ;;
-    --kill) rex kill "$2" >/dev/null 2>&1; exit ;;
+    --refresh) refresh; exit ;;
+    --open) shift; open_entry "$@"; exit ;;
     --new) shift; new_session "$@"; exit ;;
     --newprompt) shift; newprompt "${1:-}"; exit ;;
     --suggest) suggest "${2:-}"; exit ;;
@@ -283,23 +254,4 @@ case "${1:-}" in
     --wt-flip) if "$WT" --state | grep -q '^on'; then "$WT" --set false; else "$WT" --set true; fi; exit ;;
     -h|--help) sed -n '2,14p' "$self"; exit ;;
 esac
-client=${1:-}
-# last list at once, then swapped for the fresh one (reload-sync: no blank frame)
-first() { if [ -s "$ROWS" ]; then cat "$ROWS"; else refresh; fi; }
-pick="$(first | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
-    --delimiter=$'\t' --with-nth=5 --prompt='⚡ ' --border-label=' sessions ' \
-    --header="$(sessions_header)" --color='header:-1' \
-    --bind 'ctrl-n:down,ctrl-p:up' \
-    --bind "load:unbind(load)+reload-sync('$self' --list all)" --track --id-nth=2,3 \
-    --bind "ctrl-a:change-prompt(⚡ )+reload('$self' --list all)" \
-    --bind "ctrl-s:change-prompt(● )+reload('$self' --list live)" \
-    --bind "ctrl-x:change-prompt(📁 )+reload('$self' --list dirs)" \
-    --bind "ctrl-d:execute-silent([ {1} = live ] && '$self' --kill {2})+reload('$self' --list all)" \
-    --preview "'$self' --preview {1} {2} {3} {4}" --preview-window='right,55%')" || exit 0
-# cut, not read: IFS=tab would merge the empty fields
-f() { cut -f"$1" <<<"$pick"; }
-case "$(f 1)" in
-    live) show "$client" "$(f 2)" ;;
-    ssh) "${self%/*}/rexssh.py" "$(f 2)" ${client:+--client "$client"} || fail "rexssh $(f 2) failed (above)" ;;
-    *) open_entry "$client" "$(f 2)" "$(f 3)" "$(f 4)" ;;
-esac
+fail "unknown argument: ${1:-none} (--help)"

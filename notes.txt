@@ -47,7 +47,7 @@ Tabs: numbered in the left sidebar (rex/tabs.lua); a pane running Claude adds it
 
 | Keys (prefix = ctrl+b) | Does |
 |---|---|
-| `w` / `n` | session picker (live + sesh.toml + ssh hosts + zoxide; fzf popup) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
+| `w` / `n` | session picker (live + sesh.toml + ssh hosts + zoxide; Rex's own picker) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
 | `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session |
 | `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session |
 | `,` `.` `$` | rename tab / pane / session |
@@ -61,8 +61,8 @@ Tabs: numbered in the left sidebar (rex/tabs.lua); a pane running Claude adds it
 
 Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).
 App settings (font, theme, numbered tabs in the left sidebar with no title row/traffic lights, Option as Alt…) live in the app: `./setup.sh` checks/sets them (`REX_SETTINGS`).
-prefix+w/n/a/s need Rex Remote Control on (`setup.sh` sets it): Rex stops a config action after 30 s, so popups
-(`rex/pick.sh`, `rex/rexssh.py`) switch sessions themselves with `rex -C CLIENT do session.select`.
+prefix+w/n/a/s need Rex Remote Control on (`setup.sh` sets it): slow work runs outside the config action, so
+`rex/pick.sh` and `rex/rexssh.py` switch sessions themselves with `rex -C CLIENT do session.select`.
 Machine-local: `~/external/rex/ssh-hosts.toml` (hosts), `~/external/rex/copy-path.toml` (optional overrides).
 Logs: `~/Library/Logs/dotfiles/{rex-pick,rexssh,copy-path}.log`.
 
