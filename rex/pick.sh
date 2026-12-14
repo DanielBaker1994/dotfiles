@@ -219,6 +219,14 @@ new_header() {
         "${base/#"$HOME"/$TILDE}" "$(default_name)" "${st:-ask}"
 }
 
+# prefix+w key help: short lines so the list column (beside the preview) never cuts them; keys bold yellow
+sessions_header() {
+    local k=$'\e[1;33m' o=$'\e[0m'
+    printf '%s\n' "${k}enter$o open     ${k}esc$o close    ${k}^n/^p$o move" \
+        "${k}^a$o    all      ${k}^s$o  live     ${k}^x$o    folders" \
+        "${k}^d$o    kill     ${k}⇄$o   ssh host"
+}
+
 fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
 
 # newprompt CLIENT: name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
@@ -278,7 +286,7 @@ trace="$HOME/Library/Caches/dotfiles/pick-trace"; tbind=()
 [ -f "$trace" ] && { echo "start $EPOCHREALTIME" >>"$trace"; tbind=(--bind "start:execute-silent(echo ui \$EPOCHREALTIME >> '$trace')" --bind "load:execute-silent(echo loaded \$EPOCHREALTIME >> '$trace')"); }
 pick="$(rows all | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
     --delimiter=$'\t' --with-nth=5 --prompt='⚡ ' --border-label=' sessions ' \
-    --header='enter open · esc close · ^n/^p move · ^a all · ^s live · ^x folders · ^d kill · ⇄ = ssh host' \
+    --header="$(sessions_header)" --color='header:-1' \
     --bind 'ctrl-n:down,ctrl-p:up' \
     --bind "ctrl-a:change-prompt(⚡ )+reload('$self' --list all)" \
     --bind "ctrl-s:change-prompt(● )+reload('$self' --list live)" \
