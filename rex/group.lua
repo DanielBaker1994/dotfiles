@@ -1,5 +1,5 @@
 -- group.lua: watchdog. A session named UAT* / PRD* / PROD* / DEV*, however it was made, becomes a tab of session REMOTE,
--- tabs sorted by name.   rex do --all ~/.dotfiles/rex/group.lua     (init.lua starts it on every config load)
+-- tabs sorted by name, REMOTE at the top.   rex do --all ~/.dotfiles/rex/group.lua     (init.lua starts it on every config load)
 
 local GROUP = "REMOTE"
 local function grouped(name) return name:match("^UAT") or name:match("^PRD") or name:match("^PROD") or name:match("^DEV") end
@@ -80,7 +80,12 @@ local function sweep()
       end
     end
   end
-  if target then sort_tabs(target) end
+  if not target then return end
+  sort_tabs(target)
+  local first = sessions()[1]   -- REMOTE stays at the top of the sidebar
+  if first and first.session_id ~= target then
+    rex.call("session.move", { session_id = target, before_session_id = first.session_id })
+  end
 end
 
 for _, ev in ipairs({ "session_created", "session_label_changed", "window_created", "window_label_changed" }) do
