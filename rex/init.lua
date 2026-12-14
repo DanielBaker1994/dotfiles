@@ -433,7 +433,7 @@ rex.action{ name = "ssh_host", title = "SSH Host…",
 rex.bind("ctrl+b>s", "ssh_host")
 
 -- watchers on every session, restarted on each config load to pick up changes: rex/tabs.lua (tab numbers),
--- rex/group.lua (UAT* PRD* DEV* sessions -> tabs of REMOTE)
+-- rex/group.lua (UAT* PRD* PROD* DEV* sessions -> tabs of REMOTE)
 -- pid file, not pkill -f: a pattern would also kill any shell whose command line mentions the script
 for _, name in ipairs({ "tabs", "group" }) do
   rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-$2.pid"; mkdir -p "${p%/*}"; '

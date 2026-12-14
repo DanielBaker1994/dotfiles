@@ -1,8 +1,8 @@
--- group.lua: watchdog. A session named UAT* / PRD* / DEV*, however it was made, becomes a tab of session REMOTE,
+-- group.lua: watchdog. A session named UAT* / PRD* / PROD* / DEV*, however it was made, becomes a tab of session REMOTE,
 -- tabs sorted by name.   rex do --all ~/.dotfiles/rex/group.lua     (init.lua starts it on every config load)
 
 local GROUP = "REMOTE"
-local function grouped(name) return name:match("^UAT") or name:match("^PRD") or name:match("^DEV") end
+local function grouped(name) return name:match("^UAT") or name:match("^PRD") or name:match("^PROD") or name:match("^DEV") end
 
 -- "2 UAT1R (82k med)" (rex/tabs.lua's number and token suffix) -> "UAT1R"
 local function tab_name(label)

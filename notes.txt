@@ -38,7 +38,7 @@ that names the new session and says whether it makes worktrees too; unset it ask
 ```bash
 rexssh UAT1R   # Rex session UAT1R: ssh (args from ~/external/rex/ssh-hosts.toml), waits for the prompt, types its `send` lines
                # rc = "~/external/rex/rc/uat.bashrc": that local file is the remote bash's rc (sent in the ssh command)
-# rex/group.lua watches Rex: any session named UAT*/PRD*/DEV* becomes a tab of session REMOTE, sorted by name
+# rex/group.lua watches Rex: any session named UAT*/PRD*/PROD*/DEV* becomes a tab of session REMOTE, sorted by name
 rexssh UAT1R --print   # the exact one-line ssh command, nothing run
 rexclaude ID   # Rex session "<repo> · <title>" in the conversation's folder, `claude --resume ID` typed (not run; --run runs it)
 ```

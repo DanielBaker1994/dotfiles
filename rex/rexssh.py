@@ -14,7 +14,7 @@ Config: ~/external/rex/ssh-hosts.toml (machine-local; this file is only the logi
                                                                 # (sent inside the ssh command; nothing is written on the server)
   prompt  = '[$#%>❯] ?$'                                        # optional: regex for the logged-in prompt line
   timeout = 30                                                  # optional: seconds to wait for each prompt
-UAT* PRD* DEV* sessions are moved into session REMOTE by rex/group.lua; --reuse (prefix+w) shows an open tab.
+UAT* PRD* PROD* DEV* sessions are moved into session REMOTE by rex/group.lua; --reuse (prefix+w) shows an open tab.
 A live session with that name gets a new tab. Log: ~/Library/Logs/dotfiles/rexssh.log
 """
 import base64
@@ -99,7 +99,7 @@ def screen(s, b):
 
 
 def where(b, default):
-    """The session that holds block b now (rex/group.lua moves UAT*/PRD*/DEV* tabs into REMOTE)."""
+    """The session that holds block b now (rex/group.lua moves UAT*/PRD*/PROD*/DEV* tabs into REMOTE)."""
     for x in rex("ls", "--json")["sessions"]:
         got = rex("window", "ls", "-s", x["session_id"], "--json", check=False)
         if isinstance(got, dict) and b in json.dumps(got):
