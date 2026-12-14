@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh / <leader>gH).
-# Usage: hunk.sh log|diff|branches [DIR] [REX_CLIENT_ID]
+# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff, prefix+P push; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh / <leader>gH).
+# Usage: hunk.sh log|diff|push|branches [DIR] [REX_CLIENT_ID]
 set -uo pipefail
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$REX_DIR"
@@ -31,7 +31,7 @@ if [ "$mode" = "--preview" ]; then
 fi
 
 dir="${2:-$PWD}" client="${3:-}"
-case $mode in diff|log|branches) ;; *) echo "usage: hunk.sh diff|log|branches [DIR] [REX_CLIENT_ID]" >&2; exit 2 ;; esac
+case $mode in diff|log|push|branches) ;; *) echo "usage: hunk.sh diff|log|push|branches [DIR] [REX_CLIENT_ID]" >&2; exit 2 ;; esac
 cd "$dir" 2>/dev/null || { echo "no such folder: $dir"; read -rsn1; exit 1; }
 dir=$PWD
 
@@ -141,6 +141,27 @@ if [ "$mode" = branches ]; then
             fi
         fi
     done
+fi
+
+# push: push -u the current branch; if that fails, offer push -f (default no)
+if [ "$mode" = push ]; then
+    branch=$(git branch --show-current)
+    if [ -z "$branch" ]; then echo "detached HEAD in $repo (any key closes)"; read -rsn1; exit 1; fi
+    printf '\033[1m%s\033[0m  %s\n\n$ git push -u origin %s\n' "${repo##*/}" "$repo" "$branch"
+    git push -u origin "$branch"; rc=$?
+    if [ "$rc" != 0 ]; then
+        echo
+        if git fetch -q origin "$branch" 2>/dev/null; then
+            lost=$(git log --oneline --format='  %h %s (%cr, %an)' HEAD..FETCH_HEAD)
+            [ -n "$lost" ] && printf 'On origin/%s only (push -f deletes these):\n%s\n\n' "$branch" "$lost"
+        fi
+        read -r -p "push failed. git push -f -u origin $branch ? [y/N] " yes
+        case $yes in
+            y|Y) printf '$ git push -f -u origin %s\n' "$branch"; git push -f -u origin "$branch"; rc=$? ;;
+        esac
+    fi
+    printf '\n%s (any key closes)' "$([ "$rc" = 0 ] && echo pushed || echo 'not pushed')"
+    read -rsn1; exit "$rc"
 fi
 
 # hide Rex's tab sidebar while open (only if it is showing); toggle back on exit
