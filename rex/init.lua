@@ -435,7 +435,7 @@ rex.bind("ctrl+b>s", "ssh_host")
 -- watchers on every session, restarted on each config load to pick up changes: rex/tabs.lua (tab numbers),
 -- rex/group.lua (UAT* PRD* PROD* DEV* sessions -> tabs of REMOTE)
 -- pid file, not pkill -f: a pattern would also kill any shell whose command line mentions the script
-for _, name in ipairs({ "tabs", "group" }) do
+for _, name in ipairs({ "tabs" }) do   -- add "group" to turn REMOTE grouping on (off: broke switching)
   rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-$2.pid"; mkdir -p "${p%/*}"; '
     .. '[ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; echo $$ > "$p"; exec rex do --all "$1"', "sh", DOT .. "/rex/" .. name .. ".lua", name },
     { detach = true, env = { PATH = ENV.env.PATH .. ":" .. HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS" } })
