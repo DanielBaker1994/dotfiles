@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff, ctrl+shift+p push; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh / <leader>gH).
+# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff, palette "! Git Push"; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh / <leader>gH).
 # Usage: hunk.sh log|diff|push|branches [DIR] [REX_CLIENT_ID]
 set -uo pipefail
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
