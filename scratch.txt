@@ -1,0 +1,1 @@
+cd ~/.dotfiles && git pull && rex api call server.config_reload '{}'
