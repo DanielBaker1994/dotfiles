@@ -75,9 +75,12 @@ rows() {
     rm -rf "$tmp"
 }
 
+# refresh: the full list, saved so the next prefix+w paints it before anything is queried
+ROWS="$HOME/Library/Caches/dotfiles/pick-rows.tsv"
+refresh() { mkdir -p "${ROWS%/*}"; rows all | tee "$ROWS.$$"; mv -f "$ROWS.$$" "$ROWS"; }
+
 # preview KIND ID PATH CMD: a live session's focused pane, else the folder
 preview() {
-    [ -f "$HOME/Library/Caches/dotfiles/pick-trace" ] && echo "preview $EPOCHREALTIME" >>"$HOME/Library/Caches/dotfiles/pick-trace"
     if [ "$1" = live ]; then
         local b
         b="$(rex session inspect "$2" --json 2>/dev/null | jq -r '.active_window_id as $a | .windows[] | select(.window_id == $a) | .focused_block_id')"
@@ -268,7 +271,7 @@ newprompt() {
 
 case "${1:-}" in
     --agents) shift; agents "$@"; exit ;;
-    --list) rows "${2:-all}"; exit ;;
+    --list) if [ "${2:-all}" = all ]; then refresh; else rows "$2"; fi; exit ;;
     --preview) shift; preview "$@"; exit ;;
     --kill) rex kill "$2" >/dev/null 2>&1; exit ;;
     --new) shift; new_session "$@"; exit ;;
@@ -281,18 +284,18 @@ case "${1:-}" in
     -h|--help) sed -n '2,14p' "$self"; exit ;;
 esac
 client=${1:-}
-# timing: touch ~/Library/Caches/dotfiles/pick-trace, press prefix+w; file gets key (init.lua) / start / ui / preview / loaded, epoch s
-trace="$HOME/Library/Caches/dotfiles/pick-trace"; tbind=()
-[ -f "$trace" ] && { echo "start $EPOCHREALTIME" >>"$trace"; tbind=(--bind "start:execute-silent(echo ui \$EPOCHREALTIME >> '$trace')" --bind "load:execute-silent(echo loaded \$EPOCHREALTIME >> '$trace')"); }
-pick="$(rows all | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
+# last list at once, then swapped for the fresh one (reload-sync: no blank frame)
+first() { if [ -s "$ROWS" ]; then cat "$ROWS"; else refresh; fi; }
+pick="$(first | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
     --delimiter=$'\t' --with-nth=5 --prompt='⚡ ' --border-label=' sessions ' \
     --header="$(sessions_header)" --color='header:-1' \
     --bind 'ctrl-n:down,ctrl-p:up' \
+    --bind "load:unbind(load)+reload-sync('$self' --list all)" --track --id-nth=2,3 \
     --bind "ctrl-a:change-prompt(⚡ )+reload('$self' --list all)" \
     --bind "ctrl-s:change-prompt(● )+reload('$self' --list live)" \
     --bind "ctrl-x:change-prompt(📁 )+reload('$self' --list dirs)" \
     --bind "ctrl-d:execute-silent([ {1} = live ] && '$self' --kill {2})+reload('$self' --list all)" \
-    --preview "'$self' --preview {1} {2} {3} {4}" --preview-window='right,55%' ${tbind[@]+"${tbind[@]}"})" || exit 0
+    --preview "'$self' --preview {1} {2} {3} {4}" --preview-window='right,55%')" || exit 0
 # cut, not read: IFS=tab would merge the empty fields
 f() { cut -f"$1" <<<"$pick"; }
 case "$(f 1)" in

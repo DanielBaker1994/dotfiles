@@ -147,6 +147,9 @@ rex.bind("ctrl+b>x", "pane.close")
 local HOME = os.getenv("HOME")
 local DOT = HOME .. "/.dotfiles"
 local PICK = DOT .. "/rex/pick.sh"
+-- Homebrew bash directly (env bash is 3.2 here, pick.sh would start twice)
+local BASH = "/opt/homebrew/bin/bash"
+local f = io.open(BASH); if f then f:close() else BASH = "/usr/local/bin/bash" end
 local TERM_SHELL = "com.superlogical.terminal.shell"
 local ENV = { env = { PATH = HOME .. "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" } }
 
@@ -172,15 +175,13 @@ rex.action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
   run = function(ctx)
-    local tf = io.open(HOME .. "/Library/Caches/dotfiles/pick-trace", "r")   -- timing trace (see pick.sh)
-    if tf then tf:close(); rex.exec({ "/usr/bin/perl", "-MTime::HiRes=time", "-e", 'open F,">>",shift; printf F "key %.6f\n", time', HOME .. "/Library/Caches/dotfiles/pick-trace" }) end
     local w = window_of(ctx)
     if not w then return rex.client.queue("session.switch") end   -- session without a tab: Rex's own switcher
     assert(rex.session.new_layer{
       session_id = ctx.session_id, window_id = w.window_id, bounds = { 0.06, 0.06, 0.88, 0.88 }, focus = true,
       layout = rex.layout.block{ flavor = TERM_SHELL, label = "sessions",
         -- shell = "none": run pick.sh directly, no login shell + profile first (pick.sh sets its own PATH)
-        options = { command = { PICK, ctx.client_id or "" }, shell = "none", exit = { on_completion = true } } },
+        options = { command = { BASH, PICK, ctx.client_id or "" }, shell = "none", exit = { on_completion = true } } },
     })
   end,
 }
