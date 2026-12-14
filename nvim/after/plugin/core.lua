@@ -110,20 +110,19 @@ vim.keymap.set('n', '<leader>gs', require('user.git_history').open,
 
 local gitsigns = require('gitsigns')
 vim.keymap.set('n', '<leader>gb', gitsigns.blame_line, { desc = '[G]it [B]lame line' })
--- hunk log / diff of the buffer's repo (cwd if no file) in a new tab; the tab closes when hunk exits.
-local function hunk_tab(mode)
+-- hunk (uncommitted + commits) of the buffer's repo (cwd if no file) in a new tab; the tab closes when hunk exits.
+local function hunk_tab()
     return function()
         local dir = vim.fn.expand('%:p:h')
         if dir == '' or vim.fn.isdirectory(dir) == 0 then dir = vim.fn.getcwd() end
         vim.cmd('tabnew')
-        vim.fn.termopen({ vim.fn.expand('~/.dotfiles/rex/hunk.sh'), mode, dir }, {
+        vim.fn.termopen({ vim.fn.expand('~/.dotfiles/rex/hunk.sh'), 'diff', dir }, {
             on_exit = function() vim.schedule(function() pcall(vim.cmd, 'bdelete!') end) end,
         })
         vim.cmd('startinsert')
     end
 end
-vim.keymap.set('n', '<leader>gh', hunk_tab('log'), { desc = '[G]it [H]unk: log' })
-vim.keymap.set('n', '<leader>gH', hunk_tab('diff'), { desc = '[G]it [H]unk: diff vs default branch' })
+vim.keymap.set('n', '<leader>gh', hunk_tab(), { desc = '[G]it [H]unk: uncommitted + commits' })
 
 vim.keymap.set('n', '[h', gitsigns.prev_hunk, { desc = 'Previous git [H]unk' })
 vim.keymap.set('n', ']h', gitsigns.next_hunk, { desc = 'Next git [H]unk' })

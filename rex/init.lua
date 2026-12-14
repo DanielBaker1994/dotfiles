@@ -275,7 +275,7 @@ local function popup(ctx, label, argv, bounds)
     layout = rex.layout.block{ flavor = TERM_SHELL, label = label, options = { command = argv, exit = { on_completion = true } } },
   })
 end
--- prefix+g / prefix+G / palette "! Git Push": hunk log / diff (full-window) / git push (small popup) of the focused pane's repo (rex/hunk.sh)
+-- prefix+g / palette "! Git Push": hunk, uncommitted + commits in one view (full-window) / git push (small popup) of the focused pane's repo (rex/hunk.sh)
 local function hunk(mode)
   return function(ctx)
     local w = window_of(ctx)
@@ -291,9 +291,7 @@ local function hunk(mode)
   end
 end
 rex.action{ name = "hunk_diff", title = "Hunk Diff", run = hunk("diff") }
-rex.action{ name = "hunk_log", title = "Hunk Log", run = hunk("log") }
-rex.bind("ctrl+b>g", "hunk_log")
-rex.bind("ctrl+b>shift+g", "hunk_diff")
+rex.bind("ctrl+b>g", "hunk_diff")
 rex.action{ name = "git_push", title = "! Git Push", category = "Dotfiles",
   description = "git push -u the pane's repo; asks before --force-with-lease if that fails.", run = hunk("push") }
 local function bg(argv) assert(rex.exec.start(argv, { env = ENV.env, detach = true })) end

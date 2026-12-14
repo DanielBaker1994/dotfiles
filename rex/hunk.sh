@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G staged + unstaged + commits, palette "! Git Push"; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh / <leader>gH).
-# Usage: hunk.sh log|diff|push|branches [DIR] [REX_CLIENT_ID]
+# hunk.sh: review a repo with hunk inside Rex (prefix+g: staged + unstaged + commits in one view, palette "! Git Push"; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh).
+# Usage: hunk.sh diff|push|branches [DIR] [REX_CLIENT_ID]
 set -uo pipefail
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$REX_DIR"
@@ -31,7 +31,7 @@ if [ "$mode" = "--preview" ]; then
 fi
 
 dir="${2:-$PWD}" client="${3:-}"
-case $mode in diff|log|push|branches) ;; *) echo "usage: hunk.sh diff|log|push|branches [DIR] [REX_CLIENT_ID]" >&2; exit 2 ;; esac
+case $mode in diff|push|branches) ;; *) echo "usage: hunk.sh diff|push|branches [DIR] [REX_CLIENT_ID]" >&2; exit 2 ;; esac
 cd "$dir" 2>/dev/null || { echo "no such folder: $dir"; read -rsn1; exit 1; }
 dir=$PWD
 
@@ -173,8 +173,6 @@ if command -v rex >/dev/null; then
         trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
     fi
 fi
-
-if [ "$mode" = log ]; then hunk log; exit; fi
 
 # everything: one patch, grouped in hunk's sidebar by a fake top folder: staged, unstaged, one per commit
 part() { local d=$1; shift; git -c core.quotepath=off "$@" --no-color --no-ext-diff --no-renames --src-prefix="a/$d/" --dst-prefix="b/$d/"; }
