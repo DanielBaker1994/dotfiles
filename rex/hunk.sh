@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff, prefix+P push; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh / <leader>gH).
+# hunk.sh: review a repo with hunk inside Rex (prefix+g log, prefix+G diff, ctrl+shift+p push; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh / <leader>gH).
 # Usage: hunk.sh log|diff|push|branches [DIR] [REX_CLIENT_ID]
 set -uo pipefail
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
@@ -143,7 +143,7 @@ if [ "$mode" = branches ]; then
     done
 fi
 
-# push: push -u the current branch; if that fails, offer push -f (default no)
+# push: push -u the current branch; if that fails, offer push --force-with-lease (default no)
 if [ "$mode" = push ]; then
     branch=$(git branch --show-current)
     if [ -z "$branch" ]; then echo "detached HEAD in $repo (any key closes)"; read -rsn1; exit 1; fi
@@ -153,11 +153,11 @@ if [ "$mode" = push ]; then
         echo
         if git fetch -q origin "$branch" 2>/dev/null; then
             lost=$(git log --oneline --format='  %h %s (%cr, %an)' HEAD..FETCH_HEAD)
-            [ -n "$lost" ] && printf 'On origin/%s only (push -f deletes these):\n%s\n\n' "$branch" "$lost"
+            [ -n "$lost" ] && printf 'On origin/%s only (forcing deletes these):\n%s\n\n' "$branch" "$lost"
         fi
-        read -r -p "push failed. git push -f -u origin $branch ? [y/N] " yes
+        read -r -p "push failed. git push --force-with-lease -u origin $branch ? [y/N] " yes
         case $yes in
-            y|Y) printf '$ git push -f -u origin %s\n' "$branch"; git push -f -u origin "$branch"; rc=$? ;;
+            y|Y) printf '$ git push --force-with-lease -u origin %s\n' "$branch"; git push --force-with-lease -u origin "$branch"; rc=$? ;;
         esac
     fi
     printf '\n%s (any key closes)' "$([ "$rc" = 0 ] && echo pushed || echo 'not pushed')"

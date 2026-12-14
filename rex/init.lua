@@ -241,7 +241,7 @@ local function popup(ctx, label, argv, bounds)
     layout = rex.layout.block{ flavor = TERM_SHELL, label = label, options = { command = argv, exit = { on_completion = true } } },
   })
 end
--- prefix+g / prefix+G / prefix+P: hunk log / diff / git push of the focused pane's repo, full-window popup (rex/hunk.sh)
+-- prefix+g / prefix+G / ctrl+shift+p: hunk log / diff / git push of the focused pane's repo, full-window popup (rex/hunk.sh)
 local function hunk(mode)
   return function(ctx)
     local w = window_of(ctx)
@@ -260,7 +260,7 @@ rex.action{ name = "hunk_log", title = "Hunk Log", run = hunk("log") }
 rex.bind("ctrl+b>g", "hunk_log")
 rex.bind("ctrl+b>shift+g", "hunk_diff")
 rex.action{ name = "git_push", title = "Git Push", run = hunk("push") }
-rex.bind("ctrl+b>shift+p", "git_push")
+rex.bind("ctrl+shift+p", "git_push")
 local function bg(argv) assert(rex.exec.start(argv, { env = ENV.env, detach = true })) end
 local COPY = DOT .. "/rex/copy-path.py"
 
