@@ -179,7 +179,9 @@ local function pick_items()
   end
   for _, s in ipairs(rex.call("session.list").sessions or {}) do
     live[s.label] = true
-    add({ kind = "live", session_id = s.session_id }, "● " .. s.label, nil, "terminal")
+    local v = rex.call("session.view", { session_id = s.session_id })
+    local n = v and v.windows and #v.windows or 0
+    add({ kind = "live", session_id = s.session_id }, "● " .. s.label .. (n > 0 and (" (" .. n .. ")") or ""), nil, "terminal")
   end
   local f = io.open(ROWS)
   if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
