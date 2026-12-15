@@ -168,33 +168,83 @@ end
 
 -- prefix+w: Rex's own picker (no pane, no script to start). Live sessions come from the server, the rest from the
 -- rows `pick.sh --refresh` saved last time; each press refreshes them for the next one.
+-- MRU order is persisted in session-mru.txt (session.list has no last-accessed timestamp).
 local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
+local MRU = HOME .. "/Library/Caches/dotfiles/session-mru.txt"
 
-local function pick_items()
+local function mru_read()
+  local list, rank = {}, {}
+  local f = io.open(MRU)
+  if not f then return list, rank end
+  for line in f:lines() do
+    if line ~= "" and not rank[line] then
+      list[#list + 1] = line
+      rank[line] = #list
+    end
+  end
+  f:close()
+  return list, rank
+end
+
+local function mru_touch(name)
+  if not name or name == "" then return end
+  local list = mru_read()
+  local out = { name }
+  for _, x in ipairs(list) do
+    if x ~= name and #out < 200 then out[#out + 1] = x end
+  end
+  local f = io.open(MRU, "w")
+  if f then f:write(table.concat(out, "\n") .. "\n"); f:close() end
+end
+
+local function pick_items(cur_sid)
   local items, picks, live = {}, {}, {}
+  local _, rank = mru_read()
   local function add(pick, title, detail, icon)
     local id = tostring(#items + 1)
     picks[id] = pick
     items[#items + 1] = { id = id, title = title, detail = detail, icon = icon }
   end
-  for _, s in ipairs(rex.call("session.list").sessions or {}) do
+  local sessions = rex.call("session.list").sessions or {}
+  local idx = {}
+  for i, s in ipairs(sessions) do idx[s.session_id] = i end
+  table.sort(sessions, function(a, b)
+    local ac, bc = a.session_id == cur_sid, b.session_id == cur_sid
+    if ac ~= bc then return not ac end   -- current session last among live (so #1 is most recent other space)
+    local ra, rb = rank[a.label] or 1e9, rank[b.label] or 1e9
+    if ra ~= rb then return ra < rb end
+    return idx[a.session_id] < idx[b.session_id]
+  end)
+  for _, s in ipairs(sessions) do
     live[s.label] = true
     local v = rex.call("session.view", { session_id = s.session_id })
     local n = v and v.windows and #v.windows or 0
-    add({ kind = "live", session_id = s.session_id }, "● " .. s.label .. (n > 0 and (" (" .. n .. ")") or ""), nil, "terminal")
+    add({ kind = "live", session_id = s.session_id, name = s.label }, "● " .. s.label .. (n > 0 and (" (" .. n .. ")") or ""), nil, "terminal")
   end
   local f = io.open(ROWS)
   if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
   if not f then return items, picks end
+  local saved, rest = {}, {}
   for line in f:lines() do
     local kind, name, path, cmd, detail = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$")
     if kind and not live[name] then
-      local pick = { kind = kind, name = name, path = path, cmd = cmd }
-      if kind == "dir" then add(pick, detail, nil, "folder")
-      else add(pick, name, detail ~= "" and detail or nil, kind == "ssh" and "server" or "star") end
+      local row = { kind = kind, name = name, path = path, cmd = cmd, detail = detail, i = #saved + #rest + 1 }
+      if kind == "open" then saved[#saved + 1] = row else rest[#rest + 1] = row end
     end
   end
   f:close()
+  table.sort(saved, function(a, b)
+    local ra, rb = rank[a.name] or 1e9, rank[b.name] or 1e9
+    if ra ~= rb then return ra < rb end
+    return a.i < b.i
+  end)
+  for _, list in ipairs({ saved, rest }) do
+    for _, r in ipairs(list) do
+      local pick = { kind = r.kind, name = r.name, path = r.path, cmd = r.cmd }
+      if r.kind == "dir" then add(pick, r.detail, nil, "folder")
+      else add(pick, r.name, r.detail ~= "" and r.detail or nil, r.kind == "ssh" and "server" or "star") end
+    end
+  end
   return items, picks
 end
 
@@ -202,11 +252,17 @@ rex.action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
   run = function(ctx)
-    local items, picks = pick_items()
+    local cur_label
+    for _, s in ipairs(rex.call("session.list").sessions or {}) do
+      if s.session_id == ctx.session_id then cur_label = s.label; break end
+    end
+    local items, picks = pick_items(ctx.session_id)
     rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
     local id = rex.ui.pick{ title = "Sessions", items = items }
     local p = id and picks[id]
     if not p then return end
+    if cur_label then mru_touch(cur_label) end
+    if p.name then mru_touch(p.name) end
     local client = ctx.client_id or ""
     if p.kind == "live" then rex.client.queue("session.select", { session_id = p.session_id })
     elseif p.kind == "ssh" then

@@ -32,9 +32,19 @@ fail() {
     exit 1
 }
 
-# show CLIENT SESSION_ID: make the app show that session
+# mru_touch NAME: bump session label to top of ~/Library/Caches/dotfiles/session-mru.txt
+mru_touch() {
+    local name=${1:-} mru="$HOME/Library/Caches/dotfiles/session-mru.txt"
+    [ -n "$name" ] || return 0
+    mkdir -p "${mru%/*}"
+    { printf '%s\n' "$name"; [ -f "$mru" ] && grep -Fxv "$name" "$mru" | head -n 199; } >"$mru.$$" && mv -f "$mru.$$" "$mru"
+}
+
+# show CLIENT SESSION_ID [NAME]: make the app show that session
 show() {
-    local out
+    local out label=${3:-}
+    [ -n "$label" ] || label=$(rex ls --json 2>/dev/null | jq -r --arg id "$2" '[.sessions[] | select(.session_id == $id)][0].label // empty')
+    mru_touch "$label"
     out=$(rex ${1:+-C "$1"} do session.select session_id="$2" 2>&1) && { say "show $2"; return 0; }
     fail "could not show the session: $out"
 }
@@ -50,7 +60,7 @@ open_entry() {
         [ -n "$id" ] || fail "rex new $name failed (path $path)"
         say "created $name in $path${cmd:+ running $cmd}"
     fi
-    show "$client" "$id"
+    show "$client" "$id" "$name"
 }
 
 # rows: what prefix+w lists besides live sessions, "KIND<tab>NAME<tab>PATH<tab>CMD<tab>DETAIL" (init.lua drops the live names)
