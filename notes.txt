@@ -11,6 +11,7 @@
 - Human version of these rules: `README.md`. Rules shared with bansho/twigly/murmur/lens (repos in `~/src/<repo>`,
   `run`, paths, logs): @CONVENTIONS.md
 - When asked how to run something, answer with the command first. Comments: one line + usage.
+- **Rex hidden detached panes (`session.new_block` / `session.detach_block`):** When adding slow-starting Rex popups, TUIs, or shell workflows, consider keeping them warm as detached blocks (`attach_floating` in `rex/init.lua`) so opening is instant, invisible to `hjkl`/`1`-`9`, and doesn't pollute `prefix+l`/`prefix+L` focus history. Be resource-aware: cap background processes (at most 1 per session; lazy-warm heavy runtimes like `hunk`/Bun, `nvim`, or `claude` on first use rather than eagerly across every session), clean up stale/orphaned detached blocks via `session.list_blocks`, fingerprint dynamic state so warm panes never show stale data, and prefer native `rex.ui.pick` (0 RAM, no PTY) for simple pickers.
 
 ## Setup
 
@@ -27,8 +28,8 @@ worktree PAY-1234 ~/src/twigly        # no questions
 ```
 
 Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).
-Rex prefix+n opens a popup (`rex/pick.sh --newprompt`: fzf as a readline editor, suggestions from ~/jira, Bansho tickets, zoxide/sesh/paths;
-tab completes, ⏎ creates, ⌥⏎ uses the typed text, empty ⏎ = `~/jira/<date>`, pattern `new-session-default` in dotfiles.toml; `rex/test_newsession.sh`)
+Rex prefix+n opens a popup (`rex/pick.sh --newprompt`: fzf as a readline editor, zsh-like autocomplete from ~/jira, Bansho tickets, zoxide/sesh/paths;
+tab/^y completes, ⏎ creates — plain names under ~/jira/, file paths created directly, ⌥⏎ uses typed text, empty ⏎ = `~/jira/YYYY_MM_DD_{a-z}`, pattern `new-session-default` in dotfiles.toml; `rex/test_newsession.sh`)
 that names the new session and says whether it makes worktrees too; unset it asks y/n once
 (saved as `worktree_on_create` in `~/external/dotfiles.toml`; env `WORKTREE_ON_CREATE` wins; palette
 "New Session Worktrees On/Off" flips it). Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
@@ -52,11 +53,11 @@ Tabs: numbered in the left sidebar (rex/tabs.lua); a pane running Claude adds it
 | `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session |
 | `,` `.` `$` | rename tab / pane / session |
 | `f` `y` `F` `e` | hint+copy paths (rex/copy-path.py) / copy last output / fzf scrollback grab / scrollback in nvim |
-| `-` `\|` `z` `!` `x` `r` | split down / right, zoom, pane to new tab, close pane, resize mode |
-| `/` | this tab's scratch terminal: show / hide (keeps running); palette is `cmd+shift+p` ("! Git Push": `push -u` the pane's repo, asks before `--force-with-lease`) |
+| `-` `\|` `z` `!` `x` `r` | split down / right (uses 1-slot warm shell pool `shell@warm`), zoom, pane to new tab, close pane, resize mode |
+| `/` | this tab's scratch terminal (uses warm shell pool on first open; detaches on hide so it keeps running); palette is `cmd+shift+p` ("! Git Push": `push -u` the pane's repo, asks before `--force-with-lease`) |
 | `space` `backspace` | cycle layout columns → rows → main-left (then rotate) |
 | `[` `]` `b` `T` | copy mode, paste, show/hide the tab sidebar, title row |
-| `g` | hunk commit list of the pane's repo, full-window, `g` again closes it: `UNSTAGED + untracked` and `STAGED` are the top rows, then every commit; ⏎ opens a row, `q` goes back; `d`/`u` or `ctrl+d`/`ctrl+u` half page (keys: `hunk/config.toml`); repos beside it in an fzf list, current first (`rex/hunk.sh branches` for a dedicated sesh remote-branch session; nvim `<leader>gh`) |
+| `g` | hunk commit list of the pane's repo, full-window, `g` again hides it to a detached warm pane (`hunk@<repo>:<fp>`, instant reopen while git state matches; `q` exits and re-warms in background): `UNSTAGED + untracked` and `STAGED` are the top rows, then every commit; ⏎ opens a row, `q` goes back; `d`/`u` or `ctrl+d`/`ctrl+u` half page (keys: `hunk/config.toml`); repos beside it in an fzf list, current first (`rex/hunk.sh branches` for a dedicated sesh remote-branch session; nvim `<leader>gh`) |
 | `cmd+shift+j` / `cmd+shift+o` | scrollback to a file (path typed) / screen to a file (opened) |
 
 Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).

@@ -6,6 +6,7 @@ PICK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pick.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HOME="$T/home" _ZO_DATA_DIR="$T/zo"; unset NEW_BASE WORKTREE_BASE WORKTREE_ON_CREATE
 mkdir -p "$HOME/jira/PAY-1" "$HOME/jira/alpha" "$HOME/external" "$HOME/.config/bansho/jira" "$HOME/work/proj-a" "$HOME/work/proj-b" "$HOME/work/other"
+ln -s "$HOME/work/other" "$HOME/work/link-dir"
 cat >"$HOME/.config/bansho/jira/tickets.json" <<'J'
 {"issues":[{"key":"PAY-1234","fields":{"summary":"Refund flow breaks","status":{"name":"In Progress"}}},
            {"key":"OPS-9","fields":{"summary":"Rotate certs","status":{"name":"Done"}}},
@@ -19,12 +20,12 @@ has() { if [[ $2 == *"$3"* ]]; then echo "ok   $1"; else echo "FAIL $1: wanted [
 lacks() { if [[ $2 != *"$3"* ]]; then echo "ok   $1"; else echo "FAIL $1: [$3] must not be in:"; sed 's/^/       /' <<<"$2"; fail=1; fi; }
 eq() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: got [$2] wanted [$3]"; fail=1; fi; }
 
-today=$(date +%F)
-eq "default name" "$("$PICK" --default-name)" "$today"
-mkdir "$HOME/jira/$today"; eq "default name taken -> -2" "$("$PICK" --default-name)" "$today-2"
-mkdir "$HOME/jira/$today-2"; eq "default name taken -> -3" "$("$PICK" --default-name)" "$today-3"
+today=$(date +%Y_%m_%d)
+eq "default name" "$("$PICK" --default-name)" "${today}_a"
+mkdir "$HOME/jira/${today}_a"; eq "default name taken -> _b" "$("$PICK" --default-name)" "${today}_b"
+mkdir "$HOME/jira/${today}_b"; eq "default name taken -> _c" "$("$PICK" --default-name)" "${today}_c"
 printf 'new-session-default = "wk%%V"  # pattern\n' >"$HOME/external/dotfiles.toml"
-eq "new-session-default pattern" "$("$PICK" --default-name)" "wk$(date +%V)"
+eq "new-session-default pattern" "$("$PICK" --default-name)" "wk$(date +%V)_a"
 rm "$HOME/external/dotfiles.toml"
 
 out=$(s ""); first=$(head -1 <<<"$out" | cut -f1,2)
@@ -39,11 +40,23 @@ lacks "no default row while typing" "$(s "dark")" $'default\t'
 eq "nothing matches" "$(s "zzzz")" ""
 out=$(s "~/work/pro"); has "path completion" "$out" $'dir\t~/work/proj-a/\t'; lacks "path completion filters" "$out" "other"
 has "path completion (second)" "$out" $'dir\t~/work/proj-b/\t'
+has "path substring completion" "$(s "~/work/oj-a")" $'dir\t~/work/proj-a/\t'
+has "path symlink completion" "$(s "~/work/link")" $'dir\t~/work/link-dir/\t'
+has "relative path completion" "$(s "work/pro")" $'dir\t~/work/proj-a/\t'
+has "new dir hint for non-existent path" "$(s "~/work/brand-new")" $'newdir\t~/work/brand-new\t'
 out=$(s "$HOME/work/"); has "absolute path completion" "$out" $'dir\t'"$HOME/work/other/"
 has "sesh folders" "$(s "~/work/proj-b")" $'sesh\t~/work/proj-b/'
 command -v zoxide >/dev/null && has "zoxide folders" "$(s "~/work/proj-a")" $'zoxide\t~/work/proj-a/'
+command -v zoxide >/dev/null && has "zoxide on bare name" "$(s "proj-a")" $'zoxide\t~/work/proj-a/'
 has "~ alone" "$(s "~")" $'dir\t~/\t'
 eq "no tickets dir -> no error" "$(BANSHO_DIR=$T/none s "pay" | cut -f1)" "jira"
+
+ep() { "$PICK" --expand-path "$1"; }
+eq "expand plain name -> ~/jira" "$(ep 'my-task')" "$HOME/jira/my-task"
+eq "expand existing path" "$(ep '~/work/proj-a/')" "$HOME/work/proj-a"
+eq "expand new dir path (~)" "$(ep '~/work/new-dir')" "$HOME/work/new-dir"
+eq "expand new dir path (abs)" "$(ep '/tmp/new-dir')" "/tmp/new-dir"
+eq "expand new dir path (rel)" "$(ep 'work/sub/new-dir')" "$HOME/work/sub/new-dir"
 
 r() { "$PICK" --resolve "$@"; }
 eq "empty enter = highlighted default" "$(r '' '' default 2030-01-01 x)" 2030-01-01
@@ -51,10 +64,14 @@ eq "enter on prefix match uses suggestion" "$(r '' 'pa' ticket PAY-1234 'PAY-123
 eq "enter, ticket matched by title" "$(r '' 'refund' ticket PAY-1234 '  PAY-1234  Refund flow')" PAY-1234
 eq "enter, no match = typed verbatim" "$(r '' 'brand-new' jira alpha alpha)" brand-new
 eq "alt-enter = typed" "$(r alt-enter 'pa' ticket PAY-1234 x)" pa
-eq "alt-enter, empty = default name" "$(r alt-enter '' default "$today-3" x)" "$("$PICK" --default-name)"
+eq "alt-enter, empty = default name" "$(r alt-enter '' default "${today}_c" x)" "$("$PICK" --default-name)"
 eq "enter, nothing highlighted = typed" "$(r '' 'foo' '' '' '')" foo
+eq "enter, relative path matches ~/ dir" "$(r '' 'work/pro' dir '~/work/proj-a/' x)" "~/work/proj-a"
+eq "enter, bare name with zoxide row = typed" "$(r '' 'proj-a' zoxide '~/work/proj-a/' x)" proj-a
 eq "typed text is trimmed" "$(r alt-enter '  foo  ' '' '' '')" foo
 eq "trailing / dropped" "$(r '' '~/work/pro' dir '~/work/proj-a/' x)" "~/work/proj-a"
 eq "nothing at all = default name" "$(r '' '' '' '' '')" "$("$PICK" --default-name)"
 has "header names the default" "$("$PICK" --header)" "empty ⏎ → ~/jira/"
+has "footer shows config source" "$("$PICK" --footer)" "~/external/dotfiles.toml"
+has "footer shows pick.sh" "$("$PICK" --footer)" "rex/pick.sh"
 exit $fail
