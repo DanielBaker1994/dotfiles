@@ -218,19 +218,74 @@ rex.action{
 -- worktree_on_create as bash/worktree.sh sees it: "on …" | "off …" | "ask"
 local function wt_state() local _, s = sh({ DOT .. "/bash/worktree.sh", "--state" }); return s end
 
+-- Place a detached block into a new floating layer (Rex requires an anchor block to move beside)
+local function attach_floating(sid, wid, block_id, bounds, label)
+  local new = assert(rex.session.new_layer{
+    session_id = sid, window_id = wid, bounds = bounds, focus = false,
+    layout = rex.layout.block{ flavor = TERM_SHELL, label = "slot",
+      options = { command = { "/bin/sleep", "10" }, shell = "none", exit = { on_completion = true } } },
+  })
+  local slot = new.block_ids[1]
+  rex.call("session.move_block", { session_id = sid, block_id = block_id, anchor_block_id = slot, direction = "vertical" })
+  rex.call("block.close", { session_id = sid, block_id = slot })
+  rex.call("session.set_block_label", { session_id = sid, block_id = block_id, label = label })
+  rex.call("session.focus_block", { session_id = sid, block_id = block_id })
+end
+
+-- Warm detached fzf popup helper (at most 1 per kind per session, lazy on first use; refreshes live over Unix socket on attach)
+local FZF_SOCK_DIR = HOME .. "/Library/Caches/dotfiles/fzf"
+local fzf_seq = 0
+
+local function warm_fzf_spawn(sid, kind, argv_fn)
+  fzf_seq = fzf_seq + 1
+  local tag = tostring(os.time()) .. "-" .. tostring(fzf_seq)
+  local sock = FZF_SOCK_DIR .. "/" .. kind .. "-" .. tag .. ".sock"
+  rex.call("session.new_block", {
+    session_id = sid, flavor = TERM_SHELL, label = kind .. "@" .. tag,
+    options = { command = argv_fn(sock), shell = "none", exit = { on_completion = true } },
+  })
+end
+
+local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
+  local sid, w = ctx.session_id, window_of(ctx)
+  if not w then return end
+  local warm_id, warm_tag = nil, nil
+  local pat = "^" .. kind .. "@(.+)$"
+  for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
+    local tag = b.placement == "detached" and (b.label or ""):match(pat)
+    if tag then
+      if not warm_id then warm_id, warm_tag = b.block_id, tag
+      else rex.call("block.close", { session_id = sid, block_id = b.block_id }) end
+    end
+  end
+  if warm_id then
+    attach_floating(sid, w.window_id, warm_id, bounds, label)
+    if reload_action then
+      local sock = FZF_SOCK_DIR .. "/" .. kind .. "-" .. warm_tag .. ".sock"
+      rex.exec.start({ "/usr/bin/curl", "-sS", "--unix-socket", sock, "-XPOST", "http://localhost", "-d", reload_action },
+        { detach = true, env = ENV.env })
+    end
+    warm_fzf_spawn(sid, kind, argv_fn)
+  else
+    assert(rex.session.new_layer{
+      session_id = sid, window_id = w.window_id, bounds = bounds, focus = true,
+      layout = rex.layout.block{ flavor = TERM_SHELL, label = label,
+        options = { command = argv_fn(""), shell = "none", exit = { on_completion = true } } },
+    })
+    warm_fzf_spawn(sid, kind, argv_fn)
+  end
+end
+
 -- prefix+n: popup running `pick.sh --newprompt` (fzf as a readline line editor with suggestions; empty ⏎ = ~/jira/<date>;
--- then worktrees y/n + repos); pick.sh makes ~/jira/NAME and opens it itself
+-- then worktrees y/n + repos); pick.sh makes ~/jira/NAME and opens it itself. Kept warm as a detached block after first use.
 rex.action{
   name = "new_session",
   title = "New Named Session",
   run = function(ctx)
-    local w = window_of(ctx)
-    if not w then return end
-    assert(rex.session.new_layer{
-      session_id = ctx.session_id, window_id = w.window_id, bounds = { 0.12, 0.1, 0.76, 0.8 }, focus = true,
-      layout = rex.layout.block{ flavor = TERM_SHELL, label = "new session",
-        options = { command = { PICK, "--newprompt", ctx.client_id or "" }, shell = "none", exit = { on_completion = true } } },
-    })
+    local client = ctx.client_id or ""
+    warm_fzf_popup(ctx, "newprompt", "new session", { 0.12, 0.1, 0.76, 0.8 },
+      function(sock) return { PICK, "--newprompt", client, sock } end,
+      "reload('" .. PICK .. "' --suggest {q})+transform-header('" .. PICK .. "' --header)")
   end,
 }
 
@@ -271,20 +326,6 @@ local function popup(ctx, label, argv, bounds)
     layout = rex.layout.block{ flavor = TERM_SHELL, label = label, options = { command = argv, exit = { on_completion = true } } },
   })
 end
--- Place a detached block into a new floating layer (Rex requires an anchor block to move beside)
-local function attach_floating(sid, wid, block_id, bounds, label)
-  local new = assert(rex.session.new_layer{
-    session_id = sid, window_id = wid, bounds = bounds, focus = false,
-    layout = rex.layout.block{ flavor = TERM_SHELL, label = "slot",
-      options = { command = { "/bin/sleep", "10" }, shell = "none", exit = { on_completion = true } } },
-  })
-  local slot = new.block_ids[1]
-  rex.call("session.move_block", { session_id = sid, block_id = block_id, anchor_block_id = slot, direction = "vertical" })
-  rex.call("block.close", { session_id = sid, block_id = slot })
-  rex.call("session.set_block_label", { session_id = sid, block_id = block_id, label = label })
-  rex.call("session.focus_block", { session_id = sid, block_id = block_id })
-end
-
 -- prefix+g (again: hide to detached pane) / palette "! Git Push": hunk commit list, uncommitted on top (full-window) / git push (small popup) of the focused pane's repo (rex/hunk.sh).
 -- Single-repo sessions keep a warm detached `hunk@<repo_cksum>:<git_fp>` block so re-opening without git changes is instant and invisible to navigation/focus history.
 local hunk_came_from, hunk_hid_sidebar, hunk_meta, hunk_last = {}, {}, {}, {}
@@ -546,9 +587,15 @@ rex.bind("ctrl+b>y", "copy_output")
 rex.bind("ctrl+b>shift+f", "grab_scrollback")
 rex.bind("ctrl+b>e", "edit_scrollback")
 
--- prefix+a: agents (panes reporting a program status, e.g. Claude) across sessions, fzf; enter jumps there
+-- prefix+a: agents (panes reporting a program status, e.g. Claude) across sessions, fzf; enter jumps there.
+-- Kept warm as a detached block after first use and refreshed live via fzf --listen Unix socket on attach.
 rex.action{ name = "pick_agent", title = "Pick Agent Pane",
-  run = function(ctx) popup(ctx, "agents", { PICK, "--agents", ctx.client_id or "" }) end }
+  run = function(ctx)
+    local client = ctx.client_id or ""
+    warm_fzf_popup(ctx, "agents", "agents", { 0.06, 0.06, 0.88, 0.88 },
+      function(sock) return { PICK, "--agents", client, sock } end,
+      "reload('" .. PICK .. "' --agent-rows)")
+  end }
 rex.bind("ctrl+b>a", "pick_agent")
 
 -- prefix+space / backspace: cycle the tab's panes through columns -> rows -> main-left, then rotate the order

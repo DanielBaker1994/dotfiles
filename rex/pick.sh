@@ -63,7 +63,18 @@ rows() {
         n = $0; sub(/.*\//, "", n); s = $0; if (index(s, H) == 1) s = "~" substr(s, length(H) + 1)
         printf "dir\t%s\t%s\t\t%s\n", n, $0, s }' >"$tmp/dirs" &
     wait
-    cat "$tmp/sesh" "$tmp/ssh" "$tmp/dirs" 2>/dev/null
+    # Deduplicate by normalized path (expand ~, drop trailing /): sesh entries come first and win over zoxide dirs
+    cat "$tmp/sesh" "$tmp/ssh" "$tmp/dirs" 2>/dev/null | awk -F'\t' -v H="$HOME" '{
+        p = $3
+        if (p != "") {
+            if (p == "~") p = H
+            else if (substr(p, 1, 2) == "~/") p = H substr(p, 2)
+            sub(/\/+$/, "", p)
+            if (p == "") p = "/"
+            if (seen[p]++) next
+        }
+        print
+    }'
     rm -rf "$tmp"
 }
 
@@ -97,8 +108,15 @@ new_session() {
 agent_rows() { rex do "${self%/*}/agents.lua" --json 2>>"$log" | jq -r '.'; }
 
 agents() {
-    local client=${1:-} pick
+    local client=${1:-} sock=${2:-} pick fzf_extra=()
+    if [ -n "$sock" ]; then
+        mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
+        rm -f "$sock"
+        trap 'rm -f "$sock"' EXIT
+        fzf_extra+=(--listen-unsafe="$sock")
+    fi
     pick="$(agent_rows | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
+        "${fzf_extra[@]}" \
         --delimiter=$'\t' --with-nth=5 --prompt='🤖 ' --border-label=' agents ' \
         --header='enter jump · esc close · ^n/^p move' --bind 'ctrl-n:down,ctrl-p:up' \
         --preview "rex capture -s {2} -b {3} --trim | tail -n \${FZF_PREVIEW_LINES:-40}" --preview-window='right,55%')" || exit 0
@@ -169,9 +187,9 @@ suggest() {
                 while IFS= read -r line; do srow dir "$dir$line/" "$dir$line/" "dir"; done
         fi
         qn=${q/#"$H"/$TILDE}
-        { zoxide query -l 2>/dev/null | head -300 | sed "s#^$H#~#" | awk '{ printf "%s/\tzoxide\n", $0 }' | filt "$qn" | head -8
-          sed -nE 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*"(.*)"/\1/p' "$H/external/sesh.toml" "$H/external/sesh-created.toml" 2>/dev/null |
-              sed "s#^$H#~#" | awk '{ printf "%s/\tsesh\n", $0 }' | filt "$qn" | head -8
+        { zoxide query -l 2>/dev/null | head -300 | sed "s#^$H#~#; s#/*\$##" | awk 'length { printf "%s/\tzoxide\n", $0 }' | filt "$qn" | head -8
+          sed -nE 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*"(.*)"/\1/p' "${self%/*}/../sesh/sesh.toml" "$H/external/sesh.toml" "$H/external/sesh-created.toml" 2>/dev/null |
+              sed "s#^$H#~#; s#/*\$##" | awk 'length { printf "%s/\tsesh\n", $0 }' | filt "$qn" | head -8
         } | awk -F'\t' '!seen[$1]++' | while IFS=$'\t' read -r line part; do srow "$part" "$line" "$line" "$part"; done
         return 0
     fi
@@ -204,11 +222,17 @@ new_header() {
 
 fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
 
-# newprompt CLIENT: name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
+# newprompt CLIENT [SOCK]: name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
 newprompt() {
-    local client=$1 out rc q key sel kind val shown input state yes repos=() r base
+    local client=$1 sock=${2:-} out rc q key sel kind val shown input state yes repos=() r base fzf_extra=()
+    if [ -n "$sock" ]; then
+        mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
+        rm -f "$sock"
+        trap 'rm -f "$sock"' EXIT
+        fzf_extra+=(--listen-unsafe="$sock")
+    fi
     export NEW_BASE; NEW_BASE=$(jira_base); base=$NEW_BASE
-    out=$(suggest '' | fzfq --disabled --print-query --expect=alt-enter --delimiter=$'\t' --with-nth=3 \
+    out=$(suggest '' | fzfq "${fzf_extra[@]}" --disabled --print-query --expect=alt-enter --delimiter=$'\t' --with-nth=3 \
         --prompt='✚ ' --border-label=' new session ' --header="$(new_header)" \
         --bind 'ctrl-n:down,ctrl-p:up,ctrl-k:kill-line,ctrl-y:yank,ctrl-a:beginning-of-line,ctrl-e:end-of-line' \
         --bind 'ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
@@ -243,10 +267,11 @@ newprompt() {
 
 case "${1:-}" in
     --agents) shift; agents "$@"; exit ;;
+    --agent-rows) agent_rows; exit ;;
     --refresh) refresh; exit ;;
     --open) shift; open_entry "$@"; exit ;;
     --new) shift; new_session "$@"; exit ;;
-    --newprompt) shift; newprompt "${1:-}"; exit ;;
+    --newprompt) shift; newprompt "${1:-}" "${2:-}"; exit ;;
     --suggest) suggest "${2:-}"; exit ;;
     --default-name) default_name; exit ;;
     --resolve) shift; resolve "$@"; exit ;;
