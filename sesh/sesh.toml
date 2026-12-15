@@ -8,10 +8,4 @@ name = "dotfiles"
 path = "~/.dotfiles"
 startup_command = "nvim ~/.dotfiles"
 
-# Dedicated remote-branch review space (B - A in hunk without checking out; put private repos in ~/external/sesh.toml):
-# [[session]]
-# name = "gh:myrepo"
-# path = "~/src/myrepo"
-# startup_command = "~/.dotfiles/rex/hunk.sh branches"
-
 

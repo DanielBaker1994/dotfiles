@@ -33,12 +33,11 @@ DEPS=(
     "zoxide|zoxide|cd, Rex prefix+w folders"
     "fzf|fzf|Rex prefix+n/a, worktree, ff"
     "jq|jq|Rex prefix+w, setup.sh"
-    "hunk|hunk|Rex prefix+g, palette Git Push, nvim <leader>gh (rex/hunk.sh)"
     "claude|-|nvim <leader>mdr email agent (curl -fsSL https://claude.ai/install.sh | bash)"
     "bat|bat|ff preview"
     "rg|ripgrep|nvim search"
     "nvim|neovim|editor"
-    "lazygit|lazygit|git UI"
+    "lazygit|lazygit|Rex prefix+g, nvim <leader>lg/<leader>gh (rex/git.sh)"
     "starship|starship|prompt"
     "/opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh|zsh-autosuggestions|zsh inline history suggestions"
     "/opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh|zsh-syntax-highlighting|zsh live command highlighting"
@@ -60,7 +59,6 @@ LINKS=(
     ".bashrc|bash/.bashrc"
     ".inputrc|bash/.inputrc"
     ".config/rex/init.lua|rex/init.lua"
-    ".config/hunk/config.toml|hunk/config.toml"
     ".config/nvim|nvim"
     ".config/sesh|sesh"
     ".config/starship.toml|starship/starship.toml"
@@ -398,14 +396,6 @@ check() {
   pick repos (all ticked)         list from ~/external/twigly.toml
   bash/worktree.sh NAME REPOS     Twigly twigly-wt.sh create -> $(tl "$base")/NAME/<repo>, branch NAME
   Rex session NAME opens there    saved to ~/external/sesh-created.toml (prefix+w lists it)
-EOF
-
-    hd "Dedicated remote-branch review space (~/external/sesh.toml)"
-    cat <<'EOF'
-  [[session]]
-  name = "gh:myrepo"
-  path = "~/src/myrepo"
-  startup_command = "~/.dotfiles/rex/hunk.sh branches"
 EOF
 }
 
