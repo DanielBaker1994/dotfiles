@@ -1,0 +1,21 @@
+theme = "tokyo-night"
+mode = "split"
+line_numbers = true
+wrap_lines = false
+hunk_headers = true
+menu_bar = true
+agent_notes = false
+copy_decorations = false
+cursor_line = "row"
+
+# Keys: setting a command REPLACES its default keys (chord string, list, or false to unbind).
+# history = commit list, review = opened diff. ctrl+b is Rex's prefix.
+[keybindings]
+"hunk.history.halfPageDown" = ["d", "ctrl+d"]
+"hunk.history.halfPageUp"   = ["u", "ctrl+u"]
+"hunk.review.halfPageDown"  = ["d", "ctrl+d"]
+"hunk.review.halfPageUp"    = ["u", "ctrl+u"]
+"hunk.review.stepDown"      = ["j", "down"]
+"hunk.review.stepUp"        = ["k", "up"]
+"hunk.review.jumpToTop"     = ["g", "home"]
+"hunk.review.jumpToBottom"  = ["G", "end"]

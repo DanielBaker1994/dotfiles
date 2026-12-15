@@ -60,6 +60,7 @@ LINKS=(
     ".bashrc|bash/.bashrc"
     ".inputrc|bash/.inputrc"
     ".config/rex/init.lua|rex/init.lua"
+    ".config/hunk/config.toml|hunk/config.toml"
     ".config/nvim|nvim"
     ".config/sesh|sesh"
     ".config/starship.toml|starship/starship.toml"

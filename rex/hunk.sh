@@ -168,8 +168,8 @@ fi
 if command -v rex >/dev/null; then
     [ -n "$client" ] || client=$(rex client list --json 2>/dev/null | jq -r '.clients[] | select(.info.kind=="app") | .client_id' 2>/dev/null | head -n1)
     if [ -n "$client" ] && [ "$(defaults read com.superlogical.rex Workspace.sidebarCollapsed 2>/dev/null)" = 0 ]; then
-        rex -C "$client" do client.sidebar.toggle >/dev/null 2>&1
-        trap 'rex -C "$client" do client.sidebar.toggle >/dev/null 2>&1' EXIT
+        rex -C "$client" do client.sidebar.toggle >/dev/null 2>&1 &
+        trap 'wait; rex -C "$client" do client.sidebar.toggle >/dev/null 2>&1' EXIT
         trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
     fi
 fi
@@ -177,6 +177,7 @@ fi
 # one commit list: uncommitted work is the top rows, as throwaway commits (no refs, index or files touched)
 tip=$(git rev-parse -q --verify HEAD) || { hunk diff; exit; }
 row() { [ -z "$1" ] || [ "$1" = "$(git rev-parse "$tip^{tree}")" ] || tip=$(git commit-tree "$1" -p "$tip" -m "$2"); }
+if [ -z "$(git status --porcelain)" ]; then hunk log; exit; fi
 idx=$(mktemp -t hunk-idx)
 cp "$(git rev-parse --git-path index)" "$idx"
 row "$(git write-tree 2>/dev/null)" "STAGED (not committed)"
