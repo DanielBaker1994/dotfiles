@@ -55,11 +55,7 @@ rex.bind("ctrl+b>k", "pane.focus", { direction = "up",    wrap = false })
 rex.bind("ctrl+b>o", "pane.focus_next")
 
 -- ============================================================ splits
--- prefix+- stacked, prefix+| side by side (also % and ").
-rex.bind("ctrl+b>-", "pane.split", { direction = "down" })
-rex.bind("ctrl+b>shift+\\", "pane.split", { direction = "right" }) -- |
-rex.bind("ctrl+b>shift+5", "pane.split", { direction = "right" })  -- %
-rex.bind("ctrl+b>shift+'", "pane.split", { direction = "down" })   -- "
+-- Bound below next to the warm shell pool (prefix+- / " stacked, prefix+| / % side by side).
 
 -- ============================================================ tabs / windows
 rex.bind("ctrl+b>c", "client.tab.new")
@@ -406,6 +402,74 @@ rex.action{ name = "git_push", title = "! Git Push", category = "Dotfiles",
 local function bg(argv) assert(rex.exec.start(argv, { env = ENV.env, detach = true })) end
 local COPY = DOT .. "/rex/copy-path.py"
 
+-- ============================================================ warm 1-slot shell pool (instant splits + first scratch)
+-- Keeps at most 1 idle detached shell ("shell@warm", ~4 MB RSS) per session once used; replenished in the background.
+local function pane_cwd(block_id)
+  local r = rex.block.call(TERM, "process", { block_id = block_id })
+  return r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd))
+end
+
+local function sh_quote(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
+
+local function warm_shell(sid)
+  for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
+    if b.placement == "detached" and b.label == "shell@warm" then return end
+  end
+  rex.call("session.new_block", {
+    session_id = sid, flavor = TERM_SHELL, label = "shell@warm",
+    options = { exit = { on_completion = true } },
+  })
+end
+
+local function take_warm_shell(sid)
+  local id = nil
+  for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
+    if b.placement == "detached" and b.label == "shell@warm" then
+      if not id then id = b.block_id
+      else rex.call("block.close", { session_id = sid, block_id = b.block_id }) end
+    end
+  end
+  if id then
+    rex.call("session.new_block", {
+      session_id = sid, flavor = TERM_SHELL, label = "shell@warm",
+      options = { exit = { on_completion = true } },
+    })
+  end
+  return id
+end
+
+local function cd_warm_shell(block_id, cwd)
+  if cwd and cwd ~= "" then
+    rex.block.call(TERM, "write", { block_id = block_id, data = " cd -- " .. sh_quote(cwd) .. " && clear\r" })
+  end
+end
+
+local function fast_split(pane_dir, move_dir)
+  return function(ctx)
+    local sid = ctx.session_id
+    local cwd = pane_cwd(ctx.block_id)
+    local id = take_warm_shell(sid)
+    if id then
+      rex.call("session.move_block", {
+        session_id = sid, block_id = id, anchor_block_id = ctx.block_id, direction = move_dir, side = "after",
+      })
+      rex.call("session.set_block_label", { session_id = sid, block_id = id, label = "shell" })
+      rex.call("session.focus_block", { session_id = sid, block_id = id })
+      cd_warm_shell(id, cwd)
+    else
+      rex.client.queue("pane.split", { direction = pane_dir })
+      warm_shell(sid)
+    end
+  end
+end
+
+rex.action{ name = "split_down",  title = "Split Down (warm)",  run = fast_split("down",  "vertical") }
+rex.action{ name = "split_right", title = "Split Right (warm)", run = fast_split("right", "horizontal") }
+rex.bind("ctrl+b>-", "split_down")
+rex.bind("ctrl+b>shift+\\", "split_right") -- |
+rex.bind("ctrl+b>shift+5", "split_right")  -- %
+rex.bind("ctrl+b>shift+'", "split_down")   -- "
+
 -- prefix+/: this tab's scratch terminal (bottom 40%, the pane's folder). Again hides it: the pane is detached, so
 -- it keeps running with nothing on screen, labelled with its tab until it is brought back.
 local SCRATCH_BOUNDS = { 0, 0.6, 1, 0.4 }
@@ -449,15 +513,72 @@ rex.action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(
   if hidden then
     attach_floating(sid, w.window_id, hidden, SCRATCH_BOUNDS, "scratch")
   else
-    local r = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
-    local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd))
-    assert(rex.session.new_layer{
-      session_id = sid, window_id = w.window_id, bounds = SCRATCH_BOUNDS, focus = true,
-      layout = rex.layout.block{ flavor = TERM_SHELL, label = "scratch", options = { cwd = cwd, exit = { on_completion = true } } },
-    })
+    local cwd = pane_cwd(ctx.block_id)
+    local warm = take_warm_shell(sid)
+    if warm then
+      attach_floating(sid, w.window_id, warm, SCRATCH_BOUNDS, "scratch")
+      cd_warm_shell(warm, cwd)
+    else
+      assert(rex.session.new_layer{
+        session_id = sid, window_id = w.window_id, bounds = SCRATCH_BOUNDS, focus = true,
+        layout = rex.layout.block{ flavor = TERM_SHELL, label = "scratch", options = { cwd = cwd, exit = { on_completion = true } } },
+      })
+      warm_shell(sid)
+    end
   end
 end }
 rex.bind("ctrl+b>/", "scratch")
+
+-- prefix+i: this session's Claude sidekick (floating overlay). Again hides it to a detached pane ("claude@sidekick")
+-- so it keeps working in the background with zero focus-history pollution; follows you across tabs in the session.
+local CLAUDE_BOUNDS = { 0.06, 0.04, 0.88, 0.92 }
+local claude_came_from = {} -- window_id -> pane to refocus on hide
+
+rex.action{ name = "claude_sidekick", title = "Toggle Claude Sidekick", run = function(ctx)
+  local sid, w = ctx.session_id, window_of(ctx)
+  if not w then return end
+  -- already visible in this tab?
+  for _, layer in ipairs(w.layers or {}) do
+    for _, b in ipairs(layer.kind == "floating" and layer.blocks or {}) do
+      if b.label == "claude" then
+        if layer.state == "minimized" or not has_block(layer, w.focused_block_id) then
+          claude_came_from[w.window_id] = w.focused_block_id
+          rex.call("session.set_layer_state", { session_id = sid, layer_id = layer.layer_id, state = "normal", focus = true })
+        else
+          rex.call("session.set_block_label", { session_id = sid, block_id = b.block_id, label = "claude@sidekick" })
+          rex.call("session.detach_block", { session_id = sid, block_id = b.block_id })
+          if claude_came_from[w.window_id] then
+            rex.call("session.focus_block", { session_id = sid, block_id = claude_came_from[w.window_id] })
+          end
+        end
+        return
+      end
+    end
+  end
+  -- detached or visible in another tab of this session? bring it here
+  local existing = nil
+  for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
+    if (b.placement == "detached" and b.label == "claude@sidekick") or b.label == "claude" then
+      existing = b
+      break
+    end
+  end
+  claude_came_from[w.window_id] = w.focused_block_id
+  if existing then
+    if existing.placement ~= "detached" then
+      rex.call("session.detach_block", { session_id = sid, block_id = existing.block_id })
+    end
+    attach_floating(sid, w.window_id, existing.block_id, CLAUDE_BOUNDS, "claude")
+  else
+    local cwd = pane_cwd(ctx.block_id) or HOME
+    assert(rex.session.new_layer{
+      session_id = sid, window_id = w.window_id, bounds = CLAUDE_BOUNDS, focus = true,
+      layout = rex.layout.block{ flavor = TERM_SHELL, label = "claude",
+        options = { cwd = cwd, command = { "/bin/zsh", "-lc", "exec claude" }, shell = "none", exit = { on_completion = true } } },
+    })
+  end
+end }
+rex.bind("ctrl+b>i", "claude_sidekick")
 
 -- prefix+f hint paths/URLs/ids on screen (letters copy, shift+letter pastes); prefix+y copy last output;
 -- prefix+F fzf over scrollback (enter copy, ^o paste); prefix+e scrollback in nvim
