@@ -74,4 +74,27 @@ eq "nothing at all = default name" "$(r '' '' '' '' '')" "$("$PICK" --default-na
 has "header names the default" "$("$PICK" --header)" "empty ⏎ → ~/jira/"
 has "footer shows config source" "$("$PICK" --footer)" "~/external/dotfiles.toml"
 has "footer shows pick.sh" "$("$PICK" --footer)" "rex/pick.sh"
+
+# sync-jira: adds ~/jira/* folders to ~/external/sesh-created.toml + zoxide, idempotently
+"$PICK" --sync-jira
+created_toml=$(cat "$HOME/external/sesh-created.toml")
+has "sync-jira adds PAY-1" "$created_toml" 'name = "PAY-1"'
+has "sync-jira adds ~/jira/PAY-1 path" "$created_toml" 'path = "~/jira/PAY-1"'
+has "sync-jira adds alpha" "$created_toml" 'name = "alpha"'
+before_lines=$(wc -l <"$HOME/external/sesh-created.toml")
+"$PICK" --sync-jira
+after_lines=$(wc -l <"$HOME/external/sesh-created.toml")
+eq "sync-jira is idempotent" "$after_lines" "$before_lines"
+command -v zoxide >/dev/null && has "sync-jira adds PAY-1 to zoxide" "$(zoxide query -l)" "$HOME/jira/PAY-1"
+
+# prefix+w rows: saved ~/jira/* workspaces omit the repetitive ~/jira/... detail
+mkdir -p "$HOME/.config/sesh"
+printf 'import = ["~/external/sesh.toml", "~/external/sesh-created.toml"]\n' >"$HOME/.config/sesh/sesh.toml"
+if command -v sesh >/dev/null; then
+    rows_out=$(XDG_CONFIG_HOME="$HOME/.config" "$PICK" --rows)
+    pay_row=$(grep -m1 $'^open\tPAY-1\t' <<<"$rows_out" || true)
+    eq "prefix+w hides ~/jira path detail" "$(cut -f5 <<<"$pay_row")" ""
+    x_row=$(grep -m1 $'^open\tx\t' <<<"$rows_out" || true)
+    eq "prefix+w keeps non-jira path detail" "$(cut -f5 <<<"$x_row")" "~/work/proj-b"
+fi
 exit $fail

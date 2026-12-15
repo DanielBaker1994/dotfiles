@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # pick.sh: what Rex prefix+w/n/a need outside init.lua.
-#   pick.sh --refresh                 save prefix+w's rows (sesh.toml, ssh hosts, zoxide) for init.lua's picker
+#   pick.sh --refresh                 sync ~/jira into zoxide + ~/external/sesh-created.toml and save prefix+w's rows
+#   pick.sh --sync-jira               add every ~/jira/* folder to zoxide and ~/external/sesh-created.toml (idempotent)
 #   pick.sh --open CLIENT NAME PATH [CMD]   show the session NAME, creating it in PATH (running CMD) if not live
 #   pick.sh --newprompt CLIENT        prefix+n popup (init.lua new_session): fzf as a line editor (readline keys) with zsh-like autocomplete
 #                                     (~/jira folders, Bansho tickets, zoxide/sesh/path completion), empty ⏎ = ~/jira/YYYY_MM_DD_a;
@@ -54,10 +55,15 @@ open_entry() {
 
 # rows: what prefix+w lists besides live sessions, "KIND<tab>NAME<tab>PATH<tab>CMD<tab>DETAIL" (init.lua drops the live names)
 rows() {
-    local tmp
+    local tmp base
+    base=$(jira_base)
     tmp=$(mktemp -d)
-    sesh list -c --json 2>/dev/null | jq -r --arg H "$HOME" '.[] |
-        "open\t\(.Name)\t\(.Path)\t\(.StartupCommand)\t\(if .StartupCommand != "" then .StartupCommand else (.Path | sub("^" + $H; "~")) end)"' >"$tmp/sesh" &
+    sesh list -c --json 2>/dev/null | jq -r --arg H "$HOME" --arg B "$base" '(. // [])[] |
+        (.Path | sub("^~"; $H) | sub("/+$"; "")) as $norm |
+        (if .StartupCommand != "" then .StartupCommand
+         elif ($norm | startswith($B + "/")) then ""
+         else (.Path | sub("^" + $H; "~")) end) as $detail |
+        "open\t\(.Name)\t\(.Path)\t\(.StartupCommand)\t\($detail)"' >"$tmp/sesh" &
     "${self%/*}/rexssh.py" --list 2>/dev/null | awk 'length { printf "ssh\t%s\t\t\tssh\n", $0 }' >"$tmp/ssh" &
     zoxide query -l 2>/dev/null | head -200 | awk -v H="$HOME" '{
         n = $0; sub(/.*\//, "", n); s = $0; if (index(s, H) == 1) s = "~" substr(s, length(H) + 1)
@@ -78,9 +84,44 @@ rows() {
     rm -rf "$tmp"
 }
 
-# refresh: save the rows, so the next prefix+w opens without querying anything
+# sync_jira: retroactively/automatically add every ~/jira/* folder to zoxide and ~/external/sesh-created.toml (idempotent)
+sync_jira() {
+    local base created="$HOME/external/sesh-created.toml" d name tilde_path added=0
+    local -A have_name=() have_path=()
+    base=$(jira_base)
+    [ -d "$base" ] || return 0
+    mkdir -p "${created%/*}"
+    [ -f "$created" ] || : >"$created"
+    while IFS=$'\t' read -r k v; do
+        case $k in
+            n) [ -n "$v" ] && have_name["$v"]=1 ;;
+            p) v=${v/#\~/$HOME}; while [[ $v == ?*/ ]]; do v=${v%/}; done; [ -n "$v" ] && have_path["$v"]=1 ;;
+        esac
+    done < <(awk '
+        /^[[:space:]]*name[[:space:]]*=/ { s=$0; sub(/^[[:space:]]*name[[:space:]]*=[[:space:]]*"/, "", s); sub(/".*$/, "", s); printf "n\t%s\n", s }
+        /^[[:space:]]*path[[:space:]]*=/ { s=$0; sub(/^[[:space:]]*path[[:space:]]*=[[:space:]]*"/, "", s); sub(/".*$/, "", s); printf "p\t%s\n", s }
+    ' "${self%/*}/../sesh/sesh.toml" "$HOME/external/sesh.toml" "$created" 2>/dev/null)
+    local has_zo=0
+    command -v zoxide >/dev/null 2>&1 && has_zo=1
+    shopt -s nullglob
+    for d in "$base"/*/; do
+        d=${d%/}; name=${d##*/}
+        ((has_zo)) && zoxide add "$d" 2>/dev/null || true
+        if [ -z "${have_path["$d"]+x}" ] && [ -z "${have_name["$name"]+x}" ]; then
+            tilde_path="${d/#"$HOME"/$TILDE}"
+            printf '\n[[session]]\nname = "%s"\npath = "%s"\n' "$name" "$tilde_path" >>"$created"
+            have_path["$d"]=1; have_name["$name"]=1
+            added=$((added + 1))
+        fi
+    done
+    shopt -u nullglob
+    ((added)) && say "sync_jira: added $added session(s) from $base to ${created/#"$HOME"/$TILDE}"
+    return 0
+}
+
+# refresh: sync ~/jira and save the rows, so the next prefix+w opens without querying anything
 ROWS="$HOME/Library/Caches/dotfiles/pick-rows.tsv"
-refresh() { mkdir -p "${ROWS%/*}"; rows >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"; }
+refresh() { sync_jira; mkdir -p "${ROWS%/*}"; rows >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"; }
 
 # is_path INPUT: true if INPUT is a file path (contains / or is ~ / . / ..) rather than a plain session name
 is_path() { [[ $1 == */* || $1 == "~" || $1 == "." || $1 == ".." ]]; }
@@ -326,6 +367,8 @@ case "${1:-}" in
     --agents) shift; agents "$@"; exit ;;
     --agent-rows) agent_rows; exit ;;
     --refresh) refresh; exit ;;
+    --rows) rows; exit ;;
+    --sync-jira) sync_jira; exit ;;
     --open) shift; open_entry "$@"; exit ;;
     --new) shift; new_session "$@"; exit ;;
     --newprompt) shift; newprompt "${1:-}" "${2:-}"; exit ;;

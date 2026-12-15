@@ -191,7 +191,7 @@ local function pick_items()
     if kind and not live[name] then
       local pick = { kind = kind, name = name, path = path, cmd = cmd }
       if kind == "dir" then add(pick, detail, nil, "folder")
-      else add(pick, name, detail, kind == "ssh" and "server" or "star") end
+      else add(pick, name, detail ~= "" and detail or nil, kind == "ssh" and "server" or "star") end
     end
   end
   f:close()

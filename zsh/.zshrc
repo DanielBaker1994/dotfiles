@@ -127,6 +127,9 @@ oil() { nvim -c ":Oil"; }
 # worktree: runs bash/worktree.sh (interactive Twigly worktrees) and cds into the ticket folder
 worktree() { local d; d=$("$HOME/.dotfiles/bash/worktree.sh" "$@") && cd "$d"; }
 
+# sync-jira: retroactively/manually add all ~/jira/* folders to zoxide + ~/external/sesh-created.toml and refresh prefix+w
+sync-jira() { "$HOME/.dotfiles/rex/pick.sh" --sync-jira && "$HOME/.dotfiles/rex/pick.sh" --refresh; }
+
 # fzf any AeroSpace window and focus it
 win() {
     aerospace list-windows --all |
