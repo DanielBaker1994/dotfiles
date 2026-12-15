@@ -275,20 +275,111 @@ local function popup(ctx, label, argv, bounds)
     layout = rex.layout.block{ flavor = TERM_SHELL, label = label, options = { command = argv, exit = { on_completion = true } } },
   })
 end
--- prefix+g (again: close) / palette "! Git Push": hunk commit list, uncommitted on top (full-window) / git push (small popup) of the focused pane's repo (rex/hunk.sh)
+-- Place a detached block into a new floating layer (Rex requires an anchor block to move beside)
+local function attach_floating(sid, wid, block_id, bounds, label)
+  local new = assert(rex.session.new_layer{
+    session_id = sid, window_id = wid, bounds = bounds, focus = false,
+    layout = rex.layout.block{ flavor = TERM_SHELL, label = "slot",
+      options = { command = { "/bin/sleep", "10" }, shell = "none", exit = { on_completion = true } } },
+  })
+  local slot = new.block_ids[1]
+  rex.call("session.move_block", { session_id = sid, block_id = block_id, anchor_block_id = slot, direction = "vertical" })
+  rex.call("block.close", { session_id = sid, block_id = slot })
+  rex.call("session.set_block_label", { session_id = sid, block_id = block_id, label = label })
+  rex.call("session.focus_block", { session_id = sid, block_id = block_id })
+end
+
+-- prefix+g (again: hide to detached pane) / palette "! Git Push": hunk commit list, uncommitted on top (full-window) / git push (small popup) of the focused pane's repo (rex/hunk.sh).
+-- Single-repo sessions keep a warm detached `hunk@<repo_cksum>:<git_fp>` block so re-opening without git changes is instant and invisible to navigation/focus history.
+local hunk_came_from, hunk_hid_sidebar, hunk_meta, hunk_last = {}, {}, {}, {}
+
+local function hunk_sidebar_hide(sid)
+  if hunk_hid_sidebar[sid] then return end
+  local ok, val = sh({ "/usr/bin/defaults", "read", "com.superlogical.rex", "Workspace.sidebarCollapsed" })
+  if ok and val == "0" then
+    hunk_hid_sidebar[sid] = true
+    rex.client.queue("client.sidebar.toggle")
+  end
+end
+
+local function hunk_sidebar_restore(sid)
+  if hunk_hid_sidebar[sid] then
+    hunk_hid_sidebar[sid] = nil
+    rex.client.queue("client.sidebar.toggle")
+  end
+end
+
+local function warm_hunk(sid, repo, key, client_id)
+  for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
+    if b.placement == "detached" and (b.label or ""):match("^hunk@") then
+      rex.call("block.close", { session_id = sid, block_id = b.block_id })
+    end
+  end
+  local r = rex.call("session.new_block", {
+    session_id = sid, flavor = TERM_SHELL, label = "hunk@" .. key,
+    options = { command = { DOT .. "/rex/hunk.sh", "warm", repo, client_id or "" }, shell = "none", exit = { on_completion = true } },
+  })
+  if r and r.block_id then hunk_meta[r.block_id] = { key = key, repo = repo } end
+end
+
 local function hunk(mode)
   return function(ctx)
-    local w = window_of(ctx)
+    local sid, w = ctx.session_id, window_of(ctx)
     if not w then return end
-    -- prefix+g inside the hunk popup closes it
-    local d = mode == "diff" and rex.session.describe_block{ block_id = ctx.block_id }
-    if d and d.block and d.block.label == "hunk" then
-      return rex.call("block.close", { session_id = ctx.session_id, block_id = ctx.block_id })
+    if mode == "diff" then
+      -- prefix+g inside the hunk popup hides it (detached) if managed, else closes it
+      local d = rex.session.describe_block{ block_id = ctx.block_id }
+      if d and d.block and d.block.label == "hunk" then
+        hunk_sidebar_restore(sid)
+        local meta = hunk_meta[ctx.block_id]
+        if meta then
+          rex.call("session.set_block_label", { session_id = sid, block_id = ctx.block_id, label = "hunk@" .. meta.key })
+          rex.call("session.detach_block", { session_id = sid, block_id = ctx.block_id })
+          if hunk_came_from[w.window_id] then
+            rex.call("session.focus_block", { session_id = sid, block_id = hunk_came_from[w.window_id] })
+          end
+        else
+          rex.call("block.close", { session_id = sid, block_id = ctx.block_id })
+        end
+        return
+      end
+      local r = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
+      local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd)) or HOME
+      local ok, probed = sh({ DOT .. "/rex/hunk.sh", "--probe", cwd })
+      local repo, key
+      if ok then repo, key = probed:match("^([^\t]+)\t(.+)$") end
+      if repo and key then
+        local warm_id = nil
+        local want_label = "hunk@" .. key
+        for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
+          if b.placement == "detached" and (b.label or ""):match("^hunk@") then
+            if b.label == want_label and not warm_id then warm_id = b.block_id
+            else rex.call("block.close", { session_id = sid, block_id = b.block_id }) end
+          end
+        end
+        hunk_came_from[w.window_id] = w.focused_block_id
+        hunk_last[sid] = { wid = w.window_id, repo = repo, client_id = ctx.client_id or "" }
+        hunk_sidebar_hide(sid)
+        if warm_id then
+          hunk_meta[warm_id] = { key = key, repo = repo }
+          attach_floating(sid, w.window_id, warm_id, { 0, 0, 1, 1 }, "hunk")
+        else
+          local new = assert(rex.session.new_layer{
+            session_id = sid, window_id = w.window_id, focus = true, bounds = { 0, 0, 1, 1 },
+            layout = rex.layout.block{ flavor = TERM_SHELL, label = "hunk", options = {
+              command = { DOT .. "/rex/hunk.sh", "warm", repo, ctx.client_id or "" }, shell = "none", exit = { on_completion = true } } },
+          })
+          if new.block_ids and new.block_ids[1] then
+            hunk_meta[new.block_ids[1]] = { key = key, repo = repo }
+          end
+        end
+        return
+      end
     end
     local r = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
     local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd)) or HOME
     assert(rex.session.new_layer{
-      session_id = ctx.session_id, window_id = w.window_id, focus = true,
+      session_id = sid, window_id = w.window_id, focus = true,
       bounds = mode == "push" and { 0.2, 0.25, 0.6, 0.5 } or { 0, 0, 1, 1 }, -- push: centred, small
       layout = rex.layout.block{ flavor = TERM_SHELL, label = mode == "push" and "git push" or "hunk", options = {
         command = { DOT .. "/rex/hunk.sh", mode, cwd, ctx.client_id or "" }, shell = "none", exit = { on_completion = true } } },
@@ -296,6 +387,19 @@ local function hunk(mode)
   end
 end
 rex.action{ name = "hunk_diff", title = "Hunk Diff", run = hunk("diff") }
+rex.action{ name = "hunk_exited", title = "Hunk Exited (internal)", run = function(ctx)
+  local sid = ctx.session_id
+  hunk_sidebar_restore(sid)
+  local last = hunk_last[sid]
+  if not last then return end
+  if hunk_came_from[last.wid] then
+    rex.call("session.focus_block", { session_id = sid, block_id = hunk_came_from[last.wid] })
+  end
+  local ok, probed = sh({ DOT .. "/rex/hunk.sh", "--probe", last.repo })
+  local repo, key
+  if ok then repo, key = probed:match("^([^\t]+)\t(.+)$") end
+  if repo and key then warm_hunk(sid, repo, key, last.client_id) end
+end }
 rex.bind("ctrl+b>g", "hunk_diff")
 rex.action{ name = "git_push", title = "! Git Push", category = "Dotfiles",
   description = "git push -u the pane's repo; asks before --force-with-lease if that fails.", run = hunk("push") }
@@ -342,23 +446,15 @@ rex.action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(
   end
   came_from[w.window_id] = w.focused_block_id
 
-  local options = { exit = { on_completion = true } }
-  if hidden then -- a detached pane can only be placed beside another: a short-lived one holds the layer open
-    options.command, options.shell = { "/bin/sleep", "10" }, "none"
+  if hidden then
+    attach_floating(sid, w.window_id, hidden, SCRATCH_BOUNDS, "scratch")
   else
     local r = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
-    options.cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd))
-  end
-  local new = assert(rex.session.new_layer{
-    session_id = sid, window_id = w.window_id, bounds = SCRATCH_BOUNDS, focus = not hidden,
-    layout = rex.layout.block{ flavor = TERM_SHELL, label = hidden and "scratch-slot" or "scratch", options = options },
-  })
-  if hidden then
-    local slot = new.block_ids[1]
-    call("session.move_block", { block_id = hidden, anchor_block_id = slot, direction = "vertical" })
-    call("block.close", { block_id = slot })
-    call("session.set_block_label", { block_id = hidden, label = "scratch" })
-    call("session.focus_block", { block_id = hidden })
+    local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd))
+    assert(rex.session.new_layer{
+      session_id = sid, window_id = w.window_id, bounds = SCRATCH_BOUNDS, focus = true,
+      layout = rex.layout.block{ flavor = TERM_SHELL, label = "scratch", options = { cwd = cwd, exit = { on_completion = true } } },
+    })
   end
 end }
 rex.bind("ctrl+b>/", "scratch")

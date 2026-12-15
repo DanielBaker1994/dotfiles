@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # hunk.sh: review a repo with hunk inside Rex (prefix+g: commit list with staged / unstaged as the top rows, palette "! Git Push"; `hunk.sh branches` for a dedicated remote-branch session; nvim <leader>gh).
-# Usage: hunk.sh diff|push|branches [DIR] [REX_CLIENT_ID]
+# Usage: hunk.sh diff|push|branches|warm|--probe [DIR] [REX_CLIENT_ID]
 set -uo pipefail
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$REX_DIR"
@@ -30,15 +30,46 @@ if [ "$mode" = "--preview" ]; then
     exit 0
 fi
 
+# Fast probe for init.lua hidden-pane cache: prints "<repo>\t<repo_cksum>:<head12>:<tree_fp>" iff DIR resolves to a single repo.
+if [ "$mode" = "--probe" ]; then
+    dir="${2:-$PWD}"
+    cd "$dir" 2>/dev/null || exit 0
+    dir=$PWD
+    cur=$(git rev-parse --show-toplevel 2>/dev/null)
+    root=$dir
+    [ -n "$cur" ] && root=${cur%/*}
+    list=${cur:+$cur$'\n'}
+    if [ -z "$cur" ] || [ "$root" != "$(cd "$HOME" && pwd -P)" ]; then
+        for g in "$root"/*/.git; do
+            [ -e "$g" ] && [ "${g%/.git}" != "$cur" ] && list="$list${g%/.git}"$'\n'
+        done
+    fi
+    list="${list%$'\n'}"
+    n=0; [ -n "$list" ] && n=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
+    [ "$n" = 1 ] || exit 0
+    repo=$list
+    head=$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null || echo unborn)
+    st=$(git -C "$repo" status --porcelain 2>/dev/null)
+    if [ -z "$st" ]; then
+        fp="${head:0:12}:clean"
+    else
+        h=$({ printf '%s\n' "$st"; git -C "$repo" diff 2>/dev/null; git -C "$repo" diff --cached 2>/dev/null; } | cksum | awk '{print $1"-"$2}')
+        fp="${head:0:12}:$h"
+    fi
+    rk=$(printf '%s' "$repo" | cksum | awk '{print $1}')
+    printf '%s\t%s:%s\n' "$repo" "$rk" "$fp"
+    exit 0
+fi
+
 dir="${2:-$PWD}" client="${3:-}"
-case $mode in diff|push|branches) ;; *) echo "usage: hunk.sh diff|push|branches [DIR] [REX_CLIENT_ID]" >&2; exit 2 ;; esac
+case $mode in diff|push|branches|warm) ;; *) echo "usage: hunk.sh diff|push|branches|warm [DIR] [REX_CLIENT_ID]" >&2; exit 2 ;; esac
 cd "$dir" 2>/dev/null || { echo "no such folder: $dir"; read -rsn1; exit 1; }
 dir=$PWD
 
 # repos: the ones beside the repo DIR is in (current one first), else the ones directly in DIR; several -> fzf
-# In `branches` mode when DIR is already inside a git repo, stay pinned to that repo (dedicated session).
+# In `branches` / `warm` mode when DIR is already inside a git repo, stay pinned to that repo.
 cur=$(git rev-parse --show-toplevel 2>/dev/null)
-if [ "$mode" = branches ] && [ -n "$cur" ]; then
+if { [ "$mode" = branches ] || [ "$mode" = warm ]; } && [ -n "$cur" ]; then
     repo=$cur
 else
     root=$dir
@@ -164,8 +195,8 @@ if [ "$mode" = push ]; then
     read -rsn1; exit "$rc"
 fi
 
-# hide Rex's tab sidebar while open (only if it is showing); toggle back on exit
-if command -v rex >/dev/null; then
+# hide Rex's tab sidebar while open (only in standalone diff mode; init.lua manages it in warm mode)
+if [ "$mode" != warm ] && command -v rex >/dev/null; then
     [ -n "$client" ] || client=$(rex client list --json 2>/dev/null | jq -r '.clients[] | select(.info.kind=="app") | .client_id' 2>/dev/null | head -n1)
     if [ -n "$client" ] && [ "$(defaults read com.superlogical.rex Workspace.sidebarCollapsed 2>/dev/null)" = 0 ]; then
         rex -C "$client" do client.sidebar.toggle >/dev/null 2>&1 &
@@ -175,13 +206,23 @@ if command -v rex >/dev/null; then
 fi
 
 # one commit list: uncommitted work is the top rows, as throwaway commits (no refs, index or files touched)
-tip=$(git rev-parse -q --verify HEAD) || { hunk diff; exit; }
-row() { [ -z "$1" ] || [ "$1" = "$(git rev-parse "$tip^{tree}")" ] || tip=$(git commit-tree "$1" -p "$tip" -m "$2"); }
-if [ -z "$(git status --porcelain)" ]; then hunk log; exit; fi
-idx=$(mktemp -t hunk-idx)
-cp "$(git rev-parse --git-path index)" "$idx"
-row "$(git write-tree 2>/dev/null)" "STAGED (not committed)"
-GIT_INDEX_FILE=$idx git add -A
-row "$(GIT_INDEX_FILE=$idx git write-tree)" "UNSTAGED + untracked (not committed)"
-rm -f "$idx"
-hunk log "$tip"
+run_hunk_log() {
+    local tip idx
+    tip=$(git rev-parse -q --verify HEAD) || { hunk diff; return; }
+    row() { [ -z "$1" ] || [ "$1" = "$(git rev-parse "$tip^{tree}")" ] || tip=$(git commit-tree "$1" -p "$tip" -m "$2"); }
+    if [ -z "$(git status --porcelain)" ]; then hunk log; return; fi
+    idx=$(mktemp -t hunk-idx)
+    cp "$(git rev-parse --git-path index)" "$idx"
+    row "$(git write-tree 2>/dev/null)" "STAGED (not committed)"
+    GIT_INDEX_FILE=$idx git add -A
+    row "$(GIT_INDEX_FILE=$idx git write-tree)" "UNSTAGED + untracked (not committed)"
+    rm -f "$idx"
+    hunk log "$tip"
+}
+
+run_hunk_log
+rc=$?
+if [ "$mode" = warm ] && [ "$rc" = 0 ] && [ -n "$client" ] && command -v rex >/dev/null; then
+    rex -C "$client" do hunk_exited >/dev/null 2>&1 &
+fi
+exit "$rc"
