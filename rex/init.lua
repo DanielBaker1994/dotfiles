@@ -428,7 +428,8 @@ local function git_popup(mode)
         return
       end
     end
-    local r = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
+    local r = rex.call("block.method", { session_id = sid, block_id = ctx.block_id, method = "process", args = {} })
+    r = r and (r.result or r)
     local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd)) or HOME
     assert(rex.session.new_layer{
       session_id = sid, window_id = w.window_id, focus = true,

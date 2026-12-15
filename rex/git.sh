@@ -16,8 +16,8 @@ cur=$(git rev-parse --show-toplevel 2>/dev/null || true)
 root=$dir
 [ -n "$cur" ] && root=${cur%/*}
 list=${cur:+$cur$'\n'}
-# a repo sitting directly in $HOME (.dotfiles) stands alone
-if [ -z "$cur" ] || [ "$root" != "$(cd "$HOME" && pwd -P)" ]; then
+# never scan $HOME itself (a repo directly in $HOME like .dotfiles stands alone; $HOME has no repo)
+if [ "$root" != "$(cd "$HOME" && pwd -P)" ]; then
     shopt -s nullglob dotglob
     for g in "$root"/*/.git; do
         [ -e "$g" ] && [ "${g%/.git}" != "$cur" ] && list="$list${g%/.git}"$'\n'
