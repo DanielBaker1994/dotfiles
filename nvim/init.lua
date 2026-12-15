@@ -604,8 +604,9 @@ if not vim.g.lazy_did_setup then
                 local function rex_zoom(on)
                     vim.system({ 'rex', 'zoom', pane, on and '--on' or '--off' })
                 end
+                local git_sh = vim.fn.expand('~/.dotfiles/rex/git.sh')
                 local lazygit = Terminal:new({
-                    cmd = 'lazygit',
+                    cmd = git_sh .. ' ui',
                     direction = 'float',
                     float_opts = { border = 'curved' },
                     on_open = function() if in_rex then rex_zoom(true) end end,
@@ -624,6 +625,7 @@ if not vim.g.lazy_did_setup then
                     if buf_dir ~= '' and vim.fn.isdirectory(buf_dir) == 1 then
                         dir = buf_dir
                     end
+                    lazygit.cmd = string.format('%s ui %s', vim.fn.shellescape(git_sh), vim.fn.shellescape(dir))
                     lazygit.dir = dir
                     lazygit:toggle()
                 end

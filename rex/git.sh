@@ -18,9 +18,11 @@ root=$dir
 list=${cur:+$cur$'\n'}
 # a repo sitting directly in $HOME (.dotfiles) stands alone
 if [ -z "$cur" ] || [ "$root" != "$(cd "$HOME" && pwd -P)" ]; then
+    shopt -s nullglob dotglob
     for g in "$root"/*/.git; do
         [ -e "$g" ] && [ "${g%/.git}" != "$cur" ] && list="$list${g%/.git}"$'\n'
     done
+    shopt -u nullglob dotglob
 fi
 list="${list%$'\n'}"
 n=0; [ -n "$list" ] && n=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
