@@ -166,6 +166,57 @@ local function window_of(ctx)
   end
 end
 
+-- prefix+w: Rex's own picker (no pane, no script to start). Live sessions come from the server, the rest from the
+-- rows `pick.sh --refresh` saved last time; each press refreshes them for the next one.
+local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
+
+local function pick_items()
+  local items, picks, live = {}, {}, {}
+  local function add(pick, title, detail, icon)
+    local id = tostring(#items + 1)
+    picks[id] = pick
+    items[#items + 1] = { id = id, title = title, detail = detail, icon = icon }
+  end
+  for _, s in ipairs(rex.call("session.list").sessions or {}) do
+    live[s.label] = true
+    local v = rex.call("session.view", { session_id = s.session_id })
+    local n = v and v.windows and #v.windows or 0
+    add({ kind = "live", session_id = s.session_id }, "● " .. s.label .. (n > 0 and (" (" .. n .. ")") or ""), nil, "terminal")
+  end
+  local f = io.open(ROWS)
+  if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
+  if not f then return items, picks end
+  for line in f:lines() do
+    local kind, name, path, cmd, detail = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$")
+    if kind and not live[name] then
+      local pick = { kind = kind, name = name, path = path, cmd = cmd }
+      if kind == "dir" then add(pick, detail, nil, "folder")
+      else add(pick, name, detail ~= "" and detail or nil, kind == "ssh" and "server" or "star") end
+    end
+  end
+  f:close()
+  return items, picks
+end
+
+rex.action{
+  name = "pick_session",
+  title = "Pick Session (sesh + live)",
+  run = function(ctx)
+    local items, picks = pick_items()
+    rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
+    local id = rex.ui.pick{ title = "Sessions", items = items }
+    local p = id and picks[id]
+    if not p then return end
+    local client = ctx.client_id or ""
+    if p.kind == "live" then rex.client.queue("session.select", { session_id = p.session_id })
+    elseif p.kind == "ssh" then
+      rex.exec.start({ DOT .. "/rex/rexssh.py", p.name, "--client", client }, { detach = true, env = ENV.env })
+    else
+      rex.exec.start({ BASH, PICK, "--open", client, p.name, p.path, p.cmd }, { detach = true, env = ENV.env })
+    end
+  end,
+}
+
 -- worktree_on_create as bash/worktree.sh sees it: "on …" | "off …" | "ask"
 local function wt_state() local _, s = sh({ DOT .. "/bash/worktree.sh", "--state" }); return s end
 
@@ -226,19 +277,6 @@ local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
     warm_fzf_spawn(sid, kind, argv_fn)
   end
 end
-
--- prefix+w: wide warm fzf session picker (84% width; live -> sesh TOML -> ssh -> zoxide; --no-sort keeps TOML above zoxide)
-rex.action{
-  name = "pick_session",
-  title = "Pick Session (sesh + live)",
-  run = function(ctx)
-    local client = ctx.client_id or ""
-    rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
-    warm_fzf_popup(ctx, "sessions", "sessions", { 0.08, 0.08, 0.84, 0.84 },
-      function(sock) return { PICK, "--sessions", client, sock } end,
-      "reload('" .. PICK .. "' --session-rows)")
-  end,
-}
 
 -- prefix+n: popup running `pick.sh --newprompt` (fzf as a readline line editor with suggestions; empty ⏎ = ~/jira/<date>;
 -- then worktrees y/n + repos); pick.sh makes ~/jira/NAME and opens it itself. Kept warm as a detached block after first use.
