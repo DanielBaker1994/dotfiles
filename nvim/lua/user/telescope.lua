@@ -97,7 +97,10 @@ local ignored_globs = {
     '!.DS_Store',
     '!**/.venv/**',
     '!**/venv/**',
-    '!**/env/**',
+    -- Don't ignore all of `env/` (collides with real dirs like `scripts/env/`);
+    -- match Python package trees instead, which also catches any-named venvs.
+    '!**/site-packages/**',
+    '!**/dist-packages/**',
     '!**/__pycache__/**',
     '!**/.mypy_cache/**',
     '!**/.pytest_cache/**',
