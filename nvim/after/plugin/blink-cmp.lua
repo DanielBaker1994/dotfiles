@@ -14,6 +14,15 @@ require('blink.cmp').setup({
     keymap = {
         ['<C-u>'] = { 'scroll_documentation_down', 'fallback' },
         ['<C-d>'] = { 'scroll_documentation_up', 'fallback' },
+        -- Enter accepts a block once a language is typed; bare ``` + Enter stays ```
+        ['<CR>'] = {
+            function(cmp)
+                local item = cmp.get_selected_item()
+                local typed = vim.api.nvim_get_current_line():match('```[%w_+-]+$')
+                if typed and cmp.is_menu_visible() and item and item.source_id == 'fence' then return cmp.accept() end
+            end,
+            'fallback',
+        },
     },
 
     signature = { enabled = true },
@@ -30,7 +39,10 @@ require('blink.cmp').setup({
     -- Default list of enabled providers defined so that you can extend it
     -- elsewhere in your config, without redefining it, due to `opts_extend`
     sources = {
-        default = { 'lsp', 'path', 'cmdline', 'snippets', 'buffer', 'omni' }
+        default = { 'fence', 'lsp', 'path', 'cmdline', 'snippets', 'buffer', 'omni' },
+        providers = {
+            fence = { name = 'Fence', module = 'user.fence_source', score_offset = 100 },
+        },
     },
 
     -- (Default) Rust fuzzy matcher for typo resistance and significantly better performance
