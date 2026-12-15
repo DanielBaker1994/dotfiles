@@ -267,7 +267,7 @@ rex.bind("ctrl+b>n", "new_session")
 rex.bind("ctrl+b>shift+s", "session.switch")         -- Rex's own switcher
 rex.bind("ctrl+b>shift+4", "session.rename")         -- $
 rex.bind("ctrl+b>.", "pane.rename")
--- title row like Ghostty's hidden titlebar: cycles always / on hover / hidden (setup.sh: hidden, tabs in left sidebar)
+-- title/tab bar visibility: cycles always / on hover / hidden (setup.sh: alwaysShow, tabs on top)
 rex.bind("ctrl+b>shift+t", "client.setting.interface.toolbar.auto_hide_toolbar")
 rex.bind("ctrl+b>b", "client.sidebar.toggle")        -- show/hide the tab sidebar
 
