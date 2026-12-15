@@ -89,7 +89,7 @@ Settings + own actions: `~/external/lens.toml`. Details: `~/src/lens/README.md`.
 
 ```bash
 mdgen build note.md            # nvim <leader>mdo: note.html .pdf .png
-mdgen email note.md --open     # nvim <leader>mdr: Claude in Rex session "email" polishes in place (prefix+w → email); <leader>mde: Outlook draft + clipboard
+mdgen email note.md [--open]   # nvim <leader>mdr: Claude in Rex session "email" polishes in place (prefix+w → email); <leader>mde: copy to clipboard (+ .eml)
 mdgen confluence note.md       # nvim <leader>mdc: note.confluence.html + attachments, for the Confluence skill
 ./setup.sh test                # regression check (--update after an intended look change)
 ```

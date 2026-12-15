@@ -3,7 +3,7 @@ local M = {}
 -- Markdown: markdown_generator/mdgen.py (python3, standard library), called directly.
 --   build      <leader>mdo               → <name>.html (+ .pdf, .png)
 --   polish     <leader>mdr / :EmailPolish → Claude in Rex session `email` polishes the file in place (email_agent/CLAUDE.md)
---              <leader>mde               → <name>.email.html + .eml, clipboard + open draft in Outlook
+--              <leader>mde               → <name>.email.html + .eml, copied to clipboard
 --   confluence <leader>mdc               → <name>.confluence.html + attachments
 -- Exit 0 + stderr = done, with warnings (missing image, bad mermaid/math): shown as
 -- WARN so they're not lost behind a "done" message. Async, so the UI never freezes.
@@ -89,23 +89,20 @@ function M.markdown_email_polish(opts)
         if b > 0 then vim.cmd('checktime ' .. b) end
         local reply, err = vim.trim(r.stdout or ''), vim.trim(r.stderr or '')
         if r.code == 0 then
-            vim.notify('Email polished (u to undo, <leader>mde for Outlook)\n' .. reply, vim.log.levels.INFO)
+            vim.notify('Email polished (u to undo, <leader>mde to copy)\n' .. reply, vim.log.levels.INFO)
         else
             vim.notify(err .. (reply ~= '' and ('\n' .. reply) or ''), r.code == 1 and vim.log.levels.ERROR or vim.log.levels.WARN)
         end
     end))
 end
 
--- <leader>mde: build .eml + clipboard, and open the draft directly in Legacy Outlook if installed.
+-- <leader>mde: build email HTML + .eml and copy rich text to the clipboard.
 function M.markdown_email()
     local src, out = markdown_src(0)
     if not src then return end
-    local has_outlook = vim.fn.isdirectory('/Applications/Microsoft Outlook.app') == 1
     vim.notify('Building email for ' .. vim.fn.fnamemodify(src, ':~') .. ' ...', vim.log.levels.INFO)
-    mdgen('email', src, out, has_outlook and { '--open' } or {}, 'Email build',
-        has_outlook
-            and ('Outlook draft opened (+ clipboard): ' .. vim.fn.fnamemodify(out, ':~') .. '.eml')
-            or ('Email copied (Cmd+V) + ' .. vim.fn.fnamemodify(out, ':~') .. '.eml'))
+    mdgen('email', src, out, {}, 'Email build',
+        'Email copied (Cmd+V) + ' .. vim.fn.fnamemodify(out, ':~') .. '.eml')
 end
 
 -- <leader>mdc: Confluence storage format for the Confluence skill to publish.

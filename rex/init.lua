@@ -608,8 +608,8 @@ local function type_in(ctx, text) rex.block.call("com.superlogical.terminal", "w
 rex.action{ name = "email_polish", title = "! Email: Polish", category = "Dotfiles",
   description = "Polish the active Neovim markdown buffer in place via the email agent (<leader>mdr).",
   run = function(ctx) type_in(ctx, "\27:EmailPolish\r") end }
-rex.action{ name = "email_draft", title = "! Email: Build & Open Draft (.eml)", category = "Dotfiles",
-  description = "Build .eml + clipboard and open the Outlook draft from the active Neovim buffer (<leader>mde).",
+rex.action{ name = "email_draft", title = "! Email: Copy to Clipboard", category = "Dotfiles",
+  description = "Build email HTML/.eml and copy to clipboard from the active Neovim buffer (<leader>mde).",
   run = function(ctx) type_in(ctx, "\27:EmailDraft\r") end }
 rex.action{ name = "close_spaces", title = "! Close Spaces", category = "Dotfiles",
   description = "Close the Rex sessions listed in CLOSE_SPACES.", run = function(ctx) type_in(ctx, "close_spaces\n") end }
