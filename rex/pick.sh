@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # pick.sh: what Rex prefix+w/n/a need outside init.lua.
+#   pick.sh --sessions CLIENT [SOCK]  prefix+w wide fzf picker (live -> sesh TOML -> ssh -> zoxide; --no-sort keeps TOML first)
+#   pick.sh --session-rows            rows for --sessions (live + pick-rows.tsv)
 #   pick.sh --refresh                 sync ~/jira into zoxide + ~/external/sesh-created.toml and save prefix+w's rows
 #   pick.sh --sync-jira               add every ~/jira/* folder to zoxide and ~/external/sesh-created.toml (idempotent)
 #   pick.sh --open CLIENT NAME PATH [CMD]   show the session NAME, creating it in PATH (running CMD) if not live
@@ -122,6 +124,49 @@ sync_jira() {
 # refresh: sync ~/jira and save the rows, so the next prefix+w opens without querying anything
 ROWS="$HOME/Library/Caches/dotfiles/pick-rows.tsv"
 refresh() { sync_jira; mkdir -p "${ROWS%/*}"; rows >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"; }
+
+# session_rows: live sessions + cached pick-rows.tsv formatted for fzf ("KIND<tab>NAME<tab>PATH<tab>CMD<tab>DISPLAY")
+session_rows() {
+    local live_json
+    [ -f "$ROWS" ] || refresh
+    live_json=$(rex ls --json 2>/dev/null || echo '{}')
+    {
+        jq -r --arg G "$G" --arg N "$N" '(.sessions // [])[] |
+            "live\t\(.label)\t\(.session_id)\t\t\($G)●\($N) \(.label)"' <<<"$live_json" 2>/dev/null
+        awk -F'\t' -v live_names="$(jq -r '(.sessions // [])[].label' <<<"$live_json" 2>/dev/null | paste -sd $'\034' -)" \
+            -v Y=$'\033[33m' -v C=$'\033[36m' -v D="$D" -v N="$N" '
+            BEGIN { n = split(live_names, a, "\034"); for (i = 1; i <= n; i++) if (a[i] != "") live[a[i]] = 1 }
+            {
+                kind = $1; name = $2; path = $3; cmd = $4; detail = $5
+                if (kind == "" || live[name]) next
+                if (kind == "dir")       disp = D "▸" N " " detail
+                else if (kind == "ssh")  disp = C "⇄" N " " name "  " D "ssh" N
+                else if (detail != "")   disp = Y "★" N " " name "  " D detail N
+                else                     disp = Y "★" N " " name
+                printf "%s\t%s\t%s\t%s\t%s\n", kind, name, path, cmd, disp
+            }' "$ROWS" 2>/dev/null
+    }
+}
+
+# sessions CLIENT [SOCK]: wide fzf session picker for prefix+w (live -> sesh TOML -> ssh -> zoxide)
+sessions() {
+    local client=${1:-} sock=${2:-} pick fzf_extra=() kind name path cmd disp
+    if [ -n "$sock" ]; then
+        mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
+        rm -f "$sock"
+        trap 'rm -f "$sock"' EXIT
+        fzf_extra+=(--listen-unsafe="$sock")
+    fi
+    pick="$(session_rows | fzfq "${fzf_extra[@]}" \
+        --delimiter=$'\t' --with-nth=5 --prompt='❯ ' --border-label=' sessions ' \
+        --header='⏎ open · ^n/^p move · esc close' --bind 'ctrl-n:down,ctrl-p:up')" || exit 0
+    IFS=$'\t' read -r kind name path cmd disp <<<"$pick"
+    case $kind in
+        live) show "$client" "$path" ;;
+        ssh)  "${self%/*}/rexssh.py" "$name" --client "$client" ;;
+        *)    open_entry "$client" "$name" "$path" "$cmd" ;;
+    esac
+}
 
 # is_path INPUT: true if INPUT is a file path (contains / or is ~ / . / ..) rather than a plain session name
 is_path() { [[ $1 == */* || $1 == "~" || $1 == "." || $1 == ".." ]]; }
@@ -383,6 +428,8 @@ newprompt() {
 case "${1:-}" in
     --agents) shift; agents "$@"; exit ;;
     --agent-rows) agent_rows; exit ;;
+    --sessions) shift; sessions "${1:-}" "${2:-}"; exit ;;
+    --session-rows) session_rows; exit ;;
     --refresh) refresh; exit ;;
     --rows) rows; exit ;;
     --sync-jira) sync_jira; exit ;;
