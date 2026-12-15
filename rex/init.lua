@@ -275,17 +275,22 @@ local function popup(ctx, label, argv, bounds)
     layout = rex.layout.block{ flavor = TERM_SHELL, label = label, options = { command = argv, exit = { on_completion = true } } },
   })
 end
--- prefix+g / palette "! Git Push": hunk commit list, uncommitted on top (full-window) / git push (small popup) of the focused pane's repo (rex/hunk.sh)
+-- prefix+g (again: close) / palette "! Git Push": hunk commit list, uncommitted on top (full-window) / git push (small popup) of the focused pane's repo (rex/hunk.sh)
 local function hunk(mode)
   return function(ctx)
     local w = window_of(ctx)
     if not w then return end
+    -- prefix+g inside the hunk popup closes it
+    local d = mode == "diff" and rex.session.describe_block{ block_id = ctx.block_id }
+    if d and d.block and d.block.label == "hunk" then
+      return rex.call("block.close", { session_id = ctx.session_id, block_id = ctx.block_id })
+    end
     local r = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
     local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd)) or HOME
     assert(rex.session.new_layer{
       session_id = ctx.session_id, window_id = w.window_id, focus = true,
       bounds = mode == "push" and { 0.2, 0.25, 0.6, 0.5 } or { 0, 0, 1, 1 }, -- push: centred, small
-      layout = rex.layout.block{ flavor = TERM_SHELL, label = "hunk", options = {
+      layout = rex.layout.block{ flavor = TERM_SHELL, label = mode == "push" and "git push" or "hunk", options = {
         command = { DOT .. "/rex/hunk.sh", mode, cwd, ctx.client_id or "" }, shell = "none", exit = { on_completion = true } } },
     })
   end
