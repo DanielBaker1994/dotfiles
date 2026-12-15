@@ -498,6 +498,7 @@ REX_SETTINGS=(
     "rex.client.remoteControl|1|-|true"
     "Workspace.tabStyle|vertical|client.setting.interface.toolbar.layout|left"
     "Workspace.toolbarBehavior|hidden|client.setting.interface.toolbar.auto_hide_toolbar|hidden"
+    "Workspace.animationStyle|off|client.setting.interface.animation.style|off"
     "Workspace.terminalFontName|Hack Nerd Font|client.setting.terminal.typography.font|Hack Nerd Font"
     "Workspace.terminalOptionKeyBehavior|actsAsAlt|client.setting.terminal.keyboard.option|sends_alt"
     "Workspace.terminalCopyOnSelect|1|client.setting.terminal.selection.copy_on_select|true"

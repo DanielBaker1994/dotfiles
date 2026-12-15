@@ -52,6 +52,48 @@ ssh() {
     return "$rc"
 }
 
+# Preload at most 1 detached `claude` block per Rex session for DIR; `claude` (no args) pulls it to the foreground.
+_claude_warm() {
+    [[ -n "${REX_BLOCK:-}" ]] || return 0
+    local dir="${1:-$PWD}" key label blocks b
+    key=$(printf '%s' "$dir" | cksum | awk '{print $1}')
+    label="claude@warm:$key"
+    blocks=$(rex api call -s "$REX_BLOCK" session.list_blocks '{}' 2>/dev/null) || return 0
+    if jq -e --arg l "$label" '.blocks[]? | select(.placement=="detached" and .label==$l)' <<<"$blocks" >/dev/null 2>&1; then
+        return 0
+    fi
+    for b in $(jq -r '.blocks[]? | select(.placement=="detached" and (.label // "" | startswith("claude@warm:"))) | .block_id' <<<"$blocks"); do
+        rex api call -s "$REX_BLOCK" block.close "$(jq -nc --arg id "$b" '{block_id:$id}')" >/dev/null 2>&1
+    done
+    rex api call -s "$REX_BLOCK" session.new_block "$(jq -nc --arg l "$label" --arg d "$dir" \
+        '{flavor:"com.superlogical.terminal.shell",label:$l,options:{cwd:$d,command:["/bin/zsh","-lc","claude; exec zsh -l"],shell:"none",exit:{on_completion:true}}}')" >/dev/null 2>&1
+}
+
+claude() {
+    if (( $# > 0 )) || [[ -z "${REX_BLOCK:-}" ]]; then
+        command claude "$@"
+        return
+    fi
+    local key label warm
+    key=$(printf '%s' "$PWD" | cksum | awk '{print $1}')
+    label="claude@warm:$key"
+    warm=$(rex api call -s "$REX_BLOCK" session.list_blocks '{}' 2>/dev/null |
+        jq -r --arg l "$label" '[.blocks[]? | select(.placement=="detached" and .label==$l)][0].block_id // empty')
+    if [[ -n "$warm" ]]; then
+        rex api call -s "$REX_BLOCK" session.move_block "$(jq -nc --arg b "$warm" --arg a "$REX_BLOCK" \
+            '{block_id:$b,anchor_block_id:$a,direction:"horizontal",side:"after"}')" >/dev/null 2>&1 &&
+        rex api call -s "$REX_BLOCK" session.set_block_label "$(jq -nc --arg b "$warm" '{block_id:$b,label:"claude"}')" >/dev/null 2>&1 &&
+        rex api call -s "$REX_BLOCK" session.focus_block "$(jq -nc --arg b "$warm" '{block_id:$b}')" >/dev/null 2>&1 && {
+            (_claude_warm "$PWD" >/dev/null 2>&1 &)
+            exit 0
+        }
+    fi
+    command claude
+    local rc=$?
+    (_claude_warm "$PWD" >/dev/null 2>&1 &)
+    return "$rc"
+}
+
 # fzf a file: enter opens it in nvim, ctrl-y copies its absolute path
 unalias f 2>/dev/null
 f() {
