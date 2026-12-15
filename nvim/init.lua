@@ -750,6 +750,9 @@ if not vim.g.lazy_did_setup then
                     enable_check_bracket_line = true,
                     ignored_next_char = '[%w%.]'
                 })
+                -- ``` stays ``` (no auto-closing fence); a single ` still pairs
+                npairs.remove_rule('```')
+                npairs.get_rules('`')[1]:with_pair(require('nvim-autopairs.conds').not_before_text('`'))
             end,
         },
         {
