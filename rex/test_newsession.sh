@@ -72,6 +72,9 @@ eq "typed text is trimmed" "$(r alt-enter '  foo  ' '' '' '')" foo
 eq "trailing / dropped" "$(r '' '~/work/pro' dir '~/work/proj-a/' x)" "~/work/proj-a"
 eq "nothing at all = default name" "$(r '' '' '' '' '')" "$("$PICK" --default-name)"
 has "header names the default" "$("$PICK" --header)" "empty ⏎ → ~/jira/"
+has "header warns worktrees outside ~/jira" "$("$PICK" --header '~/work/new-dir')" "worktrees not configured outside ~/jira"
+lacks "header no warn for ~/jira path" "$("$PICK" --header '~/jira/PAY-2')" "not configured"
+lacks "header no warn for plain name" "$("$PICK" --header 'PAY-2')" "not configured"
 has "footer shows config source" "$("$PICK" --footer)" "~/external/dotfiles.toml"
 has "footer shows pick.sh" "$("$PICK" --footer)" "rex/pick.sh"
 

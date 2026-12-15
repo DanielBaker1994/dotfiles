@@ -305,8 +305,18 @@ resolve() {
 }
 
 new_header() {
-    local base st wt_badge src='' B=$'\033[1m' Y=$'\033[33m'
-    base=$(jira_base); st=$("$WT" --state 2>/dev/null)
+    local q=${1:-} base bdisp st wt_badge src='' target B=$'\033[1m' Y=$'\033[33m'
+    q=${q#"${q%%[![:space:]]*}"}; q=${q%"${q##*[![:space:]]}"}
+    base=$(jira_base); bdisp=${base/#"$HOME"/$TILDE}
+    if [ -n "$q" ] && is_path "$q"; then
+        target=$(expand_path "$q")
+        if [[ $target != "$base" && $target != "$base/"* ]]; then
+            printf 'path → %s · %s⚠ worktrees not configured outside %s%s\n⏎ create · tab/^y complete · ⌥⏎ as typed · ^w word · esc' \
+                "${target/#"$HOME"/$TILDE}" "${B}${Y}" "$bdisp" "$N"
+            return
+        fi
+    fi
+    st=$("$WT" --state 2>/dev/null)
     case ${st:-ask} in
         on*)  wt_badge="${B}${G}ON${N}" ;;
         off*) wt_badge="${B}${R}OFF${N}" ;;
@@ -314,7 +324,7 @@ new_header() {
     esac
     [[ $st == *" env" ]] && src='env, '
     printf 'empty ⏎ → %s/%s · worktrees: %s %s(%s^t flips)%s\n⏎ create · tab/^y complete · ⌥⏎ as typed · ^w word · esc' \
-        "${base/#"$HOME"/$TILDE}" "$(default_name)" "$wt_badge" "$D" "$src" "$N"
+        "$bdisp" "$(default_name)" "$wt_badge" "$D" "$src" "$N"
 }
 
 new_footer() {
@@ -333,16 +343,16 @@ newprompt() {
         fzf_extra+=(--listen-unsafe="$sock")
     fi
     export NEW_BASE; NEW_BASE=$(jira_base); base=$NEW_BASE
-    local complete_bind="transform-query([ -n {2} ] && printf %s {2} || printf %s \"\$FZF_QUERY\")+reload('$self' --suggest {q})"
+    local complete_bind="transform-query([ -n {2} ] && printf %s {2} || printf %s \"\$FZF_QUERY\")+reload('$self' --suggest {q})+transform-header('$self' --header {q})"
     out=$(suggest '' | fzfq "${fzf_extra[@]}" --disabled --print-query --expect=alt-enter --delimiter=$'\t' --with-nth=3 \
         --prompt='✚ ' --ghost='name (→ ~/jira/) or path (~/…)' --border-label=' new session ' \
         --header="$(new_header)" --footer="$(new_footer)" \
         --bind 'ctrl-n:down,ctrl-p:up,ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line' \
         --bind 'ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
-        --bind "change:reload('$self' --suggest {q})" \
+        --bind "change:reload('$self' --suggest {q})+transform-header('$self' --header {q})" \
         --bind "tab:$complete_bind" \
         --bind "ctrl-y:$complete_bind" \
-        --bind "ctrl-t:execute-silent('$self' --wt-flip)+transform-header('$self' --header)")
+        --bind "ctrl-t:execute-silent('$self' --wt-flip)+transform-header('$self' --header {q})")
     rc=$?
     [ "$rc" -ge 2 ] && exit 0
     { IFS= read -r q; IFS= read -r key; IFS= read -r sel; } <<<"$out"
@@ -383,7 +393,7 @@ case "${1:-}" in
     --default-name) default_name; exit ;;
     --resolve) shift; resolve "$@"; exit ;;
     --expand-path) expand_path "${2:-}"; exit ;;
-    --header) new_header; exit ;;
+    --header) new_header "${2:-}"; exit ;;
     --footer) new_footer; exit ;;
     --wt-flip) if "$WT" --state | grep -q '^on'; then "$WT" --set false; else "$WT" --set true; fi; exit ;;
     -h|--help) sed -n '2,14p' "$self"; exit ;;
