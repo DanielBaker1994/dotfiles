@@ -305,9 +305,16 @@ resolve() {
 }
 
 new_header() {
-    local base st; base=$(jira_base); st=$("$WT" --state 2>/dev/null)
-    printf 'empty ⏎ → %s/%s · worktrees: %s (^t flips)\n⏎ create · tab/^y complete · ⌥⏎ as typed · ^w word · esc' \
-        "${base/#"$HOME"/$TILDE}" "$(default_name)" "${st:-ask}"
+    local base st wt_badge src='' B=$'\033[1m' Y=$'\033[33m'
+    base=$(jira_base); st=$("$WT" --state 2>/dev/null)
+    case ${st:-ask} in
+        on*)  wt_badge="${B}${G}ON${N}" ;;
+        off*) wt_badge="${B}${R}OFF${N}" ;;
+        *)    wt_badge="${B}${Y}ASK${N}" ;;
+    esac
+    [[ $st == *" env" ]] && src='env, '
+    printf 'empty ⏎ → %s/%s · worktrees: %s %s(%s^t flips)%s\n⏎ create · tab/^y complete · ⌥⏎ as typed · ^w word · esc' \
+        "${base/#"$HOME"/$TILDE}" "$(default_name)" "$wt_badge" "$D" "$src" "$N"
 }
 
 new_footer() {
