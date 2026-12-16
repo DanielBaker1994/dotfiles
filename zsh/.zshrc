@@ -373,8 +373,10 @@ zstyle ':completion:*:descriptions' format '%F{yellow}-- %d --%f'
 # fzf-tab: replace Tab completion menu with fzf + previews (must load after compinit, before autosuggestions)
 if [[ -r /opt/homebrew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh ]]; then
     zstyle ':completion:*' menu no
-    # an earlier `fzf --zsh` (e.g. in ~/external/.zshrc) already holds Tab: reset so fzf-tab is not bypassed
-    (( ${+_ftb_orig_widget} )) || bindkey '^I' expand-or-complete
+    # start clean if ~/external already loaded fzf / fzf-tab: else Tab skips fzf-tab or the two call each other forever
+    (( ${+functions[disable-fzf-tab]} )) && disable-fzf-tab
+    bindkey '^I' expand-or-complete
+    unset fzf_default_completion
     source /opt/homebrew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh
     zstyle ':fzf-tab:*' fzf-flags --bind=ctrl-y:accept,ctrl-j:down,ctrl-k:up
     zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -la $realpath 2>/dev/null'
@@ -405,7 +407,6 @@ source_init() {
 }
 
 source_init zoxide init zsh
-(( ${+widgets[fzf-tab-complete]} )) && fzf_default_completion=fzf-tab-complete   # plain Tab -> fzf-tab
 source_init fzf --zsh
 source_init starship init zsh
 
