@@ -31,7 +31,7 @@ local handle = bx.value('cd_targets', 'NVIM_CD_TARGETS', function(stdout)
     -- `key=value` lines, roots separated by a blank line.
     for _, block in ipairs(vim.split(stdout, '\n\n')) do
         local root = nil
-        local prefix = nil
+        local children = false
         local targets = {}
         for line in vim.gsplit(block, '\n') do
             line = vim.trim(line)
@@ -42,8 +42,10 @@ local handle = bx.value('cd_targets', 'NVIM_CD_TARGETS', function(stdout)
                     val = vim.trim(val)
                     if key == 'root' then
                         root = expand_home(val)
+                    elseif key == 'children' then
+                        children = (val == 'true' or val == '1')
                     elseif key == 'prefix' then
-                        prefix = val
+                        -- legacy key, ignored
                     elseif root ~= nil then
                         targets[key] = (val == '' or val == '.') and '.' or val
                     end
@@ -51,7 +53,7 @@ local handle = bx.value('cd_targets', 'NVIM_CD_TARGETS', function(stdout)
             end
         end
         if root then
-            table.insert(parsed.roots, { root = root, prefix = prefix or '', targets = targets })
+            table.insert(parsed.roots, { root = root, children = children, targets = targets })
         end
     end
     return parsed

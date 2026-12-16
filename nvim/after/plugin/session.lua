@@ -1,16 +1,10 @@
--- Automatic, worktree-root-scoped session management (see lua/user/session.lua).
+-- Automatic, workspace-root-scoped session management (see lua/user/session.lua).
 -- The session is keyed on the workspace resolved from the launch dir
--- (user.workspace): a root/<prefix>-* worktree (e.g. ~/jira/JT-1234) or a
--- configured root; :cd inside nvim doesn't change it.
+-- (user.workspace): any ~/jira/<folder> or a configured root; :cd inside nvim
+-- doesn't change it.
 local session = require('user.session')
-local workspace = require('user.workspace')
 
 session.setup()
-
--- Prompt once at startup if the machine-local Jira prefix file is missing.
-vim.schedule(function()
-    workspace.ensure_jira_prefix()
-end)
 
 vim.api.nvim_create_user_command('SessionSave', function()
     local ok, res = session.save()

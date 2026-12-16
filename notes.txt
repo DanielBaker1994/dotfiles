@@ -58,7 +58,7 @@ Tabs: numbered along the top for the active session (rex/tabs.lua); a pane runni
 | `/` | this tab's scratch terminal (uses warm shell pool on first open; detaches on hide so it keeps running); palette is `cmd+shift+p` ("! Git Push": `push -u` the pane's repo, asks before `--force-with-lease`) |
 | `space` `backspace` | cycle layout columns → rows → main-left (then rotate) |
 | `[` `]` `b` `T` | copy mode, paste, show/hide the tab sidebar, title row |
-| `g` | LazyGit for the pane's repo, full-window (`g` again or `q` closes; multi-repo worktree folders pick a repo via fzf first; `rex/git.sh`; nvim `<leader>lg` / `<leader>gh`) |
+| `g` | LazyGit for the pane's repo, full-window (`g` again or `q` hides to a detached pane so re-opening is instant; `Q` quits; `rex/lazygit-rex.yml`, `rex/git.sh`; nvim `<leader>lg` / `<leader>gh`) |
 | `cmd+shift+j` / `cmd+shift+o` | scrollback to a file (path typed) / screen to a file (opened) |
 
 Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).

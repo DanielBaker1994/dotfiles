@@ -1,0 +1,16 @@
+# Rex prefix+g overlay config: q hides (detaches) the lazygit pane instead of quitting; Shift+Q actually quits.
+quitOnTopLevelReturn: false
+disableStartupPopups: true
+update:
+  method: never
+keybinding:
+  universal:
+    quit: 'Q'
+    quit-alt1: '<disabled>'
+    quitWithoutChangingDirectory: '<disabled>'
+customCommands:
+  - key: 'q'
+    context: 'global'
+    description: 'Hide lazygit pane (Shift+Q to quit)'
+    command: 'rex do -b "$REX_BLOCK" lazygit_hide'
+    output: none

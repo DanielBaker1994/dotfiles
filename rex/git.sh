@@ -11,31 +11,48 @@ case $mode in ui|push) ;; *) echo "usage: git.sh [ui|push] [DIR]" >&2; exit 2 ;;
 cd "$dir" 2>/dev/null || { echo "no such folder: $dir (any key closes)"; read -rsn1; exit 1; }
 dir=$PWD
 
-# repos: sibling repos next to the repo DIR is in (current first), else repos directly in DIR; several -> fzf
+# repos: if DIR is inside a git repo, open it directly; otherwise scan direct child repos (e.g. ~/jira/<ticket>)
 cur=$(git rev-parse --show-toplevel 2>/dev/null || true)
-root=$dir
-[ -n "$cur" ] && root=${cur%/*}
-list=${cur:+$cur$'\n'}
-# never scan $HOME itself (a repo directly in $HOME like .dotfiles stands alone; $HOME has no repo)
-if [ "$root" != "$(cd "$HOME" && pwd -P)" ]; then
-    shopt -s nullglob dotglob
-    for g in "$root"/*/.git; do
-        [ -e "$g" ] && [ "${g%/.git}" != "$cur" ] && list="$list${g%/.git}"$'\n'
-    done
-    shopt -u nullglob dotglob
-fi
-list="${list%$'\n'}"
-n=0; [ -n "$list" ] && n=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
-if [ "$n" = 0 ]; then
-    echo "no git repo in $dir (any key closes)"; read -rsn1; exit 1
-elif [ "$n" = 1 ]; then
-    repo=$list
+if [ -n "$cur" ]; then
+    repo=$cur
 else
-    rows=$(while IFS= read -r r; do
-        printf '%s\t%s  (%s)\n' "$r" "${r##*/}" "$(git -C "$r" branch --show-current 2>/dev/null)"
-    done <<<"$list")
-    repo=$(printf '%s\n' "$rows" | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --delimiter=$'\t' --with-nth=2 --layout=reverse --prompt="repo> " | cut -f1)
-    [ -n "$repo" ] || exit 0
+    list=""
+    # never scan $HOME itself
+    if [ "$dir" != "$(cd "$HOME" && pwd -P)" ]; then
+        shopt -s nullglob dotglob
+        for g in "$dir"/*/.git; do
+            [ -e "$g" ] && list="$list${g%/.git}"$'\n'
+        done
+        shopt -u nullglob dotglob
+    fi
+    list="${list%$'\n'}"
+    n=0; [ -n "$list" ] && n=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
+    if [ "$n" = 0 ]; then
+        echo "no git repo in $dir (any key closes)"; read -rsn1; exit 1
+    elif [ "$n" = 1 ]; then
+        repo=$list
+    else
+        git_branch() {
+            local g="$1/.git" head
+            if [ -f "$g" ]; then
+                IFS= read -r head <"$g"
+                g=${head#gitdir: }
+                [[ $g == /* ]] || g="$1/$g"
+            fi
+            [ -r "$g/HEAD" ] || return 0
+            IFS= read -r head <"$g/HEAD"
+            if [[ $head == ref:\ refs/heads/* ]]; then
+                printf '%s' "${head#ref: refs/heads/}"
+            else
+                printf '%.7s' "$head"
+            fi
+        }
+        rows=$(while IFS= read -r r; do
+            printf '%s\t%s  (%s)\n' "$r" "${r##*/}" "$(git_branch "$r")"
+        done <<<"$list")
+        repo=$(printf '%s\n' "$rows" | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --delimiter=$'\t' --with-nth=2 --layout=reverse --prompt="repo> " | cut -f1)
+        [ -n "$repo" ] || exit 0
+    fi
 fi
 cd "$repo" || exit 1
 
@@ -59,4 +76,7 @@ if [ "$mode" = push ]; then
     read -rsn1; exit "$rc"
 fi
 
+if [ -n "${REX_LAZYGIT_CFG:-}" ]; then
+    exec lazygit -ucf "$REX_LAZYGIT_CFG"
+fi
 exec lazygit

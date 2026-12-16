@@ -148,6 +148,9 @@ local BASH = "/opt/homebrew/bin/bash"
 local f = io.open(BASH); if f then f:close() else BASH = "/usr/local/bin/bash" end
 local FZF = "/opt/homebrew/bin/fzf"
 local ff = io.open(FZF); if ff then ff:close() else FZF = "/usr/local/bin/fzf" end
+local LAZYGIT = "/opt/homebrew/bin/lazygit"
+local lf = io.open(LAZYGIT); if lf then lf:close() else LAZYGIT = "/usr/local/bin/lazygit" end
+local LG_CFG = HOME .. "/.config/lazygit/config.yml," .. DOT .. "/rex/lazygit-rex.yml"
 local REX_DIR = HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 local TERM_SHELL = "com.superlogical.terminal.shell"
 local ENV = { env = { PATH = HOME .. "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" .. REX_DIR } }
@@ -205,12 +208,16 @@ local function write_session_menu(cur_sid)
   local _, rank = mru_read()
   local live, lines = {}, {}
   local G, Y, C, D, N = "\27[32m", "\27[33m", "\27[36m", "\27[2m", "\27[0m"
-  local sessions = (rex.call("session.list") or {}).sessions or {}
-  local idx, cur_label = {}, ""
-  for i, s in ipairs(sessions) do
-    idx[s.session_id] = i
-    if s.session_id == cur_sid then cur_label = s.label end
+  local raw_sessions = (rex.call("session.list") or {}).sessions or {}
+  local sessions, idx, cur_label = {}, {}, ""
+  for _, s in ipairs(raw_sessions) do
+    if s.label ~= "quick-terminal" then
+      sessions[#sessions + 1] = s
+      idx[s.session_id] = #sessions
+      if s.session_id == cur_sid then cur_label = s.label end
+    end
   end
+  live["quick-terminal"] = true
   table.sort(sessions, function(a, b)
     local ac, bc = a.session_id == cur_sid, b.session_id == cur_sid
     if ac ~= bc then return not ac end   -- current session last among live (so #1 is most recent other space)
@@ -416,7 +423,73 @@ local function popup(ctx, label, argv, bounds)
     layout = rex.layout.block{ flavor = TERM_SHELL, label = label, options = { command = argv, exit = { on_completion = true } } },
   })
 end
--- prefix+g (again: closes) / palette "! Git Push": lazygit (full-window) / git push (small popup) for the pane's repo (rex/git.sh).
+-- prefix+g (again or `q`: hides to detached pane; `Q`: quits) / palette "! Git Push": lazygit (full-window) / git push (small popup).
+-- Keeps lazygit alive as a detached `lazygit@<repo>` block (up to 3 per session) so re-opening is instant without reloading.
+local lg_came_from, lg_repo = {}, {}
+
+local function path_exists(p)
+  local fh = io.open(p)
+  if fh then fh:close(); return true end
+  return false
+end
+
+local function find_git_root(dir)
+  if not dir or dir == "" then return nil end
+  dir = dir:gsub("/+$", "")
+  while dir ~= "" do
+    if path_exists(dir .. "/.git/HEAD") or path_exists(dir .. "/.git") then
+      return dir
+    end
+    local parent = dir:match("^(.+)/[^/]+$")
+    if not parent or parent == dir then break end
+    dir = parent
+  end
+  return nil
+end
+
+local function block_process(sid, block_id)
+  local r = rex.call("block.method", { session_id = sid, block_id = block_id, method = "process", args = {} })
+  return r and (r.result or r)
+end
+
+local function hide_lazygit(sid, block_id, wid, force_detach)
+  local proc = block_process(sid, block_id)
+  local fg = proc and proc.foreground
+  local fg_name = fg and ((fg.name or fg.argv0 or ""):lower()) or ""
+  if not force_detach and fg_name ~= "" and not fg_name:find("lazygit", 1, true) then
+    rex.call("block.close", { session_id = sid, block_id = block_id })
+    if wid and lg_came_from[wid] then
+      rex.call("session.focus_block", { session_id = sid, block_id = lg_came_from[wid] })
+    end
+    return
+  end
+  local repo = lg_repo[block_id]
+  if not repo then
+    local cwd = proc and ((fg and fg.cwd) or (proc.child and proc.child.cwd))
+    repo = find_git_root(cwd) or cwd or ""
+  end
+  if repo ~= "" then lg_repo[block_id] = repo end
+  -- Keep at most 3 detached lazygit panes per session
+  local detached = {}
+  for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
+    if b.placement == "detached" and (b.label or ""):match("^lazygit@") and b.block_id ~= block_id then
+      if repo ~= "" and b.label == "lazygit@" .. repo then
+        rex.call("block.close", { session_id = sid, block_id = b.block_id })
+      else
+        detached[#detached + 1] = b.block_id
+      end
+    end
+  end
+  while #detached >= 3 do
+    rex.call("block.close", { session_id = sid, block_id = table.remove(detached, 1) })
+  end
+  rex.call("session.set_block_label", { session_id = sid, block_id = block_id, label = "lazygit@" .. repo })
+  rex.call("session.detach_block", { session_id = sid, block_id = block_id })
+  if wid and lg_came_from[wid] then
+    rex.call("session.focus_block", { session_id = sid, block_id = lg_came_from[wid] })
+  end
+end
+
 local function git_popup(mode)
   return function(ctx)
     local sid, w = ctx.session_id, window_of(ctx)
@@ -424,22 +497,69 @@ local function git_popup(mode)
     if mode == "ui" then
       local d = rex.session.describe_block{ block_id = ctx.block_id }
       if d and d.block and d.block.label == "lazygit" then
-        rex.call("block.close", { session_id = sid, block_id = ctx.block_id })
+        hide_lazygit(sid, ctx.block_id, w.window_id, false)
         return
       end
+      local proc = block_process(sid, ctx.block_id)
+      local cwd = proc and ((proc.foreground and proc.foreground.cwd) or (proc.child and proc.child.cwd)) or HOME
+      cwd = cwd:gsub("/+$", "")
+      local repo = find_git_root(cwd)
+      -- Reuse a matching hidden detached lazygit pane if available (instant, zero reload)
+      local warm_id, warm_repo = nil, nil
+      for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
+        local rpath = b.placement == "detached" and (b.label or ""):match("^lazygit@(.+)$")
+        if rpath then
+          if repo and rpath == repo then
+            warm_id, warm_repo = b.block_id, rpath
+            break
+          elseif not repo and rpath:sub(1, #cwd + 1) == cwd .. "/" then
+            warm_id, warm_repo = b.block_id, rpath
+            break
+          end
+        end
+      end
+      lg_came_from[w.window_id] = w.focused_block_id
+      if warm_id then
+        lg_repo[warm_id] = warm_repo
+        attach_floating(sid, w.window_id, warm_id, { 0, 0, 1, 1 }, "lazygit")
+        return
+      end
+      if repo then
+        local new = assert(rex.session.new_layer{
+          session_id = sid, window_id = w.window_id, focus = true, bounds = { 0, 0, 1, 1 },
+          layout = rex.layout.block{ flavor = TERM_SHELL, label = "lazygit", options = {
+            command = { LAZYGIT, "-p", repo, "-ucf", LG_CFG },
+            cwd = repo, shell = "none", env = ENV.env, exit = { on_completion = true },
+          } },
+        })
+        if new.block_ids and new.block_ids[1] then lg_repo[new.block_ids[1]] = repo end
+        return
+      end
+      local env = { PATH = ENV.env.PATH, REX_LAZYGIT_CFG = LG_CFG }
+      assert(rex.session.new_layer{
+        session_id = sid, window_id = w.window_id, focus = true, bounds = { 0, 0, 1, 1 },
+        layout = rex.layout.block{ flavor = TERM_SHELL, label = "lazygit", options = {
+          command = { BASH, DOT .. "/rex/git.sh", "ui", cwd },
+          shell = "none", env = env, exit = { on_completion = true },
+        } },
+      })
+      return
     end
-    local r = rex.call("block.method", { session_id = sid, block_id = ctx.block_id, method = "process", args = {} })
-    r = r and (r.result or r)
-    local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd)) or HOME
+    local proc = block_process(sid, ctx.block_id)
+    local cwd = proc and ((proc.foreground and proc.foreground.cwd) or (proc.child and proc.child.cwd)) or HOME
     assert(rex.session.new_layer{
       session_id = sid, window_id = w.window_id, focus = true,
-      bounds = mode == "push" and { 0.2, 0.25, 0.6, 0.5 } or { 0, 0, 1, 1 },
-      layout = rex.layout.block{ flavor = TERM_SHELL, label = mode == "push" and "git push" or "lazygit", options = {
+      bounds = { 0.2, 0.25, 0.6, 0.5 },
+      layout = rex.layout.block{ flavor = TERM_SHELL, label = "git push", options = {
         command = { BASH, DOT .. "/rex/git.sh", mode, cwd }, shell = "none", exit = { on_completion = true } } },
     })
   end
 end
 rex.action{ name = "lazygit", title = "LazyGit", run = git_popup("ui") }
+rex.action{ name = "lazygit_hide", title = "Hide LazyGit", run = function(ctx)
+  local w = window_of(ctx)
+  hide_lazygit(ctx.session_id, ctx.block_id, w and w.window_id, true)
+end }
 rex.bind("ctrl+b>g", "lazygit")
 rex.action{ name = "git_push", title = "! Git Push", category = "Dotfiles",
   description = "git push -u the pane's repo; asks before --force-with-lease if that fails.", run = git_popup("push") }

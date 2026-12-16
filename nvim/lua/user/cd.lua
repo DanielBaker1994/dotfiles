@@ -32,13 +32,31 @@ local function build_entries()
         end
     end
     -- "here" (the open buffer's directory) is always offered first, then the
-    -- workspace root, configured targets, and zoxide paths strictly inside
-    -- the workspace.
+    -- workspace root, configured targets, direct child folders of the
+    -- workspace, and zoxide paths strictly inside the workspace.
     add('here', buffer_dir())
     add('.', ws)
     if entry and entry.targets then
         for name, sub in pairs(entry.targets) do
             add(name, (sub == '.' or sub == '') and ws or (ws .. '/' .. sub))
+        end
+    end
+    local handle = vim.uv.fs_scandir(ws)
+    if handle then
+        local children = {}
+        while true do
+            local name, t = vim.uv.fs_scandir_next(handle)
+            if not name then break end
+            if name ~= '.git' then
+                local full = vim.fn.resolve(ws .. '/' .. name):gsub('/$', '')
+                if t == 'directory' or ((t == 'link' or t == nil) and vim.fn.isdirectory(full) == 1) then
+                    table.insert(children, { name = name, dir = full })
+                end
+            end
+        end
+        table.sort(children, function(a, b) return a.name < b.name end)
+        for _, c in ipairs(children) do
+            add(c.name, c.dir)
         end
     end
     if vim.fn.executable('zoxide') == 1 then
