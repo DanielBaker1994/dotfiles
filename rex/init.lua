@@ -47,6 +47,13 @@ rex.bind("ctrl+j", vim_nav("down"))
 rex.bind("ctrl+k", vim_nav("up"))
 rex.bind("ctrl+l", vim_nav("right"))
 
+-- Ctrl+Shift+W: single-word autosuggestion accept in Zsh (sends Alt-f when not in vim/fzf)
+rex.bind("shift+ctrl+w", function()
+  if editor_owns_pane() then return false end
+  rex.block.call(TERM, "write", { data = "\27f" })
+  return true
+end)
+
 -- ============================================================ pane focus (prefix+hjkl)
 rex.bind("ctrl+b>h", "pane.focus", { direction = "left",  wrap = false })
 rex.bind("ctrl+b>j", "pane.focus", { direction = "down",  wrap = false })

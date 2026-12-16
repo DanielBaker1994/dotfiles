@@ -285,10 +285,10 @@ for km in viopp visual; do
     done
 done
 
-# Ctrl-Z on an empty prompt runs `fg` (instant toggle between nvim and shell)
+# Ctrl-Z on an empty prompt runs `fg` (leading space keeps `fg` out of history via HIST_IGNORE_SPACE)
 _zle_fg_toggle() {
     if [[ $#BUFFER -eq 0 ]]; then
-        BUFFER="fg"
+        BUFFER=" fg"
         zle accept-line -w
     else
         zle push-input -w
@@ -300,9 +300,11 @@ bindkey '^Z' _zle_fg_toggle
 bindkey -M viins '^Z' _zle_fg_toggle
 bindkey -M vicmd '^Z' _zle_fg_toggle
 
-# Word-by-word autosuggestion accept (Alt-f / Alt-Right)
+# Word-by-word autosuggestion accept (Ctrl-Shift-W, Alt-f, Alt-Right)
 bindkey -M viins '^[f' forward-word
 bindkey -M viins '^[[1;3C' forward-word
+bindkey -M viins '^[[87;6u' forward-word
+bindkey -M viins '^[[119;6u' forward-word
 
 # Alt-Q: stash half-typed command, run a quick check, then auto-restore it on the next prompt
 bindkey -M viins '^[q' push-line-or-edit
@@ -355,8 +357,8 @@ bindkey -M vicmd '^[s' _zle_toggle_sudo
 [[ -d /opt/homebrew/share/zsh-completions ]] && fpath=($fpath /opt/homebrew/share/zsh-completions)
 
 autoload -Uz compinit
-# Rebuild ~/.zcompdump at most once a day; use -C (cached) otherwise (~3 ms).
-if [[ -f "$HOME/.zcompdump" && -z $(find "$HOME/.zcompdump" -mtime +1 2>/dev/null) ]]; then
+# Rebuild ~/.zcompdump at most once a day (pure Zsh glob qualifier, no `find` fork; ~3 ms).
+if [[ -f "$HOME/.zcompdump" && -z ~/.zcompdump(#qN.mh+24) ]]; then
     compinit -C
 else
     compinit
@@ -440,8 +442,8 @@ if [[ -n ${GHOSTTY_RESOURCES_DIR-} && -z ${GHOSTTY_SHELL_INTEGRATION_LOADED-} \
     source "$GHOSTTY_RESOURCES_DIR/shell-integration/zsh/ghostty-integration"
 fi
 
-# Daily Ghostty background photo (Eastern time); idempotent, ~50 ms.
-[[ -x $HOME/.config/ghostty/rotate-bg.sh ]] && "$HOME/.config/ghostty/rotate-bg.sh" >/dev/null 2>&1
+# Daily Ghostty background photo (Eastern time); only when running inside Ghostty.
+[[ -n ${GHOSTTY_RESOURCES_DIR-} && -x $HOME/.config/ghostty/rotate-bg.sh ]] && "$HOME/.config/ghostty/rotate-bg.sh" >/dev/null 2>&1
 
 # Re-link AeroSpace config if the symlink is wrong or ~/.aerospace.toml shadows it
 if [[ "$(uname)" == Darwin && -f "$HOME/.dotfiles/setup.sh" ]]; then

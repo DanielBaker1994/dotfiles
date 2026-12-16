@@ -18,7 +18,8 @@ Quick reference for the power features wired into [zsh/.zshrc](../zsh/.zshrc), [
 | `f` | **Fuzzy-open file in `nvim`** with right-hand `bat`/`ls` preview (`Ctrl-Y` copies absolute path) |
 | `Ctrl-R` | **Fuzzy history search** (`Ctrl-Y` copies highlighted command to clipboard) |
 | `Ctrl-Z` | On empty prompt: runs `fg` (instant toggle between `nvim` and shell) |
-| `Ctrl-Y` | Accept autosuggestion (`Alt-f` / `Alt-Right` accepts one word at a time) |
+| `Ctrl-Y` | Accept full autosuggestion |
+| `Ctrl-Shift-W` | Accept **single word** of autosuggestion (`Alt-f` / `Alt-Right` also work) |
 | `Esc` then `v` | Edit the current command line in `nvim` |
 
 ---

@@ -75,3 +75,7 @@ fi
 if [[ -f "$HOME/external/.zprofile" ]]; then
     source "$HOME/external/.zprofile"
 fi
+
+# Drop non-existent dirs and stray files (e.g. stale /etc/paths entries) from PATH.
+path=($^path(N-/))
+export PATH
