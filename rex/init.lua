@@ -28,7 +28,7 @@ local function editor_owns_pane()
   local fg = proc.foreground
   local name = (fg.script or fg.argv0 or fg.name or ""):lower()
   if name == "" then return false end
-  if name == "vi" or name == "view" then return true end
+  if name == "vi" or name == "view" or name == "fzf" then return true end
   return name:find("vim", 1, true) ~= nil
 end
 

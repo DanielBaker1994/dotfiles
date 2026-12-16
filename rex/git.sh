@@ -50,7 +50,10 @@ else
         rows=$(while IFS= read -r r; do
             printf '%s\t%s  (%s)\n' "$r" "${r##*/}" "$(git_branch "$r")"
         done <<<"$list")
-        repo=$(printf '%s\n' "$rows" | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --delimiter=$'\t' --with-nth=2 --layout=reverse --prompt="repo> " | cut -f1)
+        repo=$(printf '%s\n' "$rows" | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf \
+            --delimiter=$'\t' --with-nth=2 --layout=reverse --prompt="repo> " \
+            --header='⏎ open · ^n/^p or ^j/^k move · esc close' \
+            --bind 'ctrl-n:down,ctrl-p:up,ctrl-j:down,ctrl-k:up' | cut -f1)
         [ -n "$repo" ] || exit 0
     fi
 fi

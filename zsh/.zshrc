@@ -326,6 +326,15 @@ source_init zoxide init zsh
 source_init fzf --zsh
 source_init starship init zsh
 
+# In a multi-repo parent folder (e.g. ~/src, ~/jira/<folder>), pick a repo via fzf instead of asking to `git init`
+lazygit() {
+    if (( $# == 0 )); then
+        "$HOME/.dotfiles/rex/git.sh" ui "$PWD"
+    else
+        command lazygit "$@"
+    fi
+}
+
 # ---- Rex OSC 7 & Ghostty shell integration ----
 
 if [[ -n ${REX_BLOCK-} ]]; then
