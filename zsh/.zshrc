@@ -349,8 +349,10 @@ bindkey -M vicmd '^[s' _zle_toggle_sudo
 
 # ---- completion (compinit, cached daily) ----
 
-[[ -d /opt/homebrew/share/zsh/site-functions ]] && fpath=(/opt/homebrew/share/zsh/site-functions $fpath)
-[[ -d /opt/homebrew/share/zsh-completions ]] && fpath=(/opt/homebrew/share/zsh-completions $fpath)
+# Append Homebrew site-functions AFTER Zsh's built-in fpath so Zsh's native `_git` wins
+# (Homebrew's `_git` is a bash-completion wrapper that dumps all files+branches flat and breaks git-checkout/diff previews).
+[[ -d /opt/homebrew/share/zsh/site-functions ]] && fpath=($fpath /opt/homebrew/share/zsh/site-functions)
+[[ -d /opt/homebrew/share/zsh-completions ]] && fpath=($fpath /opt/homebrew/share/zsh-completions)
 
 autoload -Uz compinit
 # Rebuild ~/.zcompdump at most once a day; use -C (cached) otherwise (~3 ms).
