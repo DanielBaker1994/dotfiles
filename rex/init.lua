@@ -136,6 +136,7 @@ rex.bind("ctrl+b>shift+l", "last_workspace")
 rex.bind("ctrl+b>z", "pane.zoom")
 rex.bind("ctrl+b>shift+1", "pane.move_to_new_tab") -- ! break pane
 rex.bind("ctrl+b>x", "pane.close")
+rex.bind("ctrl+b>u", "client.undo_close")          -- undo last closed pane/tab/session
 
 -- ============================================================ sessions: picker, new, rename
 -- Actions only ask / pick, then hand slow work to a detached command and return;
@@ -804,6 +805,50 @@ rex.action{ name = "ssh_host", title = "SSH Host…",
     if host then bg({ DOT .. "/rex/rexssh.py", host, "--client", ctx.client_id or "" }) end
   end }
 rex.bind("ctrl+b>s", "ssh_host")
+
+-- prefix+P: pick any listening TCP port across all Rex sessions (dev servers, etc.) and open http://localhost:<port>
+rex.action{
+  name = "open_listening_port",
+  title = "Open Listening Port…",
+  category = "Dotfiles",
+  description = "List TCP ports listening in any Rex terminal pane and open in browser.",
+  run = function()
+    local items, by_label = {}, {}
+    for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
+      local view = rex.call("session.view", { session_id = s.session_id })
+      for _, w in ipairs((view and view.windows) or {}) do
+        for _, layer in ipairs(w.layers or {}) do
+          for _, b in ipairs(layer.blocks or {}) do
+            if b.creator_name == TERM then
+              local r = rex.call("block.method", { session_id = s.session_id, block_id = b.block_id, method = "ports", args = {} })
+              r = r and (r.result or r)
+              for _, p in ipairs((r and r.ports) or {}) do
+                local port = p.port or (p.address and p.address:match(":(%d+)$"))
+                if port then
+                  local proc = (p.process and (p.process.name or p.process.argv0)) or p.process_name or "server"
+                  local label = string.format(":%s  %s  (%s / %s)", tostring(port), proc, s.label or "?", w.label or "?")
+                  if not by_label[label] then
+                    by_label[label] = "http://localhost:" .. tostring(port)
+                    items[#items + 1] = label
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    if #items == 0 then
+      rex.ui.input{ title = "No listening TCP ports found in any Rex pane" }
+      return
+    end
+    local pick = rex.ui.pick{ title = "Open listening port", items = items }
+    if pick and by_label[pick] then
+      rex.exec.start({ "/usr/bin/open", by_label[pick] }, { detach = true })
+    end
+  end,
+}
+rex.bind("ctrl+b>shift+p", "open_listening_port")
 
 -- stop the removed REMOTE grouping watcher if it is still running (a reload alone leaves it alive)
 rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-group.pid"; '

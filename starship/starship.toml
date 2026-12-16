@@ -1,47 +1,122 @@
 "$schema" = 'https://starship.rs/config-schema.json'
 
-# Git (and other command) calls occasionally exceed the 500ms default on this
-# repo, causing starship to print "command timed out" warnings. Bump it up.
+# Git (and other command) calls occasionally exceed the 500ms default on large repos.
 command_timeout = 5000
-
-# Keep the readline (INS)/(CMD) mode indicator inline at the start of the
-# prompt line instead of floating on a blank line above it.
 add_newline = false
+
+# Explicit high-signal layout:
+#   Line 1 left:  directory, git branch/state/status/diff-metrics, suspended jobs, nested shell depth
+#   Line 1 right: slow command duration, exit/pipe status, active virtualenv/cloud, subtle timestamp
+#   Line 2:       vi-mode character
+format = """
+$directory\
+$git_branch\
+$git_state\
+$git_status\
+$git_metrics\
+$jobs\
+$shlvl\
+$line_break\
+$character"""
+
+right_format = """
+$cmd_duration\
+$status\
+$python\
+$aws\
+$kubernetes\
+$time"""
 
 [line_break]
 disabled = false
 
+[directory]
+truncation_length = 5
+truncate_to_repo = false
+home_symbol = "~"
+read_only = " 󰌾"
+style = "bold cyan"
+
 [git_branch]
-format = " [$symbol$branch(:$remote_branch)]($style) "
+format = "[$symbol$branch(:$remote_branch)]($style) "
 symbol = " "
 style = "bold purple"
 only_attached = true
 ignore_bare_repo = true
 
+[git_state]
+format = '\([$state( $progress_current/$progress_total)]($style)\) '
+style = "bold yellow"
 
-[cpp]
-disabled = true
+[git_status]
+format = '([$all_status$ahead_behind]($style) )'
+style = "yellow"
+conflicted = "!"
+ahead = "↑${count}"
+behind = "↓${count}"
+diverged = "↑${ahead_count}↓${behind_count}"
+untracked = "?${count}"
+stashed = "$${count}"
+modified = "*${count}"
+staged = "+${count}"
+renamed = "»${count}"
+deleted = "✘${count}"
 
-[c]
-disabled = true
-
-[cmake]
-disabled = true
-
-[directory]
-# Show the full path (no truncation). Set truncation_length > 0 to shorten.
-truncation_length = 5
+[git_metrics]
 disabled = false
-truncate_to_repo = false
-home_symbol = "~"
+added_style = "green"
+deleted_style = "red"
+format = "([+$added]($added_style) )([-$deleted]($deleted_style) )"
 
+[jobs]
+threshold = 1
+symbol = "✦"
+style = "bold blue"
+format = "[$symbol$number]($style) "
+
+[shlvl]
+disabled = false
+threshold = 2
+symbol = "↕"
+style = "dimmed yellow"
+format = "[$symbol$shlvl]($style) "
+
+[cmd_duration]
+min_time = 1500
+format = "[⏱ $duration]($style) "
+style = "dimmed yellow"
 
 [status]
 disabled = false
 format = "[$symbol$status]($style) "
-symbol = "❌ "
+symbol = "✘ "
 style = "bold red"
 pipestatus = true
+pipestatus_format = "[$pipestatus]($style) "
+
+# Only show Python when a virtualenv is actually active (stop spamming global `via 🐍 v3.14.7`)
+[python]
+detect_extensions = []
+detect_files = []
+detect_folders = []
+format = "[($virtualenv)]($style) "
+style = "dimmed green"
+
+[aws]
+format = "[aws:$profile]($style) "
+style = "dimmed yellow"
+
+[kubernetes]
+disabled = false
+format = "[k8s:$context]($style) "
+style = "dimmed cyan"
+detect_env_vars = ["KUBECONFIG"]
+
+[time]
+disabled = false
+time_format = "%H:%M"
+format = "[$time]($style)"
+style = "dimmed white"
 
 [character]
 success_symbol = "[❯](bold green)"

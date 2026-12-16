@@ -170,10 +170,29 @@ alias jira-doctor='$HOME/.config/bansho/jira/jira-doctor.sh'
 alias ..="cd .."
 alias ga='git add -u'
 alias gs='git status'
-# Zsh global pipe aliases (usable anywhere on a command line, e.g. `git diff C`)
+# Zsh global pipe aliases (usable anywhere on a command line, e.g. `git diff C`, `cmd G foo B`)
 alias -g C='| pbcopy'
 alias -g J='| jq'
 alias -g L='| less'
+alias -g G='| rg'
+alias -g B='| bat --style=plain'
+alias -g H='| head'
+alias -g T='| tail'
+alias -g NE='2>/dev/null'
+
+# Zsh suffix aliases: type a file path and hit Enter to open it directly
+alias -s {md,txt,lua,yml,yaml,toml,json,sh,zsh,py,rs,go,ts,js,css,sql}=nvim
+alias -s {pdf,html,png,jpg,jpeg,webp}=open
+
+# Zsh named directories (`cd ~jira/foo`, `nvim ~dot/rex/init.lua`, `ls ~src/<Tab>`)
+hash -d dot="$HOME/.dotfiles"
+hash -d jira="$HOME/jira"
+hash -d src="$HOME/src"
+hash -d ext="$HOME/external"
+
+# Smart batch rename: `mmv '*.txt' '*.md'` (use `-n` for dry-run)
+autoload -Uz zmv
+alias mmv='noglob zmv -W'
 
 # Workflow helpers (ff, fs, funcsearch)
 if [[ -f "$HOME/.dotfiles/zsh/workflow.zsh" ]]; then
@@ -208,6 +227,11 @@ setopt PUSHD_IGNORE_DUPS
 setopt PUSHD_SILENT
 setopt INTERACTIVE_COMMENTS
 setopt NO_NOMATCH              # pass unmatched globs literally like Bash (e.g. git show HEAD^, URLs)
+setopt EXTENDED_GLOB           # glob qualifiers: *(om[1,5]) newest 5, *(.) files, *(/) dirs, ^*.md exclude
+setopt GLOB_STAR_SHORT         # **.lua shorthand for **/*.lua (recursive without the /)
+setopt NUMERIC_GLOB_SORT       # file2 sorts before file10
+setopt HIST_VERIFY             # expand !! / !$ onto the line for review before executing
+setopt AUTO_PARAM_SLASH        # append trailing / when completing dir variables like ~jira/
 
 # ---- vi-mode & line editor (replaces ~/.inputrc) ----
 
@@ -276,6 +300,49 @@ bindkey -M vicmd '^Z' _zle_fg_toggle
 bindkey -M viins '^[f' forward-word
 bindkey -M viins '^[[1;3C' forward-word
 
+# Alt-Q: stash half-typed command, run a quick check, then auto-restore it on the next prompt
+bindkey -M viins '^[q' push-line-or-edit
+bindkey -M vicmd '^[q' push-line-or-edit
+
+# Alt-. : insert last argument of previous command (repeat to cycle backwards) in vi-insert mode
+bindkey -M viins '^[.' insert-last-word
+
+# Alt-D: fuzzy-jump through this shell's directory stack (`dirs -v`, built by AUTO_PUSHD)
+_zle_dirstack() {
+    local dir
+    dir=$(dirs -pl | awk '!seen[$0]++' | fzf --prompt='dirstack> ' --preview 'ls -la {}' --preview-window=right:50%) || { zle redisplay; return; }
+    cd -- "$dir" && zle reset-prompt
+}
+zle -N _zle_dirstack
+bindkey -M viins '^[d' _zle_dirstack
+bindkey -M vicmd '^[d' _zle_dirstack
+
+# Alt-G: fuzzy-pick git modified/untracked files with live diff preview and insert at cursor
+_zle_git_files() {
+    local files
+    files=$(git status --short 2>/dev/null | fzf -m --prompt='git-files> ' \
+        --preview 'f=$(printf %s {} | cut -c4-); git diff --color=always -- "$f" 2>/dev/null | grep . || bat --color=always --style=plain --line-range=:120 "$f" 2>/dev/null' \
+        --preview-window=right:60% | cut -c4-) || { zle redisplay; return; }
+    LBUFFER+="${(j: :)${(@f)files}}"
+    zle redisplay
+}
+zle -N _zle_git_files
+bindkey -M viins '^[g' _zle_git_files
+bindkey -M vicmd '^[g' _zle_git_files
+
+# Alt-S: toggle `sudo ` at the start of the current command line
+_zle_toggle_sudo() {
+    if [[ $BUFFER == sudo\ * ]]; then
+        BUFFER="${BUFFER#sudo }"
+    else
+        BUFFER="sudo $BUFFER"
+        CURSOR=$((CURSOR + 5))
+    fi
+}
+zle -N _zle_toggle_sudo
+bindkey -M viins '^[s' _zle_toggle_sudo
+bindkey -M vicmd '^[s' _zle_toggle_sudo
+
 # ---- completion (compinit, cached daily) ----
 
 [[ -d /opt/homebrew/share/zsh/site-functions ]] && fpath=(/opt/homebrew/share/zsh/site-functions $fpath)
@@ -299,8 +366,13 @@ zstyle ':completion:*:descriptions' format '%F{yellow}-- %d --%f'
 if [[ -r /opt/homebrew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh ]]; then
     zstyle ':completion:*' menu no
     source /opt/homebrew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh
-    zstyle ':fzf-tab:*' fzf-flags --bind=ctrl-y:accept
+    zstyle ':fzf-tab:*' fzf-flags --bind=ctrl-y:accept,ctrl-j:down,ctrl-k:up
     zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -la $realpath 2>/dev/null'
+    zstyle ':fzf-tab:complete:z:*' fzf-preview 'ls -la $realpath 2>/dev/null'
+    zstyle ':fzf-tab:complete:git-(checkout|switch|merge|rebase|log|diff):*' fzf-preview \
+        'git log --oneline --graph --color=always -25 $word 2>/dev/null || git diff --color=always -- $realpath 2>/dev/null || bat --color=always --style=plain --line-range=:80 $realpath 2>/dev/null'
+    zstyle ':fzf-tab:complete:(kill|ps):argument-rest' fzf-preview 'ps -p $word -o pid,ppid,%cpu,%mem,etime,command= 2>/dev/null'
+    zstyle ':fzf-tab:complete:(-command-|-parameter-|-brace-parameter-|export|unset):*' fzf-preview 'echo ${(P)word}'
     zstyle ':fzf-tab:complete:*:*' fzf-preview 'if [[ -d $realpath ]]; then ls -la $realpath; elif [[ -f $realpath ]]; then bat --color=always --style=plain --line-range=:100 $realpath 2>/dev/null || head -n 100 $realpath; fi'
 else
     zstyle ':completion:*' menu select
@@ -335,11 +407,25 @@ lazygit() {
     fi
 }
 
-# ---- Rex OSC 7 & Ghostty shell integration ----
+# ---- Rex OSC 7 + OSC 133 semantic prompt marks & Ghostty shell integration ----
 
 if [[ -n ${REX_BLOCK-} ]]; then
-    _rex_osc7() { printf '\e]7;file://%s%s\e\\' "${HOST:-$(hostname)}" "$PWD"; }
-    precmd_functions+=(_rex_osc7)
+    _rex_last_cmd_ran=0
+    _rex_precmd() {
+        local rc=$?
+        if (( _rex_last_cmd_ran )); then
+            printf '\e]133;D;%d\e\\' "$rc"
+            _rex_last_cmd_ran=0
+        fi
+        printf '\e]7;file://%s%s\e\\' "${HOST:-$(hostname)}" "$PWD"
+        printf '\e]133;A\e\\'
+    }
+    _rex_preexec() {
+        _rex_last_cmd_ran=1
+        printf '\e]133;C\e\\'
+    }
+    precmd_functions+=(_rex_precmd)
+    preexec_functions+=(_rex_preexec)
 fi
 
 if [[ -n ${GHOSTTY_RESOURCES_DIR-} && -z ${GHOSTTY_SHELL_INTEGRATION_LOADED-} \
