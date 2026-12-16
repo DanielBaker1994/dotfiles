@@ -100,6 +100,8 @@ Confluence details: `doc/Confluence.md`.
 
 ## Terminal
 
+Full Zsh / Starship / Rex / `<leader>cd` power-feature reference: `doc/Shell_Cheatsheet.md`.
+
 ```bash
 curl -fsSL https://terminal-browser.sh/install | bash   # terminal-browser
 brew install tealdeer && tldr rg                        # tldr pages
