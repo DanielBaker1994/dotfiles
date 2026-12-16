@@ -94,12 +94,16 @@ claude() {
     return "$rc"
 }
 
-# fzf a file: enter opens it in nvim, ctrl-y copies its absolute path
+# fzf a file with right-hand preview: enter opens in nvim, ctrl-y copies its absolute path
 unalias f 2>/dev/null
 f() {
     local sel
-    sel=$(fzf --bind 'ctrl-y:execute(printf %s $PWD/{} | command pbcopy)+abort') || return
-    nvim "$PWD/$sel"
+    sel=$(fzf \
+        --header='⏎ nvim · ^y copy abs path · ^n/^p ^j/^k move' \
+        --preview 'if [ -d {} ]; then ls -la {}; else bat --color=always --style=plain --line-range=:120 {} 2>/dev/null || head -n 120 {}; fi' \
+        --preview-window=right:55% \
+        --bind 'ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)+abort') || return
+    nvim "$PWD/${sel#./}"
 }
 
 setdebug() {

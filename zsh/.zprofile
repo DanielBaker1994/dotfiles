@@ -48,9 +48,9 @@ export FZF_DEFAULT_OPTS="--height=40% --layout=reverse --info=inline --border --
 export FZF_CTRL_R_OPTS='--bind "ctrl-y:execute(printf %s {} | sed -E '\''s/^[[:space:]]*[0-9]+\*?[[:space:]]+//'\'' | command pbcopy)+abort"'
 export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git'
 export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
-export FZF_CTRL_T_OPTS='--preview "bat --color=always --style=plain --line-range=:120 {} 2>/dev/null || ls -la {}" --preview-window=right:55%'
+export FZF_CTRL_T_OPTS='--header="⏎ insert · ^y copy abs path · ^n/^p ^j/^k move" --preview "if [ -d {} ]; then ls -la {}; else bat --color=always --style=plain --line-range=:120 {} 2>/dev/null || head -n 120 {}; fi" --preview-window=right:55% --bind '\''ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)+abort'\'''
 export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git'
-export FZF_ALT_C_OPTS='--preview "ls -la {}" --preview-window=right:50%'
+export FZF_ALT_C_OPTS='--header="⏎ cd · ^y copy abs path · ^n/^p ^j/^k move" --preview "ls -la {}" --preview-window=right:50% --bind '\''ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)+abort'\'''
 
 export DOTDIR="$HOME/.dotfiles"
 export ASSET_PICTURES_DIRECTORY_GLOBAL="$HOME/Documents/AssetsScreenshots"

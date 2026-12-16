@@ -13,8 +13,9 @@ Quick reference for the power features wired into [zsh/.zshrc](../zsh/.zshrc), [
 | `Alt-G` | **Git changed files**: fuzzy-pick modified/untracked files with live `git diff` / `bat` preview and insert paths at cursor (Tab multi-selects) |
 | `Alt-S` | **Toggle `sudo `** at the start of the current command line |
 | `Alt-.` | **Insert last argument** of previous command in vi-insert mode (repeat to cycle backwards) |
-| `Ctrl-T` | **Fuzzy-insert file path** (`fd`) with syntax-highlighted `bat` preview |
-| `Alt-C` | **Fuzzy-`cd`** into any nested directory (`fd --type d`) with `ls -la` preview |
+| `Ctrl-T` | **Fuzzy-insert file path** (`fd`) with right-hand `bat` preview (`Ctrl-Y` copies absolute path) |
+| `Alt-C` | **Fuzzy-`cd`** into any nested directory (`fd --type d`) with `ls -la` preview (`Ctrl-Y` copies absolute path) |
+| `f` | **Fuzzy-open file in `nvim`** with right-hand `bat`/`ls` preview (`Ctrl-Y` copies absolute path) |
 | `Ctrl-R` | **Fuzzy history search** (`Ctrl-Y` copies highlighted command to clipboard) |
 | `Ctrl-Z` | On empty prompt: runs `fg` (instant toggle between `nvim` and shell) |
 | `Ctrl-Y` | Accept autosuggestion (`Alt-f` / `Alt-Right` accepts one word at a time) |
