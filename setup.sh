@@ -35,6 +35,7 @@ DEPS=(
     "jq|jq|Rex prefix+w, setup.sh"
     "claude|-|nvim <leader>mdr email agent (curl -fsSL https://claude.ai/install.sh | bash)"
     "bat|bat|ff preview"
+    "fd|fd|fzf Ctrl-T / Alt-C file & dir search (zsh/.zprofile)"
     "rg|ripgrep|nvim search"
     "nvim|neovim|editor"
     "lazygit|lazygit|Rex prefix+g, nvim <leader>lg/<leader>gh (rex/git.sh)"
@@ -129,18 +130,36 @@ deps_check() {
     ((n == 0))
 }
 
+# unquarantine PATH: clear macOS Gatekeeper quarantine attribute if present so newly installed binaries/apps aren't blocked
+unquarantine() {
+    local p="$1"
+    [ -e "$p" ] || return 0
+    xattr -p com.apple.quarantine "$p" >/dev/null 2>&1 || return 0
+    try xattr -dr com.apple.quarantine "$p"
+}
+
 # brew-installs every missing dependency (asks first when ASK=1)
 deps_fix() {
-    local d w i fs=() cs=() ms=()
+    local d w i fs=() cs=() ms=() ws=()
     for d in "${DEPS[@]}"; do
         IFS='|' read -r w i _ <<<"$d"
         have "$w" && continue
+        ws+=("$w")
         case $i in -) ms+=("$(tl "$w"): ${d##*|}") ;; cask:*) cs+=("${i#cask:}") ;; *) fs+=("$i") ;; esac
     done
     if ((${#fs[@]} + ${#cs[@]})); then
         if [ "${ASK:-0}" = 1 ] && ! ask "brew install ${fs[*]} ${cs[*]/#/--cask }?"; then return 0; fi
+        ((${#cs[@]})) && ! dry && sudo_keepalive
         ((${#fs[@]})) && run brew install "${fs[@]}"
         ((${#cs[@]})) && run brew install --cask "${cs[@]}"
+        # strip Gatekeeper quarantine from anything we just installed so macOS doesn't block first launch
+        local p
+        for w in "${ws[@]}"; do
+            case $w in
+                /*) unquarantine "$w" ;;
+                *)  p="$(command -v "$w" 2>/dev/null || true)"; [ -n "$p" ] && unquarantine "$p" ;;
+            esac
+        done
     fi
     ((${#ms[@]})) && printf '  \033[33m! install by hand: %s\033[0m\n' "${ms[@]}"
     return 0
@@ -165,9 +184,12 @@ sudo_cache_fix() {
     rm -f "$t"
 }
 
-# sudo once per run; a background loop keeps the timestamp fresh (no password stored)
+# sudo once per run; installs the 60-min global sudo cache (unless disabled) and keeps the timestamp fresh in the background
 sudo_keepalive() {
     sudo -v || return 1
+    if [ "$(setting sudo_cache)" != false ] && ! sudo_cache_ok; then
+        sudo_cache_fix || true
+    fi
     [ -n "${SUDO_KEEPALIVE_PID:-}" ] && return 0
     local owner=$$
     ( while kill -0 "$owner" 2>/dev/null; do sudo -n -v 2>/dev/null || exit; sleep 30; done ) &
@@ -401,7 +423,7 @@ EOF
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
 # st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
-ITEMS="deps node links settings shell rex herdr bansho twigly murmur lens sudo macos"
+ITEMS="sudo deps node links settings shell rex herdr bansho twigly murmur lens macos"
 
 st_deps() {
     local d w m=()
@@ -874,7 +896,7 @@ apps() (
     done
     [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "murmur|" "lens|")
     [ "$(id -u)" != 0 ] || die "run as yourself — it asks for the password itself"
-    dry || [ -w /Applications ] || sudo_keepalive || die "sudo failed"
+    dry || sudo_keepalive || die "sudo failed"
 
     for w in "${WANT[@]}"; do
         IFS='|' read -r name repo asset app <<<"$(grep "^${w%%|*}|" <<<"$APPS")"
