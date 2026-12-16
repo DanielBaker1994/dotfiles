@@ -364,7 +364,11 @@ newprompt() {
         --bind "ctrl-y:$complete_bind" \
         --bind "ctrl-t:execute-silent('$self' --wt-flip)+transform-header('$self' --header {q})")
     rc=$?
-    [ "$rc" -ge 2 ] && exit 0
+    if [ "$rc" -ge 2 ]; then   # 130 = esc/^c; anything else is an error: keep the popup up to read it
+        say "prompt: fzf exit $rc"
+        [ "$rc" = 130 ] || fail "new session prompt: fzf failed (exit $rc, $(fzf --version 2>&1))"
+        exit 0
+    fi
     { IFS= read -r q; IFS= read -r key; IFS= read -r sel; } <<<"$out"
     IFS=$'\t' read -r kind val shown <<<"$sel"
     input=$(resolve "$key" "$q" "$kind" "$val" "$shown")
