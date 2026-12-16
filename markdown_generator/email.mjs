@@ -404,7 +404,11 @@ async function renderEmail(browser, src, out, lint) {
         if (w) { img.width = w; img.height = h; }
         if (!img.src.startsWith('data:image/') || !img.naturalWidth || !img.naturalHeight) continue;
         const targetW = Math.min(1440, Math.max((w || img.naturalWidth) * 2, 1));
-        if (img.naturalWidth <= targetW && img.src.length < 100000) continue;
+        // ICC-tagged (Display P3 screenshots/photos): mail clients ignore the profile → faded; canvas bakes it to sRGB
+        const head = img.src.slice(img.src.indexOf(',') + 1, img.src.indexOf(',') + 1 + 87380);
+        let tagged = false;
+        try { tagged = /iCCP|ICC_PROFILE/.test(atob(head)); } catch {}
+        if (!tagged && img.naturalWidth <= targetW && img.src.length < 100000) continue;
         try {
           const scale = Math.min(1, targetW / img.naturalWidth);
           const dw = Math.max(1, Math.round(img.naturalWidth * scale));
@@ -421,8 +425,9 @@ async function renderEmail(browser, src, out, lint) {
           for (let i = 3; i < px.length; i += step) {
             if (px[i] < 250) { hasAlpha = true; break; }
           }
-          const candidate = hasAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.85);
-          if (candidate.length < img.src.length * 0.92) {
+          let candidate = hasAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.85);
+          if (tagged && candidate.length >= img.src.length * 0.92 && img.src.startsWith('data:image/png')) candidate = c.toDataURL('image/png');
+          if (tagged || candidate.length < img.src.length * 0.92) {
             bytesSaved += Math.round((img.src.length - candidate.length) * 0.75);
             img.src = candidate;
             imagesOptimized++;
