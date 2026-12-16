@@ -1,4 +1,4 @@
--- agents.lua: prefix+a rows, every session in one call. Usage: rex do ~/.dotfiles/rex/agents.lua --json
+-- agents.lua: prefix+a rows, every session in one call, newest update first. Usage: rex do ~/.dotfiles/rex/agents.lua --json
 -- row: agent<TAB>session<TAB>block<TAB>window<TAB>shown (state, app, session · tab)
 local out = {}
 for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
@@ -15,9 +15,11 @@ for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
           tabs[w.window_id] = w.label
         end
       end
-      out[#out + 1] = string.format("agent\t%s\t%s\t%s\t  %-8s %s  \27[2m%s · %s\27[0m", sid, b.block_id, b.window_id,
-        p.state, p.effective_app or p.app, s.label, tabs[b.window_id] or "")
+      out[#out + 1] = { at = p.updated_at or "", row = string.format("agent\t%s\t%s\t%s\t  %-8s %s  \27[2m%s · %s\27[0m", sid, b.block_id, b.window_id,
+        p.state, p.effective_app or p.app, s.label, tabs[b.window_id] or "") }
     end
   end
 end
+table.sort(out, function(a, b) return a.at > b.at end)
+for i, e in ipairs(out) do out[i] = e.row end
 return table.concat(out, "\n")
