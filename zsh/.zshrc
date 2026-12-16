@@ -102,7 +102,7 @@ f() {
         --header='⏎ nvim · ^y copy abs path · ^n/^p ^j/^k move' \
         --preview 'if [ -d {} ]; then ls -la {}; else bat --color=always --style=plain --line-range=:120 {} 2>/dev/null || head -n 120 {}; fi' \
         --preview-window=right:55% \
-        --bind 'ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)+abort') || return
+        --bind 'ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)') || return
     nvim "$PWD/${sel#./}"
 }
 

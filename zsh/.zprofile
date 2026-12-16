@@ -45,12 +45,12 @@ export PKG_CONFIG_PATH="/opt/homebrew/lib/pkgconfig/${PKG_CONFIG_PATH:+:$PKG_CON
 export FZF_DEFAULT_OPTS="--height=40% --layout=reverse --info=inline --border --margin=1 --padding=1 --bind 'ctrl-n:down,ctrl-p:up,ctrl-j:down,ctrl-k:up'"
 # Ctrl-R widget: Ctrl-Y copies the highlighted history command (stripping leading
 # history number + optional '*' from Zsh `fc -rl`) to the clipboard and closes.
-export FZF_CTRL_R_OPTS='--bind "ctrl-y:execute(printf %s {} | sed -E '\''s/^[[:space:]]*[0-9]+\*?[[:space:]]+//'\'' | command pbcopy)+abort"'
+export FZF_CTRL_R_OPTS='--bind "ctrl-y:execute-silent(printf %s {} | sed -E '\''s/^[[:space:]]*[0-9]+\*?[[:space:]]+//'\'' | /usr/bin/pbcopy)"'
 export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git'
 export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
-export FZF_CTRL_T_OPTS='--header="⏎ insert · ^y copy abs path · ^n/^p ^j/^k move" --preview "if [ -d {} ]; then ls -la {}; else bat --color=always --style=plain --line-range=:120 {} 2>/dev/null || head -n 120 {}; fi" --preview-window=right:55% --bind '\''ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)+abort'\'''
+export FZF_CTRL_T_OPTS='--header="⏎ insert · ^y copy abs path · ^n/^p ^j/^k move" --preview "if [ -d {} ]; then ls -la {}; else bat --color=always --style=plain --line-range=:120 {} 2>/dev/null || head -n 120 {}; fi" --preview-window=right:55% --bind '\''ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)'\'''
 export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git'
-export FZF_ALT_C_OPTS='--header="⏎ cd · ^y copy abs path · ^n/^p ^j/^k move" --preview "ls -la {}" --preview-window=right:50% --bind '\''ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)+abort'\'''
+export FZF_ALT_C_OPTS='--header="⏎ cd · ^y copy abs path · ^n/^p ^j/^k move" --preview "ls -la {}" --preview-window=right:50% --bind '\''ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)'\'''
 
 export DOTDIR="$HOME/.dotfiles"
 export ASSET_PICTURES_DIRECTORY_GLOBAL="$HOME/Documents/AssetsScreenshots"
