@@ -75,9 +75,11 @@ rows() {
          else (.Path | sub("^" + $H; "~")) end) as $detail |
         "open\t\(.Name)\t\(.Path)\t\(.StartupCommand)\t\($detail)"' >"$tmp/sesh" &
     "${self%/*}/rexssh.py" --list 2>/dev/null | awk 'length { printf "ssh\t%s\t\t\tssh\n", $0 }' >"$tmp/ssh" &
-    zoxide query -l 2>/dev/null | head -200 | awk -v H="$HOME" '{
-        n = $0; sub(/.*\//, "", n); s = $0; if (index(s, H) == 1) s = "~" substr(s, length(H) + 1)
-        printf "dir\t%s\t%s\t\t%s\n", n, $0, s }' >"$tmp/dirs" &
+    zoxide query -l 2>/dev/null | head -200 | while IFS= read -r p; do
+        [[ -d "$p" ]] || continue
+        n=${p##*/}; s=${p/#"$HOME"/$TILDE}
+        printf 'dir\t%s\t%s\t\t%s\n' "$n" "$p" "$s"
+    done >"$tmp/dirs" &
     wait
     # Deduplicate by normalized path (expand ~, drop trailing /): sesh entries come first and win over zoxide dirs
     cat "$tmp/sesh" "$tmp/ssh" "$tmp/dirs" 2>/dev/null | awk -F'\t' -v H="$HOME" '{
@@ -131,7 +133,66 @@ sync_jira() {
 
 # refresh: sync ~/jira and save the rows, so the next prefix+w opens without querying anything
 ROWS="$HOME/Library/Caches/dotfiles/pick-rows.tsv"
+DISMISSED="$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
 refresh() { sync_jira; mkdir -p "${ROWS%/*}"; rows >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"; }
+
+undismiss() {
+    local name=${1:-} path=${2:-}
+    [ -f "$DISMISSED" ] || return 0
+    local norm=${path/#\~/$HOME}; while [[ $norm == ?*/ ]]; do norm=${norm%/}; done
+    awk -F'\t' -v n="$name" -v p="$norm" '$2 != n && $2 != p' "$DISMISSED" >"$DISMISSED.$$" && mv -f "$DISMISSED.$$" "$DISMISSED"
+}
+
+# dismiss KIND NAME PATH [MENU]: ctrl+d in prefix+w — kills live session or removes/hides saved/ssh/zoxide entry
+dismiss_entry() {
+    local kind=${1:-} name=${2:-} path=${3:-} menu=${4:-}
+    local mru="$HOME/Library/Caches/dotfiles/session-mru.txt"
+    local created="$HOME/external/sesh-created.toml"
+    [ -n "$kind" ] || return 0
+    mkdir -p "${DISMISSED%/*}"
+    case "$kind" in
+        live)
+            [ -n "$path" ] && rex session kill "$path" >/dev/null 2>&1 || true
+            say "dismiss live: $name ($path)"
+            ;;
+        dir)
+            [ -n "$path" ] && zoxide remove "$path" >/dev/null 2>&1 || true
+            local norm=${path/#\~/$HOME}; while [[ $norm == ?*/ ]]; do norm=${norm%/}; done
+            if [ -n "$norm" ] && ! grep -qxF -- "dir	$norm" "$DISMISSED" 2>/dev/null; then
+                printf 'dir\t%s\n' "$norm" >>"$DISMISSED"
+            fi
+            say "dismiss dir: $path"
+            ;;
+        open)
+            if [ -f "$created" ] && [ -n "$name" ]; then
+                awk -v target="name = \"$name\"" '
+                    BEGIN { RS=""; ORS="\n\n" }
+                    index($0, target) { next }
+                    { print }
+                ' "$created" >"$created.$$" && mv -f "$created.$$" "$created"
+            fi
+            if [ -n "$name" ] && ! grep -qxF -- "open	$name" "$DISMISSED" 2>/dev/null; then
+                printf 'open\t%s\n' "$name" >>"$DISMISSED"
+            fi
+            say "dismiss open: $name"
+            ;;
+        ssh)
+            if [ -n "$name" ] && ! grep -qxF -- "ssh	$name" "$DISMISSED" 2>/dev/null; then
+                printf 'ssh\t%s\n' "$name" >>"$DISMISSED"
+            fi
+            say "dismiss ssh: $name"
+            ;;
+    esac
+    if [ -n "$name" ] && [ -f "$mru" ]; then
+        { grep -Fxv -- "$name" "$mru" || true; } >"$mru.$$" && mv -f "$mru.$$" "$mru"
+    fi
+    if [ -f "$ROWS" ]; then
+        awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$ROWS" >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"
+    fi
+    if [ -n "$menu" ] && [ -f "$menu" ]; then
+        awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$menu" >"$menu.$$" && mv -f "$menu.$$" "$menu"
+    fi
+}
 
 # is_path INPUT: true if INPUT is a file path (contains / or is ~ / . / ..) rather than a plain session name
 is_path() { [[ $1 == */* || $1 == "~" || $1 == "." || $1 == ".." ]]; }
@@ -165,6 +226,7 @@ new_session() {
         mkdir -p "$path" || fail "can't create $path"
     fi
     zoxide add "$path" 2>/dev/null
+    undismiss "$name" "$path"
     # remember it for prefix+w unless sesh already knows the name
     sesh list -c 2>/dev/null | grep -qxF -- "$name" ||
         printf '\n[[session]]\nname = "%s"\npath = "%s"\n' "$name" "${path/#"$HOME"/\~}" >>"$HOME/external/sesh-created.toml"
@@ -398,6 +460,7 @@ case "${1:-}" in
     --agents) shift; agents "$@"; exit ;;
     --agent-rows) agent_rows; exit ;;
     --refresh) refresh; exit ;;
+    --dismiss) shift; dismiss_entry "$@"; exit ;;
     --rows) rows; exit ;;
     --sync-jira) sync_jira; exit ;;
     --open) shift; open_entry "$@"; exit ;;

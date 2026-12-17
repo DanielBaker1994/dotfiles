@@ -1,5 +1,5 @@
 -- ~/.config/rex/init.lua  (tracked at ~/.dotfiles/rex/init.lua; ./setup.sh links it)
--- Leader is ctrl+b. prefix+w = session picker (Rex's own picker, built here),
+-- Leader is ctrl+b. prefix+w = session picker (warm wide fzf popup with MRU, tab counts, ^d close/dismiss),
 -- prefix+n = new session popup (rex/pick.sh --newprompt: readline keys, suggestions, ~/jira/<date> default, Twigly worktrees), prefix+, / . / $ = rename tab / pane / session.
 
 -- ============================================================ basics
@@ -154,6 +154,8 @@ local PICK = DOT .. "/rex/pick.sh"
 -- Homebrew bash directly (env bash is 3.2 here, pick.sh would start twice)
 local BASH = "/opt/homebrew/bin/bash"
 local f = io.open(BASH); if f then f:close() else BASH = "/usr/local/bin/bash" end
+local FZF = "/opt/homebrew/bin/fzf"
+local ff = io.open(FZF); if ff then ff:close() else FZF = "/usr/local/bin/fzf" end
 local LAZYGIT = "/opt/homebrew/bin/lazygit"
 local lf = io.open(LAZYGIT); if lf then lf:close() else LAZYGIT = "/usr/local/bin/lazygit" end
 local LG_CFG = HOME .. "/.config/lazygit/config.yml," .. DOT .. "/rex/lazygit-rex.yml"
@@ -178,11 +180,13 @@ local function window_of(ctx)
   end
 end
 
--- prefix+w: Rex's own native picker (no pane, no script to start). Live sessions come from the server, the rest from
--- the rows `pick.sh --refresh` saved last time; each press refreshes them for the next one.
--- MRU order is persisted in session-mru.txt (session.list has no last-accessed timestamp).
+-- prefix+w: pre-warmed wide (84%) fzf session picker. Lua writes the pre-formatted MRU-sorted TSV (<5ms),
+-- then attaches a warm detached fzf pane and reloads it over Unix socket (~2ms, zero shell/fzf cold start).
+-- MRU order is persisted in session-mru.txt; ^d closes live sessions or removes/dismisses saved/ssh/zoxide rows.
 local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
 local MRU = HOME .. "/Library/Caches/dotfiles/session-mru.txt"
+local MENU = HOME .. "/Library/Caches/dotfiles/sessions-menu.tsv"
+local DISMISSED = HOME .. "/Library/Caches/dotfiles/pick-dismissed.txt"
 
 local function mru_read()
   local list, rank = {}, {}
@@ -198,25 +202,22 @@ local function mru_read()
   return list, rank
 end
 
-local function mru_touch(name)
-  if not name or name == "" then return end
-  local list = mru_read()
-  local out = { name }
-  for _, x in ipairs(list) do
-    if x ~= name and #out < 200 then out[#out + 1] = x end
+local function dismissed_read()
+  local set = {}
+  local f = io.open(DISMISSED)
+  if not f then return set end
+  for line in f:lines() do
+    if line ~= "" then set[line] = true end
   end
-  local f = io.open(MRU, "w")
-  if f then f:write(table.concat(out, "\n") .. "\n"); f:close() end
+  f:close()
+  return set
 end
 
-local function pick_items(cur_sid)
-  local items, picks, live = {}, {}, {}
+local function write_session_menu(cur_sid)
   local _, rank = mru_read()
-  local function add(pick, title, detail, icon)
-    local id = tostring(#items + 1)
-    picks[id] = pick
-    items[#items + 1] = { id = id, title = title, detail = detail, icon = icon }
-  end
+  local dismissed = dismissed_read()
+  local live, lines = {}, {}
+  local G, Y, C, D, N = "\27[32m", "\27[33m", "\27[36m", "\27[2m", "\27[0m"
   local raw_sessions = (rex.call("session.list") or {}).sessions or {}
   local sessions, idx, cur_label = {}, {}, ""
   for _, s in ipairs(raw_sessions) do
@@ -238,8 +239,8 @@ local function pick_items(cur_sid)
     live[s.label] = true
     local v = rex.call("session.view", { session_id = s.session_id })
     local n = v and v.windows and #v.windows or 0
-    add({ kind = "live", session_id = s.session_id, name = s.label },
-      "● " .. s.label .. (n > 0 and (" (" .. n .. ")") or ""), nil, "terminal")
+    local cnt = n > 0 and (" " .. D .. "(" .. n .. ")" .. N) or ""
+    lines[#lines + 1] = "live\t" .. s.label .. "\t" .. s.session_id .. "\t\t" .. G .. "●" .. N .. " " .. s.label .. cnt
   end
   local f = io.open(ROWS)
   if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
@@ -248,8 +249,15 @@ local function pick_items(cur_sid)
     for line in f:lines() do
       local kind, name, path, cmd, detail = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$")
       if kind and kind ~= "" and not live[name] then
-        local row = { kind = kind, name = name, path = path, cmd = cmd, detail = detail, i = #saved + #rest + 1 }
-        if kind == "open" then saved[#saved + 1] = row else rest[#rest + 1] = row end
+        local dkey = name
+        if kind == "dir" then
+          dkey = path:gsub("^~", HOME):gsub("/+$", "")
+          if dkey == "" then dkey = "/" end
+        end
+        if not dismissed[kind .. "\t" .. dkey] then
+          local row = { kind = kind, name = name, path = path, cmd = cmd, detail = detail, i = #saved + #rest + 1 }
+          if kind == "open" then saved[#saved + 1] = row else rest[#rest + 1] = row end
+        end
       end
     end
     f:close()
@@ -260,35 +268,62 @@ local function pick_items(cur_sid)
     end)
     for _, list in ipairs({ saved, rest }) do
       for _, r in ipairs(list) do
-        local pick = { kind = r.kind, name = r.name, path = r.path, cmd = r.cmd }
-        if r.kind == "dir" then add(pick, r.detail, nil, "folder")
-        else add(pick, r.name, r.detail ~= "" and r.detail or nil, r.kind == "ssh" and "server" or "star") end
+        local disp
+        if r.kind == "dir" then disp = D .. "▸" .. N .. " " .. r.detail
+        elseif r.kind == "ssh" then disp = C .. "⇄" .. N .. " " .. r.name .. "  " .. D .. "ssh" .. N
+        elseif r.detail ~= "" then disp = Y .. "★" .. N .. " " .. r.name .. "  " .. D .. r.detail .. N
+        else disp = Y .. "★" .. N .. " " .. r.name end
+        lines[#lines + 1] = r.kind .. "\t" .. r.name .. "\t" .. r.path .. "\t" .. r.cmd .. "\t" .. disp
       end
     end
   end
-  return items, picks, cur_label
+  local tmp = MENU .. ".tmp"
+  local out = io.open(tmp, "w")
+  if out then
+    out:write(table.concat(lines, "\n") .. "\n")
+    out:close()
+    os.rename(tmp, MENU)
+  end
+  return cur_label
 end
 
-rex.action{
-  name = "pick_session",
-  title = "Pick Session (sesh + live)",
-  run = function(ctx)
-    local items, picks, cur_label = pick_items(ctx.session_id)
-    rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
-    local id = rex.ui.pick{ title = "Sessions", items = items }
-    local p = id and picks[id]
-    if not p then return end
-    if cur_label ~= "" then mru_touch(cur_label) end
-    if p.name then mru_touch(p.name) end
-    local client = ctx.client_id or ""
-    if p.kind == "live" then rex.client.queue("session.select", { session_id = p.session_id })
-    elseif p.kind == "ssh" then
-      rex.exec.start({ DOT .. "/rex/rexssh.py", p.name, "--client", client }, { detach = true, env = ENV.env })
-    else
-      rex.exec.start({ BASH, PICK, "--open", client, p.name, p.path, p.cmd }, { detach = true, env = ENV.env })
-    end
-  end,
+-- POSIX /bin/sh runner for prefix+w: runs fzf on the pre-built TSV (warmed with --listen-unsafe),
+-- supports ^d close/dismiss + live reload, updates MRU, and switches/opens.
+-- args: $1=fzf $2=menu_tsv $3=mru_txt $4=client $5=cur_label $6=bash $7=pick_sh $8=rexssh $9=rex_dir $10=sock
+local PICK_SESSION_SH = [[
+fzf="$1"; menu="$2"; mru="$3"; client="$4"; cur_label="$5"
+bash="$6"; pick_sh="$7"; rexssh="$8"; rex_dir="$9"
+shift 9; sock="${1:-}"
+PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$rex_dir"
+if [ -n "$sock" ]; then
+  mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
+  rm -f "$sock"
+  trap 'rm -f "$sock"' EXIT
+  set -- --listen-unsafe="$sock"
+else
+  set --
+fi
+[ -f "$menu" ] || : >"$menu"
+pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null "$fzf" --ansi --no-sort --layout=reverse "$@" \
+  --delimiter='	' --with-nth=5 --prompt='❯ ' --border-label=' sessions ' \
+  --header='⏎ open · ^d close/dismiss · ^n/^p move · esc close' \
+  --bind 'ctrl-n:down,ctrl-p:up' \
+  --bind "ctrl-d:execute-silent('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')" < "$menu") || exit 0
+IFS='	' read -r kind name path cmd _ <<EOF
+$pick
+EOF
+touch_mru() {
+  [ -n "$1" ] || return 0
+  { printf '%s\n' "$1"; [ -f "$mru" ] && grep -Fxv "$1" "$mru" | head -n 199; true; } >"$mru.$$" && mv -f "$mru.$$" "$mru"
 }
+touch_mru "$cur_label"
+touch_mru "$name"
+case "$kind" in
+  live) rex ${client:+-C "$client"} do session.select session_id="$path" >/dev/null 2>&1 ;;
+  ssh)  "$rexssh" "$name" --client "$client" ;;
+  *)    "$bash" "$pick_sh" --open "$client" "$name" "$path" "$cmd" ;;
+esac
+]]
 
 -- worktree_on_create as bash/worktree.sh sees it: "on …" | "off …" | "ask"
 local function wt_state() local _, s = sh({ DOT .. "/bash/worktree.sh", "--state" }); return s end
@@ -350,6 +385,22 @@ local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
     warm_fzf_spawn(sid, kind, argv_fn)
   end
 end
+
+rex.action{
+  name = "pick_session",
+  title = "Pick Session (sesh + live)",
+  run = function(ctx)
+    local cur_label = write_session_menu(ctx.session_id)
+    rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
+    local client = ctx.client_id or ""
+    warm_fzf_popup(ctx, "sessions", "sessions", { 0.08, 0.08, 0.84, 0.84 },
+      function(sock)
+        return { "/bin/sh", "-c", PICK_SESSION_SH, "sh",
+          FZF, MENU, MRU, client, cur_label, BASH, PICK, DOT .. "/rex/rexssh.py", REX_DIR, sock }
+      end,
+      "reload(cat '" .. MENU .. "')")
+  end,
+}
 
 -- prefix+n: popup running `pick.sh --newprompt` (fzf as a readline line editor with suggestions; empty ⏎ = ~/jira/<date>;
 -- then worktrees y/n + repos); pick.sh makes ~/jira/NAME and opens it itself. Kept warm as a detached block after first use.
