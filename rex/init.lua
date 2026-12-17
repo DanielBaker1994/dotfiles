@@ -217,6 +217,7 @@ local function write_session_menu(cur_sid)
   local _, rank = mru_read()
   local dismissed = dismissed_read()
   local live, lines = {}, {}
+  local max_cols = 52 -- fit header ("⏎ open · ^d close/dismiss · ^n/^p move · esc close")
   local G, Y, C, D, N = "\27[32m", "\27[33m", "\27[36m", "\27[2m", "\27[0m"
   local raw_sessions = (rex.call("session.list") or {}).sessions or {}
   local sessions, idx, cur_label = {}, {}, ""
@@ -240,6 +241,8 @@ local function write_session_menu(cur_sid)
     local v = rex.call("session.view", { session_id = s.session_id })
     local n = v and v.windows and #v.windows or 0
     local cnt = n > 0 and (" " .. D .. "(" .. n .. ")" .. N) or ""
+    local len = 2 + #s.label + (n > 0 and (3 + #tostring(n)) or 0)
+    if len > max_cols then max_cols = len end
     lines[#lines + 1] = "live\t" .. s.label .. "\t" .. s.session_id .. "\t\t" .. G .. "●" .. N .. " " .. s.label .. cnt
   end
   local f = io.open(ROWS)
@@ -268,11 +271,21 @@ local function write_session_menu(cur_sid)
     end)
     for _, list in ipairs({ saved, rest }) do
       for _, r in ipairs(list) do
-        local disp
-        if r.kind == "dir" then disp = D .. "▸" .. N .. " " .. r.detail
-        elseif r.kind == "ssh" then disp = C .. "⇄" .. N .. " " .. r.name .. "  " .. D .. "ssh" .. N
-        elseif r.detail ~= "" then disp = Y .. "★" .. N .. " " .. r.name .. "  " .. D .. r.detail .. N
-        else disp = Y .. "★" .. N .. " " .. r.name end
+        local disp, len
+        if r.kind == "dir" then
+          disp = D .. "▸" .. N .. " " .. r.detail
+          len = 2 + #r.detail
+        elseif r.kind == "ssh" then
+          disp = C .. "⇄" .. N .. " " .. r.name .. "  " .. D .. "ssh" .. N
+          len = 2 + #r.name + 5
+        elseif r.detail ~= "" then
+          disp = Y .. "★" .. N .. " " .. r.name .. "  " .. D .. r.detail .. N
+          len = 2 + #r.name + 2 + #r.detail
+        else
+          disp = Y .. "★" .. N .. " " .. r.name
+          len = 2 + #r.name
+        end
+        if len > max_cols then max_cols = len end
         lines[#lines + 1] = r.kind .. "\t" .. r.name .. "\t" .. r.path .. "\t" .. r.cmd .. "\t" .. disp
       end
     end
@@ -284,7 +297,32 @@ local function write_session_menu(cur_sid)
     out:close()
     os.rename(tmp, MENU)
   end
-  return cur_label
+  return cur_label, max_cols
+end
+
+local function block_rect_width(w, block_id)
+  local function walk(n)
+    if not n then return nil end
+    if n.block_id == block_id then return n.rect and n.rect[3] end
+    if n.split then return walk(n.split.before) or walk(n.split.after) end
+  end
+  for _, layer in ipairs(w and w.layers or {}) do
+    local rw = walk(layer.layout)
+    if rw and rw > 0 then return rw end
+  end
+  return 1
+end
+
+local function fit_width_bounds(ctx, max_cols)
+  local w = window_of(ctx)
+  local rw = block_rect_width(w, ctx.block_id)
+  local sz = rex.call("block.method", { session_id = ctx.session_id, block_id = ctx.block_id, method = "size", args = {} })
+  sz = sz and (sz.result or sz)
+  local cols = sz and sz.columns
+  local win_cols = (cols and cols > 0 and rw and rw > 0) and (cols / rw) or 180
+  local wf = (max_cols + 8) / win_cols
+  if wf < 0.28 then wf = 0.28 elseif wf > 0.90 then wf = 0.90 end
+  return { (1 - wf) / 2, 0.08, wf, 0.84 }
 end
 
 -- POSIX /bin/sh runner for prefix+w: runs fzf on the pre-built TSV (warmed with --listen-unsafe),
@@ -390,10 +428,10 @@ rex.action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
   run = function(ctx)
-    local cur_label = write_session_menu(ctx.session_id)
+    local cur_label, max_cols = write_session_menu(ctx.session_id)
     rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
     local client = ctx.client_id or ""
-    warm_fzf_popup(ctx, "sessions", "sessions", { 0.08, 0.08, 0.84, 0.84 },
+    warm_fzf_popup(ctx, "sessions", "sessions", fit_width_bounds(ctx, max_cols),
       function(sock)
         return { "/bin/sh", "-c", PICK_SESSION_SH, "sh",
           FZF, MENU, MRU, client, cur_label, BASH, PICK, DOT .. "/rex/rexssh.py", REX_DIR, sock }
