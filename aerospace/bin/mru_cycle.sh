@@ -1,88 +1,95 @@
-#!/bin/sh
+#!/bin/zsh -f
 # Cycle through non-empty AeroSpace workspaces in MRU order (one tap = next workspace, wraps).
 # Bound to alt-backtick (Option+`) in aerospace/aerospace.toml.
-# Rapid taps within CYCLE_TTL seconds walk a fixed snapshot so you visit #2 -> #3 -> #4 -> ...
-# without ping-ponging; pausing > CYCLE_TTL or switching manually resets the walk.
-set -u
+# Zero extra forks before switching: reads cached MRU + non-empty list in pure Zsh builtins,
+# then execs a single `aerospace workspace <target>` IPC call.
+zmodload zsh/datetime
 
 AERO=/opt/homebrew/bin/aerospace
-DIR="${TMPDIR:-/tmp}"
-MRU="$DIR/aerospace-ws-mru"
-CYCLE="$DIR/aerospace-ws-cycle"
-TARGET="$DIR/aerospace-ws-cycle-target"
-CYCLE_TTL=2
+DIR=${TMPDIR:-/tmp}
+MRU=$DIR/aerospace-ws-mru
+NONEMPTY=$DIR/aerospace-ws-nonempty
+CYCLE=$DIR/aerospace-ws-cycle
+TARGET=$DIR/aerospace-ws-cycle-target
+CYCLE_TTL=4
 
-now=$(/bin/date +%s)
+now=$EPOCHSECONDS
+stopped=""
 
-# Fast path: continue an active walk within CYCLE_TTL seconds (1 aerospace IPC call, no list query)
-if [ -r "$CYCLE" ]; then
-    IFS=' ' read -r ts idx list < "$CYCLE" || ts=""
-    if [ -n "${ts:-}" ] && [ $((now - ts)) -le "$CYCLE_TTL" ] && [ -n "${list:-}" ]; then
-        set -- $list
-        count=$#
-        if [ "$count" -ge 2 ]; then
-            next=$(( (idx + 1) % count ))
-            i=0; target=""
-            for ws in "$@"; do
-                if [ "$i" = "$next" ]; then target="$ws"; break; fi
-                i=$((i + 1))
-            done
-            if [ -n "$target" ]; then
-                printf '%s %s %s\n' "$now" "$next" "$list" > "$CYCLE"
-                printf '%s\n' "$target" > "$TARGET"
-                exec "$AERO" workspace "$target"
-            fi
+# Fast path: continue an active walk within CYCLE_TTL seconds
+if [[ -r $CYCLE ]]; then
+    IFS=' ' read -r ts idx rest < "$CYCLE"
+    if [[ -n ${ts-} && -n ${rest-} ]]; then
+        list=(${=rest})
+        count=${#list}
+        if (( now - ts <= CYCLE_TTL && count >= 2 )); then
+            next=$(( (idx % count) + 1 ))
+            target=${list[$next]}
+            print -r -- "$now $next $rest" > "$CYCLE"
+            print -r -- "$target" > "$TARGET"
+            exec "$AERO" workspace "$target"
+        elif (( idx >= 1 && idx <= count )); then
+            stopped=${list[$idx]}
         fi
     fi
 fi
 
-# Fresh walk: snapshot non-empty workspaces in MRU order
-cur=$("$AERO" list-workspaces --focused 2>/dev/null) || exit 0
-nonempty=" $("$AERO" list-workspaces --monitor all --empty no 2>/dev/null | tr '\n' ' ') "
-
-# Promote current workspace to top of MRU so where we stopped previously is #1
-if [ -n "$cur" ]; then
-    out="$cur"
-    if [ -r "$MRU" ]; then
-        while IFS= read -r line; do
-            [ -n "$line" ] && [ "$line" != "$cur" ] && out="$out
-$line"
-        done < "$MRU"
-    fi
-    printf '%s\n' "$out" > "$MRU"
+# Fresh walk: read cached non-empty workspaces (fallback to live query only if cache missing)
+if [[ -r $NONEMPTY ]]; then
+    ne=(${=$(<"$NONEMPTY")})
+else
+    ne=(${=$("$AERO" list-workspaces --monitor all --empty no 2>/dev/null)})
+    print -r -- "${(j: :)ne}" > "$NONEMPTY"
 fi
+(( ${#ne} >= 1 )) || exit 0
 
-# Build ordered list: cur (if non-empty) -> visited non-empty (MRU) -> other non-empty
-ordered=""
+typeset -A is_ne seen
+for ws in "${ne[@]}"; do is_ne[$ws]=1; done
+
+# Read MRU (line 1 is the current workspace); if a previous walk timed out, promote where it stopped
+mru=()
+if [[ -r $MRU ]]; then
+    mru=(${(f)"$(<"$MRU")"})
+fi
+if [[ -n $stopped ]]; then
+    new_mru=("$stopped")
+    for ws in "${mru[@]}"; do
+        [[ -n $ws && $ws != $stopped ]] && new_mru+=("$ws")
+    done
+    mru=("${new_mru[@]}")
+    print -l -- "${mru[@]}" > "$MRU"
+fi
+cur=${mru[1]:-}
+
+# Build ordered list: cur (if non-empty) -> visited non-empty (MRU) -> remaining non-empty
+ordered=()
 has_cur=0
-case "$nonempty" in *" $cur "*) ordered="$cur"; has_cur=1 ;; esac
-
-if [ -r "$MRU" ]; then
-    while IFS= read -r ws; do
-        [ -n "$ws" ] || continue
-        case "$nonempty" in *" $ws "*) ;; *) continue ;; esac
-        case " $ordered " in *" $ws "*) continue ;; esac
-        ordered="${ordered:+$ordered }$ws"
-    done < "$MRU"
+if [[ -n $cur && -n ${is_ne[$cur]-} ]]; then
+    ordered+=("$cur")
+    seen[$cur]=1
+    has_cur=1
 fi
-
-for ws in $nonempty; do
-    case " $ordered " in *" $ws "*) continue ;; esac
-    ordered="${ordered:+$ordered }$ws"
+for ws in "${mru[@]}"; do
+    [[ -n $ws && -n ${is_ne[$ws]-} && -z ${seen[$ws]-} ]] || continue
+    ordered+=("$ws")
+    seen[$ws]=1
+done
+for ws in "${ne[@]}"; do
+    [[ -z ${seen[$ws]-} ]] || continue
+    ordered+=("$ws")
+    seen[$ws]=1
 done
 
-set -- $ordered
-count=$#
-if [ "$has_cur" = 1 ]; then
-    [ "$count" -ge 2 ] || exit 0
-    idx=1
-    target="$2"
+count=${#ordered}
+if (( has_cur )); then
+    (( count >= 2 )) || exit 0
+    idx=2
 else
-    [ "$count" -ge 1 ] || exit 0
-    idx=0
-    target="$1"
+    (( count >= 1 )) || exit 0
+    idx=1
 fi
+target=${ordered[$idx]}
 
-printf '%s %s %s\n' "$now" "$idx" "$ordered" > "$CYCLE"
-printf '%s\n' "$target" > "$TARGET"
+print -r -- "$now $idx ${(j: :)ordered}" > "$CYCLE"
+print -r -- "$target" > "$TARGET"
 exec "$AERO" workspace "$target"
