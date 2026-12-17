@@ -1,7 +1,7 @@
 # Owned by ~/.dotfiles (linked to ~/.config/aerospace/aerospace.toml by
 # ~/.dotfiles/setup.sh).
 exec-on-workspace-change = [
-  '/bin/sh', '-c', 'case "$AEROSPACE_FOCUSED_WORKSPACE" in [GMYWN1-9]) exit 0 ;; esac; exec ~/.dotfiles/aerospace/bin/no_stray_workspaces.sh'
+  '/bin/sh', '-c', 'd="${TMPDIR:-/tmp}"; w="$AEROSPACE_FOCUSED_WORKSPACE"; p="$AEROSPACE_PREV_WORKSPACE"; t=""; [ -r "$d/aerospace-ws-cycle-target" ] && read -r t < "$d/aerospace-ws-cycle-target"; if [ "$w" = "$t" ]; then : > "$d/aerospace-ws-cycle-target"; else : > "$d/aerospace-ws-cycle"; out="$w"; [ -n "$p" ] && [ "$p" != "$w" ] && out="$out\n$p"; if [ -r "$d/aerospace-ws-mru" ]; then while IFS= read -r l; do [ -n "$l" ] && [ "$l" != "$w" ] && [ "$l" != "$p" ] && out="$out\n$l"; done < "$d/aerospace-ws-mru"; fi; printf "%b\n" "$out" > "$d/aerospace-ws-mru"; fi; case "$w" in [GMYWN1-9]) exit 0 ;; esac; exec ~/.dotfiles/aerospace/bin/no_stray_workspaces.sh'
 ]
 
 on-focus-changed = [
@@ -141,6 +141,7 @@ N = ['main']
     alt-shift-w = 'move-node-to-workspace W --focus-follows-window'
 
     alt-tab = 'workspace-back-and-forth'
+    alt-backtick = 'exec-and-forget ~/.dotfiles/aerospace/bin/mru_cycle.sh'
 
     alt-shift-tab = 'move-workspace-to-monitor --wrap-around next'
 
