@@ -48,7 +48,7 @@ DEPS=(
     "eza|eza|ll / lt aliases (git status column, tree)"
     "delta|git-delta|git diff pager (git/config)"
     "/opt/homebrew/share/zsh-you-should-use/you-should-use.plugin.zsh|zsh-you-should-use|zsh reminds you of an alias you skipped"
-    "$HOME/.local/share/fzf-git/fzf-git.sh|-|zsh Ctrl-G Ctrl-H/S/T commit, stash, tag pickers (mkdir -p ~/.local/share/fzf-git; curl -fsSL https://raw.githubusercontent.com/junegunn/fzf-git.sh/main/fzf-git.sh -o ~/.local/share/fzf-git/fzf-git.sh)"
+    "$HOME/.local/share/fzf-git/fzf-git.sh|url:https://raw.githubusercontent.com/junegunn/fzf-git.sh/main/fzf-git.sh|zsh Ctrl-G Ctrl-H/S/T commit, stash, tag pickers"
     "python3|python|mdgen (markdown)"
     "pandoc|pandoc|mdgen"
     "weasyprint|weasyprint|mdgen PDF"
@@ -124,7 +124,7 @@ tl() { printf '%s' "${1/#"$HOME"/\~}"; }
 intel_only() { [ "$(uname -m)" = arm64 ] && [ "$(lipo -archs "$(command -v "$1")" 2>/dev/null)" = x86_64 ]; }
 # have WHAT: installed, and native
 have() { case $1 in /*) [ -e "$1" ] ;; *) command -v "$1" >/dev/null && ! intel_only "$1" ;; esac; }
-how() { case $1 in -) echo "install by hand" ;; cask:*) echo "brew install --cask ${1#cask:}" ;; *) echo "brew install $1" ;; esac; }
+how() { case $1 in -) echo "install by hand" ;; url:*) echo "curl -fsSL ${1#url:} (setup.sh deps)" ;; cask:*) echo "brew install --cask ${1#cask:}" ;; *) echo "brew install $1" ;; esac; }
 
 # prints a line per dependency; fails if any is missing
 deps_check() {
@@ -147,12 +147,12 @@ unquarantine() {
 
 # brew-installs every missing dependency (asks first when ASK=1)
 deps_fix() {
-    local d w i fs=() cs=() ms=() ws=()
+    local d w i u fs=() cs=() ms=() ws=() us=()
     for d in "${DEPS[@]}"; do
         IFS='|' read -r w i _ <<<"$d"
         have "$w" && continue
         ws+=("$w")
-        case $i in -) ms+=("$(tl "$w"): ${d##*|}") ;; cask:*) cs+=("${i#cask:}") ;; *) fs+=("$i") ;; esac
+        case $i in -) ms+=("$(tl "$w"): ${d##*|}") ;; url:*) us+=("$w|${i#url:}") ;; cask:*) cs+=("${i#cask:}") ;; *) fs+=("$i") ;; esac
     done
     if ((${#fs[@]} + ${#cs[@]})); then
         if [ "${ASK:-0}" = 1 ] && ! ask "brew install ${fs[*]} ${cs[*]/#/--cask }?"; then return 0; fi
@@ -168,6 +168,11 @@ deps_fix() {
             esac
         done
     fi
+    # url: a single file downloaded to its path (e.g. fzf-git.sh)
+    for u in "${us[@]}"; do
+        run mkdir -p "$(dirname "${u%%|*}")"
+        run curl -fsSL "${u#*|}" -o "${u%%|*}"
+    done
     ((${#ms[@]})) && printf '  \033[33m! install by hand: %s\033[0m\n' "${ms[@]}"
     return 0
 }
