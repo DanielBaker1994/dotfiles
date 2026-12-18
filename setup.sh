@@ -43,6 +43,12 @@ DEPS=(
     "/opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh|zsh-autosuggestions|zsh inline history suggestions"
     "/opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh|zsh-syntax-highlighting|zsh live command highlighting"
     "/opt/homebrew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh|fzf-tab|zsh fzf completion menu"
+    "atuin|atuin|zsh Ctrl-R history search (per-directory, exit code, duration)"
+    "direnv|direnv|per-ticket env: ~/jira/<TICKET>/.envrc (worktree.sh writes it)"
+    "eza|eza|ll / lt aliases (git status column, tree)"
+    "delta|git-delta|git diff pager (git/config)"
+    "/opt/homebrew/share/zsh-you-should-use/you-should-use.plugin.zsh|zsh-you-should-use|zsh reminds you of an alias you skipped"
+    "$HOME/.local/share/fzf-git/fzf-git.sh|-|zsh Ctrl-G Ctrl-H/S/T commit, stash, tag pickers (mkdir -p ~/.local/share/fzf-git; curl -fsSL https://raw.githubusercontent.com/junegunn/fzf-git.sh/main/fzf-git.sh -o ~/.local/share/fzf-git/fzf-git.sh)"
     "python3|python|mdgen (markdown)"
     "pandoc|pandoc|mdgen"
     "weasyprint|weasyprint|mdgen PDF"
@@ -66,6 +72,7 @@ LINKS=(
     ".config/lazygit/config.yml|lazygit/config.yml"
     ".config/ghostty|ghostty"
     ".config/git/config|git/config"
+    ".config/direnv/direnv.toml|direnv/direnv.toml"
     ".config/aerospace/aerospace.toml|aerospace/aerospace.toml"
     ".config/borders/bordersrc|borders/bordersrc"
     ".local/bin/mdgen|markdown_generator/mdgen.py"
@@ -423,7 +430,7 @@ EOF
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
 # st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
-ITEMS="sudo deps node links settings shell rex herdr bansho twigly murmur lens macos"
+ITEMS="sudo deps node links settings shell tickets rex herdr bansho twigly murmur lens macos"
 
 st_deps() {
     local d w m=()
@@ -491,8 +498,25 @@ st_shell() {
     local sh; sh="$(login_shell)"
     if [[ "$sh" != */zsh ]]; then echo "bad|login shell is ${sh:-unknown} (not /bin/zsh)"
     elif history_needs_import; then echo "bad|~/.bash_history not yet merged into ~/.zsh_history"
-    else echo "ok|$sh + zsh_history"; fi
+    elif atuin_needs_import; then echo "bad|atuin has not imported ~/.zsh_history (Ctrl-R would start empty)"
+    else echo "ok|$sh + zsh_history + atuin"; fi
 }
+ATUIN_STAMP="$HOME/.local/state/dotfiles/atuin-imported"
+atuin_needs_import() { command -v atuin >/dev/null && [ ! -f "$ATUIN_STAMP" ]; }
+# one-time: pull ~/.zsh_history into atuin's database
+atuin_import() {
+    atuin_needs_import || return 0
+    run atuin import auto
+    dry || { mkdir -p "${ATUIN_STAMP%/*}" && touch "$ATUIN_STAMP"; }
+}
+# ticket folders (~/jira/<TICKET>) without the direnv .envrc that worktree.sh writes
+tickets_missing() { local d; for d in "$HOME"/jira/*/; do [ -d "$d" ] && [ ! -e "${d}.envrc" ] && echo "${d%/}"; done; }
+st_tickets() {
+    local n; n=$(tickets_missing | wc -l | tr -d ' ')
+    command -v direnv >/dev/null || { echo "bad|direnv missing (deps)"; return; }
+    ((n == 0)) && echo "ok|every ~/jira/<TICKET> has an .envrc (direnv: \$TICKET, \$JIRA_TICKET_URL)" || echo "bad|$n ~/jira folders without .envrc (ticketenv)"
+}
+fix_tickets() { local d; while read -r d; do [ -n "$d" ] && run "$DOT/bash/worktree.sh" --envrc "$d"; done < <(tickets_missing); return 0; }
 fix_shell() {
     local sh; sh="$(login_shell)"
     if [[ "$sh" != */zsh ]]; then
@@ -500,6 +524,7 @@ fix_shell() {
         run chsh -s /bin/zsh
     fi
     history_import
+    atuin_import
 }
 # rex: the app settings our Ghostty/herdr config had, Remote Control (prefix+w/n/a/s switch sessions),
 # ~/external/rex/ssh-hosts.toml (rexssh hosts), and Claude's statusLine = rex/claude-status.sh (tokens + plan limits on the tab).
@@ -664,7 +689,7 @@ fix_macos() {
     run defaults write com.apple.spaces spans-displays -bool true
 }
 title() { case $1 in deps) echo "Dependencies" ;; node) echo "mdgen node helpers" ;; links) echo "Symlinks + ~/external files" ;;
-    settings) echo "Settings (~/external/dotfiles.toml)" ;; rex) echo "Rex terminal" ;; herdr) echo "herdr leftovers (retired)" ;;
+    settings) echo "Settings (~/external/dotfiles.toml)" ;; tickets) echo "Ticket .envrc (direnv)" ;; rex) echo "Rex terminal" ;; herdr) echo "herdr leftovers (retired)" ;;
     sudo) echo "sudo cache" ;; macos) echo "macOS settings" ;; *) echo "$1 (app)" ;; esac; }
 
 # run_items NAME...: each fix under a heading; a failure is reported and the rest still run

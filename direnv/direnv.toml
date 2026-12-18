@@ -1,0 +1,3 @@
+# direnv settings (linked to ~/.config/direnv/direnv.toml by setup.sh). Usage: cd into a folder with an allowed .envrc.
+[global]
+hide_env_diff = true

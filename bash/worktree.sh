@@ -3,6 +3,7 @@
 #   worktree.sh                                  (asks name, pick repos with fzf: space/tab select several)
 #   worktree.sh PAY-1234 ~/src/twigly ~/src/bansho
 #   worktree.sh --settings                       (prints worktree_on_create, base, Twigly script; for setup.sh check)
+#   worktree.sh --envrc DIR                      (write DIR/.envrc for direnv: $TICKET, $JIRA_TICKET_URL, .env.local; then `direnv allow`)
 #   worktree.sh --state | --set true|false       (Rex prefix+n title: "on|off env|file" or "ask"; its y/n saves it)
 # Settings (env wins): worktree_on_create in ~/external/dotfiles.toml (WORKTREE_ON_CREATE; unset = prefix+n
 #   asks y/n once and saves it), base = Twigly's worktree_base in ~/external/twigly.toml (WORKTREE_BASE),
@@ -26,6 +27,18 @@ if [[ ${1:-} == --set ]]; then
     say "worktree_on_create = $2 (saved by prefix+n)"
     exit
 fi
+# envrc DIR: ticket-level .envrc (once; never overwrites) so every repo under DIR sees $TICKET. Extra secrets/vars go in DIR/.env.local
+envrc() {
+    local d=${1%/} t; t=$(basename "$d")
+    [[ -d $d ]] || { echo "worktree: no folder $d" >&2; return 1; }
+    command -v direnv >/dev/null || return 0
+    if [[ ! -e $d/.envrc ]]; then
+        printf '# ticket env (worktree.sh --envrc). Extra vars: %s/.env.local (KEY=VALUE, no `direnv allow` needed)\nexport TICKET=%q\nexport JIRA_TICKET_URL="${JIRA_URL:-}/browse/%s"\ndotenv_if_exists .env.local\n' "$d" "$t" "$t" >"$d/.envrc"
+        say "wrote $d/.envrc"
+    fi
+    direnv allow "$d/.envrc" 2>>"$log" || true
+}
+if [[ ${1:-} == --envrc ]]; then envrc "${2:?usage: worktree.sh --envrc DIR}"; exit; fi
 src=env
 on=${WORKTREE_ON_CREATE:-}
 [[ -n $on ]] || { src=file; on=$(toml "$settings" worktree_on_create); }
@@ -56,4 +69,5 @@ say "repos: ${repos[*]:-<none picked>}"
 args=()
 for r in "${repos[@]}"; do args+=(--root="${r/#\~/$HOME}"); done
 "$twigly" create --name="$name" --dest="$base/$name" "${args[@]}" 2>&1 | tee -a "$log" >&2
+envrc "$base/$name" || true
 echo "$base/$name"

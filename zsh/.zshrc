@@ -131,6 +131,16 @@ oil() { nvim -c ":Oil"; }
 # worktree: runs bash/worktree.sh (interactive Twigly worktrees) and cds into the ticket folder
 worktree() { local d; d=$("$HOME/.dotfiles/bash/worktree.sh" "$@") && cd "$d"; }
 
+# ticketenv [DIR...]: write + allow the ticket .envrc (direnv) in each ~/jira/<TICKET> folder (default: all, or the one you are in)
+#   ticketenv           every ~/jira/*      ticketenv ~/jira/PAY-1234
+ticketenv() {
+    local d
+    if (( $# == 0 )); then
+        [[ $PWD == $HOME/jira/* ]] && set -- "$HOME/jira/${${PWD#$HOME/jira/}%%/*}" || set -- "$HOME"/jira/*(/N)
+    fi
+    for d in "$@"; do "$HOME/.dotfiles/bash/worktree.sh" --envrc "$d"; done
+}
+
 # sync-jira: retroactively/manually add all ~/jira/* folders to zoxide + ~/external/sesh-created.toml and refresh prefix+w
 sync-jira() { "$HOME/.dotfiles/rex/pick.sh" --sync-jira && "$HOME/.dotfiles/rex/pick.sh" --refresh; }
 
@@ -173,6 +183,9 @@ alias zshellprof='ZPROF=1 zsh -lic exit'
 alias jira-doctor='$HOME/.config/bansho/jira/jira-doctor.sh'
 alias ..="cd .."
 alias ga='git add -u'
+# eza: ll = long list + git status column (M modified, N new); lt = two-level tree, skips .gitignore'd. ls stays /bin/ls.
+alias ll='eza -la --git --icons=auto'
+alias lt='eza -T -L2 --git-ignore --icons=auto'
 alias gs='git status'
 # Zsh global pipe aliases (usable anywhere on a command line, e.g. `git diff C`, `cmd G foo B`)
 alias -g C='| pbcopy'
@@ -380,6 +393,8 @@ setopt COMPLETE_IN_WORD ALWAYS_TO_END
 zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*'
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
 zstyle ':completion:*' group-name ''
+zstyle ':completion:*' use-cache on
+zstyle ':completion:*' cache-path "$HOME/.cache/zsh/zcompcache"
 zstyle ':completion:*:descriptions' format '%F{yellow}-- %d --%f'
 
 # fzf-tab: replace Tab completion menu with fzf + previews (must load after compinit, before autosuggestions)
@@ -420,7 +435,25 @@ source_init() {
 
 source_init zoxide init zsh
 source_init fzf --zsh
+# atuin AFTER fzf: it takes Ctrl-R (full-screen search: per-directory filter, exit code, duration). Up-arrow stays your prefix search.
+source_init atuin init zsh --disable-up-arrow
+# direnv: cd into a folder with an allowed .envrc (e.g. ~/jira/PAY-1234) loads its env, leaving unloads it
+source_init direnv hook zsh
 source_init starship init zsh
+
+# fzf-git: Ctrl-G Ctrl-H commits, Ctrl-G Ctrl-S stashes, Ctrl-G Ctrl-T tags, Ctrl-G Ctrl-B branches, Ctrl-G Ctrl-F files, Ctrl-G Ctrl-R remotes
+[[ -r $HOME/.local/share/fzf-git/fzf-git.sh ]] && source "$HOME/.local/share/fzf-git/fzf-git.sh"
+
+# Transient prompt: once you press Enter, the finished prompt collapses to a bare `❯` (scrollback stays short; the live prompt is untouched)
+_transient_line_finish() {
+    local p=$PROMPT r=$RPROMPT
+    PROMPT='%F{green}❯%f '
+    RPROMPT=''
+    zle .reset-prompt
+    zle -R
+    PROMPT=$p RPROMPT=$r
+}
+zle -N zle-line-finish _transient_line_finish
 
 # In a multi-repo parent folder (e.g. ~/src, ~/jira/<folder>), pick a repo via fzf instead of asking to `git init`
 lazygit() {
@@ -478,6 +511,10 @@ if [[ -r /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; the
     bindkey '^Y' autosuggest-accept
     bindkey -M viins '^Y' autosuggest-accept
 fi
+
+# you-should-use: typing `git status` prints a hint to use your alias `gs`
+[[ -r /opt/homebrew/share/zsh-you-should-use/you-should-use.plugin.zsh ]] &&
+    source /opt/homebrew/share/zsh-you-should-use/you-should-use.plugin.zsh
 
 [[ -r /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] &&
     source /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh

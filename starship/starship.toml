@@ -16,6 +16,7 @@ $git_status\
 $git_metrics\
 $jobs\
 $shlvl\
+$direnv\
 $line_break\
 $character"""
 
@@ -125,3 +126,15 @@ vimcmd_symbol = "[❮](bold yellow)"
 vimcmd_replace_one_symbol = "[❮](bold purple)"
 vimcmd_replace_symbol = "[❮](bold purple)"
 vimcmd_visual_symbol = "[❮](bold cyan)"
+
+# direnv: shows when this folder's .envrc is loaded (red = not allowed yet: run `direnv allow`)
+[direnv]
+disabled = false
+format = "[$symbol$loaded/$allowed]($style) "
+symbol = "env "
+style = "dimmed green"
+allowed_msg = "ok"
+not_allowed_msg = "blocked"
+denied_msg = "denied"
+loaded_msg = "on"
+unloaded_msg = "off"

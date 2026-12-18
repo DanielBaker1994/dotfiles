@@ -24,3 +24,14 @@
 
 [status]
 	submoduleSummary = false
+
+# delta: syntax-highlighted diffs with line numbers (`git diff --side-by-side`: two columns; n/N jump between files)
+[core]
+	pager = delta
+[interactive]
+	diffFilter = delta --color-only
+[delta]
+	navigate = true
+	line-numbers = true
+[merge]
+	conflictstyle = zdiff3
