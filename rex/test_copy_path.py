@@ -823,5 +823,120 @@ class LazyScrollbackTest(unittest.TestCase):
         self.assertEqual(rows[:2], ["~/p", "(INS) ❯ ls"])
 
 
+class PairLabelTest(unittest.TestCase):
+    """More than 25 distinct hits: prefix-free two-letter labels; Alt marks, backspace, short spans, split ESC."""
+    # 63 hits: two prefix letters, so pairs start with different letters; a/b/c sit far from the prompt (late labels)
+    ROWS = ["~/p", "(INS) ❯ ls -1", "a", "b", "c"] + [f"f{i:02d}.txt" for i in range(1, 61)] + ["~/p", "(INS) ❯ "]
+
+    def ui(self):
+        rows = self.ROWS
+        region, hits = run(rows)
+        hits = cp.assign_labels(hits, CFG["alphabet"])
+        full = {"x": 0, "y": 0, "width": 80, "height": len(rows)}
+        ui = cp.Overlay(rows, region, hits, {"rect": full, "area": full}, CFG, base="/p")
+        ui.on_pick = lambda hit: None
+        return ui
+
+    def label_of(self, ui, name):
+        return next(h.label for h in ui.hits if h.copy.endswith("/" + name))
+
+    def pair(self, ui):
+        return next(h for h in ui.hits if len(h.label) == 2)
+
+    def test_there_are_pair_labels(self):
+        ui = self.ui()
+        self.assertEqual(len({h.copy for h in ui.hits}), 63)
+        self.assertTrue(any(len(h.label) == 2 for h in ui.hits))
+
+    def test_alt_on_either_letter_marks_and_alt_shift_does_not_paste(self):
+        for keys in ("\x1b{0}{1}", "{0}\x1b{1}", "\x1b{0}\x1b{1}", "\x1b{0}\x1b{1}".upper().replace("\\X1B", "\x1b")):
+            ui = self.ui()
+            h = self.pair(ui)
+            self.assertFalse(ui.feed(keys.format(*h.label)), keys)
+            self.assertEqual(ui.marks, [h.copy], keys)
+            self.assertFalse(ui.paste_picked)
+
+    def test_backspace_after_alt_first_letter_makes_the_next_pick_plain(self):
+        ui = self.ui()
+        h = self.pair(ui)
+        ui.feed("\x1b" + h.label[0])
+        ui.feed("\x7f")
+        self.assertFalse(ui.mark_pending)
+        self.assertTrue(ui.feed(h.label[0] + h.label[1]))
+        self.assertEqual((ui.marks, ui.result.copy), ([], h.copy))
+
+    def test_marked_hits_stay_visible_while_the_first_letter_filters(self):
+        ui = self.ui()
+        marked = self.pair(ui)
+        other = next(h for h in ui.hits if len(h.label) == 2 and h.label[0] != marked.label[0])
+        ui.feed("\x1b" + marked.label)
+        self.assertEqual(ui.marks, [marked.copy])
+        ui.feed(other.label[0])
+        text = lambda h: __import__("re").sub(r"\x1b\[[0-9;]*m", "", ui.styled_row(h.spans[0][0]))[h.spans[0][1]:][:2]
+        self.assertNotIn(marked.copy, {h.copy for h in ui.live()})
+        self.assertIn(ui.s_mark + marked.label[0], ui.styled_row(marked.spans[0][0]))   # still the green label
+        self.assertEqual(text(marked), marked.label)
+        hidden = next(h for h in ui.hits if h.label[0] != other.label[0] and h.copy != marked.copy)
+        self.assertNotIn(ui.s_hint + hidden.label[0], ui.styled_row(hidden.spans[0][0]))
+
+    def test_alt_again_unmarks_a_pair(self):
+        ui = self.ui()
+        h = self.pair(ui)
+        ui.feed("\x1b" + h.label[0] + h.label[1])
+        self.assertEqual(ui.marks, [h.copy])
+        ui.feed("\x1b" + h.label[0] + h.label[1])
+        self.assertEqual(ui.marks, [])
+
+    def test_finish_with_a_pair_label_plain_and_shift(self):
+        ui = self.ui()
+        a, b = [h for h in ui.hits if len(h.label) == 2][:2]
+        ui.feed("\x1b" + a.label[0] + a.label[1])
+        self.assertTrue(ui.feed(b.label))
+        self.assertEqual(ui.picked_texts, [a.copy, b.copy])
+        self.assertFalse(ui.paste_picked)
+        ui = self.ui()
+        ui.feed("\x1b" + a.label[0] + a.label[1])
+        self.assertTrue(ui.feed(b.label.upper()))
+        self.assertEqual(ui.picked_texts, [a.copy, b.copy])
+        self.assertTrue(ui.paste_picked)
+
+    def test_one_character_name_shows_its_whole_two_letter_label(self):
+        ui = self.ui()
+        hit = next(h for h in ui.hits if h.copy.endswith("/c"))
+        self.assertEqual(len(hit.label), 2)
+        r, a, b = hit.spans[0]
+        self.assertEqual(b - a, 1)
+        plain = __import__("re").sub(r"\x1b\[[0-9;]*m", "", ui.styled_row(r))
+        self.assertEqual(plain[a:a + 2], hit.label)
+        self.assertEqual(len(plain), len(ui.rows[r]) + max(0, a + 2 - len(ui.rows[r])))
+
+    def test_label_spill_does_not_cover_a_neighbouring_hit(self):
+        rows = ["~/p", "(INS) ❯ ls", "a b", "~/p", "(INS) ❯ "]
+        region, hits = run(rows)
+        hits = cp.assign_labels(hits, CFG["alphabet"])
+        for h in hits:
+            h.label = "x" + h.label   # force pair labels on one-character spans
+        full = {"x": 0, "y": 0, "width": 80, "height": 5}
+        ui = cp.Overlay(rows, region, hits, {"rect": full, "area": full}, CFG, base="/p")
+        plain = __import__("re").sub(r"\x1b\[[0-9;]*m", "", ui.styled_row(2))
+        first, second = sorted(hits, key=lambda h: h.spans[0][1])
+        self.assertEqual(plain, first.label + second.label)   # "a b": each label fits its cell + the gap, b stays at col 2
+
+    def test_lone_esc_waits_for_the_letter_alt_is_esc_plus_letter(self):
+        r, w = os.pipe()
+        try:
+            os.write(w, b"\x1b")
+            threading.Timer(0.01, os.write, (w, b"a")).start()
+            self.assertEqual(cp.read_keys(r), "\x1ba")
+            t0 = time.monotonic()
+            os.write(w, b"\x1b")
+            self.assertEqual(cp.read_keys(r), "\x1b")                # nothing follows: a real Esc
+            self.assertLess(time.monotonic() - t0, 0.2)
+            os.write(w, b"\x1b[A")
+            self.assertEqual(cp.read_keys(r), "\x1b[A")
+        finally:
+            os.close(r); os.close(w)
+
+
 if __name__ == "__main__":
     unittest.main()

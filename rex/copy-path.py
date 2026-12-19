@@ -970,6 +970,23 @@ def sgr_color(value, ground):
     return f"{ground}8;5;{int(value)}"
 
 
+ESC_WAIT = 0.025   # like vim's ttimeout: a lone ESC may be the first half of Alt+letter
+
+
+def read_keys(fd, wait=ESC_WAIT):
+    """One read of key bytes. A lone ESC waits `wait` s for the byte that follows (Alt+letter split over two
+    writes) before it counts as the Esc key."""
+    data = os.read(fd, 64)
+    while data == b"\x1b":
+        if not select.select([fd], [], [], wait)[0]:
+            break
+        more = os.read(fd, 64)
+        if not more:
+            break
+        data += more
+    return data.decode(errors="ignore")
+
+
 MODES = {"1": "paths", "2": "net", "3": "ids", "4": "lines"}
 
 
@@ -1009,19 +1026,34 @@ class Overlay:
         base = "" if self.region.start <= r < self.region.end else self.s_dim
         styles = [base] * len(row)
         chars = list(row)
+        taken = set()   # cells inside any visible hit span: a long label may not spill onto them
+        shown = []
         for hit in self.hits:
             marked = hit.copy in self.marks
             if not marked and not hit.label.startswith(self.typed):
                 continue
+            shown.append((hit, marked))
+            for hr, a, b in hit.spans:
+                if hr == r:
+                    taken.update(range(a, b))
+        for hit, marked in shown:
             for i, (hr, a, b) in enumerate(hit.spans):
                 if hr != r:
                     continue
                 for c in range(a, b):
                     styles[c] = self.s_marked if marked else self.s_match
                 if i == 0:
-                    for k, ch in enumerate(hit.label[:b - a]):
-                        chars[a + k] = ch
-                        styles[a + k] = self.s_mark if marked else self.s_hint
+                    # the whole label, spilling over the cells after a short span ("a" + "b" of a pair "ab")
+                    # unless another hit sits there; replaces cell for cell, so the row stays aligned
+                    for k, ch in enumerate(hit.label):
+                        c = a + k
+                        if k >= b - a and c in taken:
+                            break
+                        while len(chars) <= c:
+                            chars.append(" ")
+                            styles.append(base)
+                        chars[c] = ch
+                        styles[c] = self.s_mark if marked else self.s_hint
         out, cur = [], None
         for ch, style in zip(chars, styles):
             if style != cur:
@@ -1200,7 +1232,7 @@ class Overlay:
                     self.draw()
                 if fd not in ready:
                     continue
-                data = os.read(fd, 64).decode(errors="ignore")
+                data = read_keys(fd)
                 deadline = time.monotonic() + timeout
                 if self.feed(data):
                     return self.result
@@ -1356,6 +1388,7 @@ def overlay_setup(ctx, cfg, read_scrollback=_read_scrollback):
         if "meta" not in scroll and not agent_screen and needs_scrollback(reg, cfg, local, whole_screen, title):
             scroll_rows = read_scrollback(ctx["pane_id"], cfg)
             scroll["meta"] = track_scrollback(scroll_rows, cfg) if scroll_rows else {}
+            ctx["sb"] = 1   # logged as sb=1: this run read the scrollback
         scroll_meta = scroll.get("meta", {})
         # If the command that produced the visible output scrolled off the top, recover it from scrollback
         if not whole_screen and not reg.command and scroll_meta.get("command"):
@@ -1407,7 +1440,7 @@ def overlay():
         except OSError:
             ms = ""
         log(f"pane={ctx['pane_id']} region={region.start}-{region.end} cmd={region.command!r} "
-            f"dir={region.dir!r} base={base!r} local={bool(local_cwd)} hits={len(hits)}{ms}")
+            f"dir={region.dir!r} base={base!r} local={bool(local_cwd)} hits={len(hits)} sb={ctx.get('sb', 0)}{ms}")
 
     ui = Overlay(rows, region, hits, ctx, cfg, recompute=build,
                  base=base, whole_screen=whole, use_abs=cfg["use_ps1"], mode="paths", on_first_draw=first_draw)
