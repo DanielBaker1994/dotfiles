@@ -897,7 +897,7 @@ rex.action{ name = "screen_file_open", title = "Screen to File (open)",
   run = function(ctx)
     local f = os.tmpname() .. ".txt"
     local screen = rex.block.call("com.superlogical.terminal", "format", { block_id = ctx.block_id, area = { from = { tag = "active", x = 0, y = 0 } } })
-    local h = io.open(f, "w"); h:write(type(screen) == "table" and (screen.text or "") or tostring(screen or "")); h:close()
+    local h = io.open(f, "w"); h:write(type(screen) == "table" and (screen.content or "") or tostring(screen or "")); h:close()
     rex.exec({ "/usr/bin/open", f })
   end }
 rex.bind("shift+cmd+j", "scrollback_file_paste")
