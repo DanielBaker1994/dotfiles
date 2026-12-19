@@ -678,5 +678,150 @@ class ModesAndActionsTest(unittest.TestCase):
         self.assertEqual(got2.copy, "/var/log")
 
 
+class MultiSelectTest(unittest.TestCase):
+    """Alt+label marks (ESC + letter in raw mode), plain/Shift/Enter/Esc finish; fed as bytes, no tty."""
+    ROWS = ["~/p", "(INS) ❯ ls", "a b.txt", "c.txt", "d.txt", "~/p", "(INS) ❯ "]
+
+    def ui(self):
+        rows = ["user@prod:/var/log$ ls -1", "one.log", "two.log", "three.log", "user@prod:/var/log$ "]
+        region, hits = run(rows)
+        hits = cp.assign_labels(hits, CFG["alphabet"])
+        full = {"x": 0, "y": 0, "width": 80, "height": 6}
+        self.assertEqual({h.label: h.copy for h in hits}, {"a": "/var/log/three.log", "s": "/var/log/two.log", "d": "/var/log/one.log"})
+        ui = cp.Overlay(rows, region, hits, {"rect": full, "area": full}, CFG, base="/var/log")
+        ui.picked = []
+        ui.on_pick = ui.picked.append
+        return ui
+
+    def test_alt_marks_then_plain_pick_copies_all_in_marking_order(self):
+        ui = self.ui()
+        self.assertFalse(ui.feed("\x1bd"))
+        self.assertFalse(ui.feed("\x1ba"))
+        self.assertEqual(ui.marks, ["/var/log/one.log", "/var/log/three.log"])
+        ui.update_status()
+        self.assertIn("marked(2)", ui.status_text)
+        self.assertIn("alt:mark", ui.status_text)
+        self.assertTrue(ui.feed("s"))
+        self.assertEqual(ui.result.copy, "/var/log/one.log\n/var/log/three.log\n/var/log/two.log")
+        self.assertEqual(ui.picked, [ui.result])
+        self.assertFalse(ui.paste_picked)
+
+    def test_alt_again_unmarks_and_marking_the_picked_hit_does_not_duplicate(self):
+        ui = self.ui()
+        ui.feed("\x1ba"); ui.feed("\x1ba")
+        self.assertEqual(ui.marks, [])
+        ui.feed("\x1ba")
+        self.assertTrue(ui.feed("a"))
+        self.assertEqual(ui.picked_texts, ["/var/log/three.log"])
+
+    def test_uppercase_pastes_marks_shell_quoted_on_one_line(self):
+        ui = self.ui()
+        ui.marks = ["/var/my dir/it's.log"]
+        self.assertTrue(ui.feed("S"))
+        self.assertTrue(ui.paste_picked)
+        self.assertEqual(ui.paste_text(), "'/var/my dir/it'\"'\"'s.log' /var/log/two.log")
+        self.assertEqual(ui.result.copy, "/var/my dir/it's.log\n/var/log/two.log")
+
+    def test_plain_shift_pick_without_marks_is_unchanged(self):
+        ui = self.ui()
+        self.assertTrue(ui.feed("S"))
+        self.assertEqual((ui.result.copy, ui.paste_text()), ("/var/log/two.log", "/var/log/two.log"))
+
+    def test_enter_copies_marks_only_and_is_ignored_without_marks(self):
+        ui = self.ui()
+        self.assertFalse(ui.feed("\r"))
+        ui.feed("\x1bd"); ui.feed("\x1ba")
+        self.assertTrue(ui.feed("\r"))
+        self.assertEqual(ui.result.copy, "/var/log/one.log\n/var/log/three.log")
+        self.assertFalse(ui.paste_picked)
+
+    def test_esc_cancels_everything_but_arrows_and_unknown_escapes_are_ignored(self):
+        ui = self.ui()
+        ui.feed("\x1ba")
+        for arrow in ("\x1b[A", "\x1b[1;5C", "\x1bOB", "\x1b[3~", "\x1b1"):
+            self.assertFalse(ui.feed(arrow), arrow)
+        self.assertEqual(ui.marks, ["/var/log/three.log"])
+        self.assertEqual(ui.typed, "")
+        self.assertTrue(ui.feed("\x1b"))
+        self.assertTrue(ui.cancelled)
+        self.assertIsNone(ui.result)
+        self.assertEqual(ui.picked, [])
+
+    def test_several_keys_in_one_read(self):
+        ui = self.ui()
+        self.assertFalse(ui.feed("\x1ba\x1b[A\x1bd"))
+        self.assertEqual(ui.marks, ["/var/log/three.log", "/var/log/one.log"])
+
+    def test_multi_letter_label_alt_on_first_letter_makes_the_pick_a_mark(self):
+        rows = ["user@prod:/var/log$ ls -1"] + [f"f{i:02d}.log" for i in range(30)] + ["user@prod:/var/log$ "]
+        region, hits = run(rows)
+        hits = cp.assign_labels(hits, CFG["alphabet"])
+        full = {"x": 0, "y": 0, "width": 80, "height": 40}
+        ui = cp.Overlay(rows, region, hits, {"rect": full, "area": full}, CFG, base="/var/log")
+        two = next(h for h in hits if len(h.label) == 2)
+        self.assertFalse(ui.feed("\x1b" + two.label[0]))
+        self.assertTrue(ui.mark_pending)
+        self.assertFalse(ui.feed(two.label[1]))     # completes the label: marks, doesn't finish
+        self.assertEqual(ui.marks, [two.copy])
+        self.assertEqual((ui.typed, ui.mark_pending), ("", False))
+
+    def test_marks_survive_mode_switch_and_tab(self):
+        ui = self.ui()
+        ui.recompute = lambda mode, whole, use_abs: (ui.region, ui.hits, ui.base)
+        ui.feed("\x1ba")
+        ui.feed("\t"); ui.feed("2"); ui.feed("/")
+        self.assertEqual(ui.marks, ["/var/log/three.log"])
+
+    def test_marked_hit_is_drawn_in_the_mark_style(self):
+        ui = self.ui()
+        ui.feed("\x1ba")
+        self.assertIn(ui.s_mark, ui.styled_row(3))
+        self.assertNotIn(ui.s_mark, ui.styled_row(1))
+
+
+class LazyScrollbackTest(unittest.TestCase):
+    """overlay_setup reads the scrollback (a rex call) only when it can change the answer."""
+
+    def setup(self, screen, **ctx):
+        calls = []
+        c = {"session": "s", "pane_id": "b", "frac": [0, 0, 1, 1], "rows": 24, "columns": 80,
+             "process_ok": True, "argv0": "zsh", "cwd": "/home/me/p", "title": "", "screen": "\n".join(screen)}
+        c.update(ctx)
+        with mock.patch.object(cp.os, "get_terminal_size", return_value=os.terminal_size((80, 24))):
+            out = cp.overlay_setup(c, CFG, read_scrollback=lambda pane, cfg: calls.append(pane) or [])
+        return calls, out
+
+    def test_local_with_command_on_screen_reads_nothing(self):
+        calls, (_, _, region, hits, *_rest) = self.setup(["~/p", "(INS) ❯ ls", "a.txt", "~/p", "(INS) ❯ "])
+        self.assertEqual(calls, [])
+        self.assertEqual(region.command, "ls")
+        self.assertEqual(len(hits), 1)
+
+    def test_command_scrolled_off_reads_scrollback_once(self):
+        calls, _ = self.setup(["a.txt", "b.txt", "~/p", "(INS) ❯ "])
+        self.assertEqual(calls, ["b"])
+
+    def test_remote_with_absolute_prompt_dir_reads_nothing(self):
+        calls, (_, _, region, hits, base, *_rest) = self.setup(
+            ["user@prod:/var/log$ ls", "app.log", "user@prod:/var/log$ "], argv0="ssh")
+        self.assertEqual((calls, base), ([], "/var/log"))
+
+    def test_remote_basename_only_prompt_reads_scrollback(self):
+        calls, _ = self.setup(["[user@prod log]$ ls", "app.log", "[user@prod log]$ "], argv0="ssh")
+        self.assertEqual(calls, ["b"])
+
+    def test_remote_tilde_prompt_reads_scrollback_for_home(self):
+        calls, _ = self.setup(["user@prod:~$ ls", "app.log", "user@prod:~$ "], argv0="ssh")
+        self.assertEqual(calls, ["b"])
+
+    def test_unknown_process_counts_as_remote(self):
+        calls, _ = self.setup(["[user@prod log]$ ls", "app.log", "[user@prod log]$ "], process_ok=False)
+        self.assertEqual(calls, ["b"])
+
+    def test_screen_text_lines_are_stripped_like_pane_read(self):
+        _, (rows, *_rest) = self.setup(["~/p ", "(INS) ❯ ls  ", "a.txt", "~/p", "(INS) ❯ "])
+        self.assertEqual(rows[:2], ["~/p", "(INS) ❯ ls"])
+
+
 if __name__ == "__main__":
     unittest.main()

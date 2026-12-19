@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """copy-path — Rex prefix+f / prefix+y / prefix+F: copy paths, tokens, lines, and command output.
 
-  copy-path.py open SESSION BLOCK         prefix+f: hint overlay over BLOCK (a float over the tab)
-  copy-path.py overlay                    the overlay itself (started by open, ctx in $COPY_PATH_CTX)
+  copy-path.py overlay                    prefix+f: hint overlay; rex/init.lua gathers the pane's screen/cwd/title/rect into
+                                          the file $COPY_PATH_CTX and opens this as a float, so no rex call is made here
+                                          unless the scrollback can change the answer (command scrolled off, or a remote
+                                          pane whose dir the prompt doesn't show). Letters copy; Shift+letter pastes;
+                                          Alt+letter marks several (marks + a plain pick copy newline-joined, marks +
+                                          Shift pick paste shell-quoted; Enter copies the marks; Esc cancels)
   copy-path.py copy-output SESSION BLOCK  prefix+y: copy the last command's full unwrapped output
   copy-path.py grab SESSION BLOCK         prefix+F: fzf scrollback grabber (paths, tokens, lines)
 
@@ -27,7 +31,8 @@ import tty
 import unicodedata
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-CTX_ENV = "COPY_PATH_CTX"
+CTX_ENV = "COPY_PATH_CTX"   # path of the context file rex/init.lua wrote
+STAMP = "~/Library/Caches/dotfiles/copy-path.stamp"   # mtime = the key press
 
 # Leading prompt prefixes: vi-mode "(INS) ", "(venv) ", "[prod] ", "[12:34:56] ",
 # "[2026-12-05 12:34:56] ", "[0] ", or bare timestamps "12:34:56 ".
@@ -101,7 +106,8 @@ DEFAULTS = {
     "check_exists": False,
     "alphabet": "asdfghjklwertyuiopzxcvbnm",
     "style": {"hint_fg": "#1e1e2e", "hint_bg": "#f9e2af", "match_fg": "#f9e2af",
-              "dim_fg": "#6c7086", "status_fg": "#cdd6f4", "status_bg": "#313244"},
+              "dim_fg": "#6c7086", "status_fg": "#cdd6f4", "status_bg": "#313244",
+              "mark_fg": "#1e1e2e", "mark_bg": "#a6e3a1"},
 }
 
 
@@ -196,52 +202,8 @@ def read_rows(unwrap, lines=None):
     return rows[-lines:] if lines else rows
 
 
-def visible_rows():
-    size = block_call("size")
-    return read_rows(False, size["rows"]), size
-
-
 def send_text(text):
     rex("send", "-s", TARGET[0], "-b", TARGET[1], text)
-
-
-def window_of(session, block):
-    view = rexj("session", "inspect", session, "--json")
-    for w in view["windows"]:
-        for layer in w.get("layers") or []:
-            if layer.get("kind") != "tiled":
-                continue
-            def walk(node):
-                if "block_id" in node:
-                    return node["rect"] if node["block_id"] == block else None
-                sp = node.get("split") or {}
-                return walk(sp.get("before", {})) or walk(sp.get("after", {})) if sp else None
-            rect = walk(layer["layout"])
-            if rect:
-                return w["window_id"], rect
-    return None, None
-
-
-def new_float(window, bounds, command, env=None, focus=True, label="copy-path"):
-    opts = {"command": command, "exit": {"on_completion": True}}
-    if env:
-        opts["env"] = env
-    rexj("api", "call", "-s", TARGET[0], "session.new_layer", json.dumps({
-        "session_id": TARGET[0], "window_id": window, "bounds": bounds, "focus": focus,
-        "layout": {"block": {"flavor": "com.superlogical.terminal.shell", "label": label, "options": opts}}}))
-
-
-def open_overlay():
-    """prefix+f: a float over the whole tab; the overlay draws BLOCK's screen with hints at BLOCK's place."""
-    cfg = load_config()
-    window, rect = window_of(*TARGET)
-    if not window:
-        raise RuntimeError("pane not found in its session")
-    zoomed = False
-    ctx = {"session": TARGET[0], "pane_id": TARGET[1], "frac": rect if not zoomed else [0, 0, 1, 1]}
-    cwd, title = pane_info()
-    ctx.update(cwd=cwd, title=title, agent=None, local=not is_remote(TARGET[1], cfg))
-    new_float(window, [0, 0, 1, 1], [os.path.realpath(__file__), "overlay"], env={CTX_ENV: json.dumps(ctx)})
 
 
 # ---------------------------------------------------------------------------
@@ -1013,7 +975,7 @@ MODES = {"1": "paths", "2": "net", "3": "ids", "4": "lines"}
 
 class Overlay:
     def __init__(self, rows, region, hits, ctx, cfg, recompute=None,
-                 base=None, whole_screen=False, use_abs=None, mode="paths"):
+                 base=None, whole_screen=False, use_abs=None, mode="paths", on_first_draw=None):
         self.rows, self.region, self.hits, self.cfg = rows, region, hits, cfg
         self.rect, self.area = ctx["rect"], ctx["area"]
         self.recompute = recompute
@@ -1023,12 +985,21 @@ class Overlay:
         self.mode = mode
         self.typed = ""
         self.paste_picked = False
+        self.marks = []             # copied texts marked with Alt+label, in marking order
+        self.mark_pending = False   # Alt was used in the label being typed: its completion marks instead of picking
+        self.picked_texts = []      # what the finishing key chose (marks + hit)
+        self.result = None          # the finishing Hit (its .copy is the newline-joined picked_texts)
+        self.cancelled = False
+        self.on_first_draw = on_first_draw
+        self.on_pick = None
         st = cfg["style"]
         self.s_dim = f"\x1b[{sgr_color(st['dim_fg'], 3)}m"
         self.s_match = f"\x1b[1;{sgr_color(st['match_fg'], 3)}m"
         self.s_hint = f"\x1b[1;{sgr_color(st['hint_fg'], 3)};{sgr_color(st['hint_bg'], 4)}m"
         self.s_status = f"\x1b[{sgr_color(st['status_fg'], 3)};{sgr_color(st['status_bg'], 4)}m"
-        self.status_text = ""
+        self.s_mark = f"\x1b[1;{sgr_color(st['mark_fg'], 3)};{sgr_color(st['mark_bg'], 4)}m"
+        self.s_marked = f"\x1b[1;{sgr_color(st['mark_bg'], 3)}m"
+        self.status_text = self.status_short = ""
 
     def live(self):
         return [h for h in self.hits if h.label.startswith(self.typed)]
@@ -1038,16 +1009,19 @@ class Overlay:
         base = "" if self.region.start <= r < self.region.end else self.s_dim
         styles = [base] * len(row)
         chars = list(row)
-        for hit in self.live():
+        for hit in self.hits:
+            marked = hit.copy in self.marks
+            if not marked and not hit.label.startswith(self.typed):
+                continue
             for i, (hr, a, b) in enumerate(hit.spans):
                 if hr != r:
                     continue
                 for c in range(a, b):
-                    styles[c] = self.s_match
+                    styles[c] = self.s_marked if marked else self.s_match
                 if i == 0:
                     for k, ch in enumerate(hit.label[:b - a]):
                         chars[a + k] = ch
-                        styles[a + k] = self.s_hint
+                        styles[a + k] = self.s_mark if marked else self.s_hint
         out, cur = [], None
         for ch, style in zip(chars, styles):
             if style != cur:
@@ -1072,7 +1046,7 @@ class Overlay:
         # full-tab pane: after the text on its last row, else bottom-right overlay
         last = self.rows[rect["height"] - 1] if len(self.rows) >= rect["height"] else ""
         col = display_width(last) + 3
-        if rect["width"] - col >= 20:
+        if rect["width"] - col >= len(self.status_text) + 2:
             return rect["height"], col, rect["width"] - col
         width = min(rect["width"], len(self.status_text) + 2)
         return rect["height"], max(1, rect["width"] - width + 1), width
@@ -1085,10 +1059,16 @@ class Overlay:
         pos = self.status_pos()
         if pos and self.status_text:
             row, col, width = pos
-            text = f" {self.status_text} "[:max(0, width)]
+            text = f" {self.status_text} "
+            if len(text) > width:
+                text = f" {self.status_short} "
+            text = text[:max(0, width)]
             out.append(f"\x1b[{row};{col}H{self.s_status}{text}\x1b[0m")
         sys.stdout.write("".join(out))
         sys.stdout.flush()
+        if self.on_first_draw:
+            callback, self.on_first_draw = self.on_first_draw, None
+            callback()
 
     def _refresh(self):
         if not self.recompute:
@@ -1096,10 +1076,104 @@ class Overlay:
         self.region, self.hits, self.base = self.recompute(self.mode, self.whole_screen, self.use_abs)
         self.typed = ""
         self.paste_picked = False
+        self.mark_pending = False
+
+    def paste_text(self):
+        """What a Shift pick types into the pane: one text raw, several shell-quoted on one line."""
+        return " ".join(shlex.quote(t) for t in self.picked_texts) if len(self.picked_texts) > 1 else self.picked_texts[0]
+
+    def finish(self, hit):
+        """Plain/Shift pick (or Enter with hit=None): the marks plus the hit, in marking order, are the answer."""
+        texts = list(self.marks)
+        if hit is not None and hit.copy not in texts:
+            texts.append(hit.copy)
+        self.picked_texts = texts
+        self.result = Hit("\n".join(texts), "\n".join(texts)) if len(texts) > 1 or hit is None else hit
+        if self.on_pick:
+            self.on_pick(self.result)
+        return True
+
+    def toggle_mark(self, hit):
+        if hit.copy in self.marks:
+            self.marks.remove(hit.copy)
+        else:
+            self.marks.append(hit.copy)
+
+    def feed(self, data):
+        """Handle one read of key bytes. True = finished (self.result is the pick, None if cancelled)."""
+        if data in ("\x1b", "\x03", "\x1b\x1b"):
+            log(f"closed: key {data!r}")
+            self.cancelled = True
+            return True
+        i = 0
+        while i < len(data):
+            ch = data[i]
+            i += 1
+            if ch == "\x1b":
+                # Alt+letter arrives as ESC + letter; ESC [ … / ESC O x are arrow keys etc. (ignored)
+                nxt = data[i:i + 1]
+                if nxt == "[":
+                    i += 1
+                    while i < len(data) and not ("@" <= data[i] <= "~"):
+                        i += 1
+                    i += 1
+                elif nxt == "O" and i + 1 < len(data):
+                    i += 2
+                elif nxt.isascii() and nxt.isalpha():
+                    i += 1
+                    if self.key(nxt.lower(), alt=True):
+                        return True
+                else:
+                    i += 1
+                continue
+            if self.key(ch):
+                return True
+        return False
+
+    def key(self, ch, alt=False):
+        """One key. True = finished."""
+        if ch in ("\x7f", "\x08"):
+            self.typed = self.typed[:-1]
+            if not self.typed:
+                self.paste_picked = self.mark_pending = False
+            return False
+        if ch in ("\r", "\n"):
+            return self.finish(None) if self.marks else False
+        if ch == "\t" and self.recompute:
+            self.whole_screen = not self.whole_screen
+            self._refresh()
+            return False
+        if ch == "/" and self.recompute and self.mode == "paths":
+            self.use_abs = not self.use_abs
+            self._refresh()
+            return False
+        if ch == "." and (self.base or self.region.dir):
+            return self.finish(Hit(self.base or self.region.dir, self.base or self.region.dir))
+        if ch in MODES and self.recompute:
+            self.mode = MODES[ch]
+            self._refresh()
+            return False
+        low = ch.lower()
+        if not any(h.label.startswith(self.typed + low) for h in self.hits):
+            return False
+        self.typed += low
+        if ch.isupper():
+            self.paste_picked = True
+        if alt:
+            self.mark_pending = True
+        picked = [h for h in self.hits if h.label == self.typed]
+        if not picked:
+            return False
+        if self.mark_pending:   # Alt in the label: mark/unmark and go on
+            self.toggle_mark(picked[0])
+            self.typed, self.mark_pending, self.paste_picked = "", False, False
+            return False
+        return self.finish(picked[0])
 
     def run(self, on_pick=None):
         """Hint loop → the picked Hit, or None (Esc, Ctrl-C, timeout).
-        on_pick(hit) runs the moment a label completes; the overlay then exits."""
+        on_pick(hit) runs the moment a pick completes; the overlay then exits."""
+        self.on_pick = on_pick
         fd = sys.stdin.fileno()
         saved = termios.tcgetattr(fd)
         wake_r, wake_w = os.pipe()
@@ -1128,44 +1202,8 @@ class Overlay:
                     continue
                 data = os.read(fd, 64).decode(errors="ignore")
                 deadline = time.monotonic() + timeout
-                if data in ("\x1b", "\x03") or data == "\x1b\x1b":
-                    log(f"closed: key {data!r}")
-                    return None
-                if data.startswith("\x1b"):
-                    continue   # arrow keys etc.
-                for ch in data:
-                    if ch in ("\x7f", "\x08"):
-                        self.typed = self.typed[:-1]
-                        if not self.typed:
-                            self.paste_picked = False
-                        continue
-                    if ch == "\t" and self.recompute:
-                        self.whole_screen = not self.whole_screen
-                        self._refresh()
-                        continue
-                    if ch == "/" and self.recompute and self.mode == "paths":
-                        self.use_abs = not self.use_abs
-                        self._refresh()
-                        continue
-                    if ch == "." and (self.base or self.region.dir):
-                        pwd_hit = Hit(self.base or self.region.dir, self.base or self.region.dir)
-                        if on_pick:
-                            on_pick(pwd_hit)
-                        return pwd_hit
-                    if ch in MODES and self.recompute:
-                        self.mode = MODES[ch]
-                        self._refresh()
-                        continue
-                    if ch.isupper():
-                        self.paste_picked = True
-                    low = ch.lower()
-                    if any(h.label.startswith(self.typed + low) for h in self.hits):
-                        self.typed += low
-                    picked = [h for h in self.hits if h.label == self.typed]
-                    if picked:
-                        if on_pick:
-                            on_pick(picked[0])
-                        return picked[0]
+                if self.feed(data):
+                    return self.result
                 self.update_status()
                 self.draw()
         finally:
@@ -1178,12 +1216,15 @@ class Overlay:
         where = self.base or self.region.dir or "?"
         scope_tag = "all" if self.whole_screen else "out"
         parts = [f"{self.mode}({n})", scope_tag]
+        if self.marks:
+            parts.insert(1, f"marked({len(self.marks)})")
         if self.mode == "paths":
             parts.append("abs" if self.use_abs else "raw")
         parts.append(where)
+        self.status_short = " ".join(parts[:-1] + ["tab:all /:raw .:pwd 1-4:mode alt:mark SHIFT:paste"])   # no dir, tight: for narrow panes
         if self.typed:
             parts.append(f"[{self.typed}]")
-        parts.append("tab:all /:raw .:pwd 1-4:mode SHIFT:paste")
+        parts.append("tab:all /:raw .:pwd 1-4:mode alt:mark SHIFT:paste")
         self.status_text = " · ".join(parts)
 
 
@@ -1281,31 +1322,41 @@ def _read_scrollback(pane_id, cfg):
         return []
 
 
-def overlay():
-    cfg = load_config()
-    ctx = json.loads(os.environ.get(CTX_ENV) or "null")
-    global TARGET
-    TARGET = (ctx["session"], ctx["pane_id"])
-    pane_id = ctx["pane_id"]
-    rows, size = visible_rows()
-    # the float covers the tab: place the pane's rows where the pane is (frac = its [x, y, w, h] in the tab)
+def needs_scrollback(region, cfg, local, whole_screen, title):
+    """Only the scrollback can add what the screen lacks: the command that scrolled off the top
+    (local or remote), or the dir of a remote pane whose prompt doesn't show an absolute one."""
+    if not whole_screen and not region.command:
+        return True
+    if local:
+        return False
+    base, _ = compute_base(region, cfg, local_cwd=None, title=title)
+    return not (base and base.startswith("/"))
+
+
+def overlay_setup(ctx, cfg, read_scrollback=_read_scrollback):
+    """The overlay's state from the context rex/init.lua gathered (no rex call unless read_scrollback runs, lazily).
+    -> (rows, build, region, hits, base, whole, local_cwd, ctx)"""
     cols, lines = os.get_terminal_size()
     fx, fy, _, _ = ctx["frac"]
     x, y = round(fx * cols), round(fy * lines)
+    # the float covers the tab: place the pane's rows where the pane is (frac = its [x, y, w, h] in the tab)
     ctx["area"] = {"x": 0, "y": 0, "width": cols, "height": lines}
-    ctx["rect"] = {"x": x, "y": y, "width": min(size["columns"], cols - x), "height": min(size["rows"], lines - y)}
-    rows = rows[-ctx["rect"]["height"]:]
-    wrap_width = max(1, size["columns"])
-    local_cwd = ctx.get("cwd") if ctx.get("local") else None
+    ctx["rect"] = {"x": x, "y": y, "width": min(ctx["columns"], cols - x), "height": min(ctx["rows"], lines - y)}
+    rows = [r.rstrip() for r in (ctx.get("screen") or "").split("\n")][:ctx["rect"]["height"]]
+    wrap_width = max(1, ctx["columns"])
+    # an unknown foreground process counts as remote: don't trust the local cwd / $HOME
+    local = bool(ctx.get("process_ok")) and os.path.basename(ctx.get("argv0") or "") not in cfg["remote_commands"]
+    local_cwd = ctx.get("cwd") if local else None
     title = ctx.get("title")
     agent_screen = bool(ctx.get("agent"))
-
-    # Read recent unwrapped scrollback once for scrolled-off command recovery & remote pwd/cd tracking
-    scroll_rows = _read_scrollback(pane_id, cfg) if not agent_screen else []
-    scroll_meta = track_scrollback(scroll_rows, cfg) if scroll_rows else {}
+    scroll = {}   # "meta" once the scrollback was read
 
     def build(mode, whole_screen, use_abs):
         reg = find_region(rows, cfg, whole_screen=whole_screen, wrap_width=wrap_width)
+        if "meta" not in scroll and not agent_screen and needs_scrollback(reg, cfg, local, whole_screen, title):
+            scroll_rows = read_scrollback(ctx["pane_id"], cfg)
+            scroll["meta"] = track_scrollback(scroll_rows, cfg) if scroll_rows else {}
+        scroll_meta = scroll.get("meta", {})
         # If the command that produced the visible output scrolled off the top, recover it from scrollback
         if not whole_screen and not reg.command and scroll_meta.get("command"):
             reg.command = scroll_meta["command"]
@@ -1331,27 +1382,51 @@ def overlay():
     if not hits and not whole:
         whole = True
         region, hits, base = build("paths", True, cfg["use_ps1"])
+    return rows, build, region, hits, base, whole, local_cwd, ctx
 
-    log(f"pane={pane_id} region={region.start}-{region.end} cmd={region.command!r} "
-        f"dir={region.dir!r} base={base!r} local={bool(local_cwd)} hits={len(hits)}")
+
+def overlay():
+    cfg = load_config()
+    ctx_path = os.environ.get(CTX_ENV) or ""
+    with open(ctx_path) as f:
+        ctx = json.load(f)
+    try:
+        os.unlink(ctx_path)
+    except OSError:
+        pass
+    global TARGET
+    TARGET = (ctx["session"], ctx["pane_id"])
+    rows, build, region, hits, base, whole, local_cwd, ctx = overlay_setup(ctx, cfg)
     if not hits and not (base or region.dir):
         toast("copy-path: nothing to hint on screen")
         return
 
+    def first_draw():
+        try:   # key press -> first draw, from the stamp file rex/init.lua touched at the key press
+            ms = f" ms={(time.time() - os.stat(os.path.expanduser(STAMP)).st_mtime) * 1000:.0f}"
+        except OSError:
+            ms = ""
+        log(f"pane={ctx['pane_id']} region={region.start}-{region.end} cmd={region.command!r} "
+            f"dir={region.dir!r} base={base!r} local={bool(local_cwd)} hits={len(hits)}{ms}")
+
     ui = Overlay(rows, region, hits, ctx, cfg, recompute=build,
-                 base=base, whole_screen=whole, use_abs=cfg["use_ps1"], mode="paths")
+                 base=base, whole_screen=whole, use_abs=cfg["use_ps1"], mode="paths", on_first_draw=first_draw)
     ui.update_status()
     picked = ui.run(on_pick=lambda hit: copy_text(hit.copy))
     if picked:
+        n = len(ui.picked_texts)
         if ui.paste_picked:
             try:
-                send_text(picked.copy)
+                send_text(ui.paste_text())
             except Exception as e:
                 log(f"send_text: {e}")
         if cfg.get("toast_copied", True):
             verb = "Pasted" if ui.paste_picked else "Copied"
-            shown = picked.copy if len(picked.copy) <= 72 else "…" + picked.copy[-71:]
-            toast(f"{verb}: {shown}")
+            if n > 1:
+                toast(f"{verb} {n} {'paths' if ui.mode == 'paths' else 'items'}")
+            else:
+                shown = picked.copy if len(picked.copy) <= 72 else "…" + picked.copy[-71:]
+                toast(f"{verb}: {shown}")
 
 
 # ---------------------------------------------------------------------------
@@ -1546,9 +1621,7 @@ def main():
         arg = sys.argv[1:]
         if len(arg) == 3:
             TARGET = (arg[1], arg[2])
-        if arg[:1] == ["open"]:
-            open_overlay()
-        elif arg[:1] == ["copy-output"]:
+        if arg[:1] == ["copy-output"]:
             copy_output()
         elif arg[:1] == ["grab"]:
             return grab_scrollback()

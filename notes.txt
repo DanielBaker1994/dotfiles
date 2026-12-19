@@ -53,7 +53,7 @@ Tabs: numbered along the top for the active session (rex/tabs.lua); a pane runni
 | `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session |
 | `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session |
 | `,` `.` `$` | rename tab / pane / session |
-| `f` `y` `F` `e` | hint+copy paths (rex/copy-path.py) / copy last output / fzf scrollback grab / scrollback in nvim |
+| `f` `y` `F` `e` | hint+copy paths, alt+letter marks several (rex/copy-path.py) / copy last output / fzf scrollback grab / scrollback in nvim |
 | `-` `\|` `z` `!` `x` `r` | split down / right (uses 1-slot warm shell pool `shell@warm`), zoom, pane to new tab, close pane, resize mode |
 | `/` | this tab's scratch terminal (uses warm shell pool on first open; detaches on hide so it keeps running); palette is `cmd+shift+p` ("! Git Push": `push -u` the pane's repo, asks before `--force-with-lease`) |
 | `space` `backspace` | cycle layout columns → rows → main-left (then rotate) |

@@ -68,3 +68,5 @@ match_fg  = "#f9e2af"
 dim_fg    = "#6c7086"
 status_fg = "#cdd6f4"
 status_bg = "#313244"
+mark_fg   = "#1e1e2e"   # Alt+label marked hints
+mark_bg   = "#a6e3a1"

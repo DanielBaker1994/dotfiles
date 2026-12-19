@@ -762,7 +762,51 @@ rex.bind("ctrl+b>/", "scratch")
 
 -- prefix+f hint paths/URLs/ids on screen (letters copy, shift+letter pastes); prefix+y copy last output;
 -- prefix+F fzf over scrollback (enter copy, ^o paste); prefix+e scrollback in nvim
-rex.action{ name = "copy_path", title = "Copy Path (hints)", run = function(ctx) bg({ COPY, "open", ctx.session_id, ctx.block_id }) end }
+-- prefix+f: gather the pane's context here (in-process calls, ~1 ms each), write it to one cache file (the screen
+-- text is too big for env), open the float running `copy-path.py overlay` (it reads + deletes the file).
+-- The stamp file's mtime is the key-press time: the overlay logs ms=<stamp -> first draw>.
+local COPY_CTX = HOME .. "/Library/Caches/dotfiles/copy-path.ctx.json"
+local COPY_STAMP = HOME .. "/Library/Caches/dotfiles/copy-path.stamp"
+
+-- the pane's window and [x, y, w, h] (fractions of the tab) in its tiled layer
+local function tiled_rect(view, block_id)
+  local function walk(n)
+    if n.block_id then return n.block_id == block_id and n.rect or nil end
+    local sp = n.split
+    return sp and (walk(sp.before or {}) or walk(sp.after or {})) or nil
+  end
+  for _, w in ipairs(view.windows or {}) do
+    for _, layer in ipairs(w.layers or {}) do
+      local rect = layer.kind == "tiled" and layer.layout and walk(layer.layout)
+      if rect then return w.window_id, rect end
+    end
+  end
+end
+
+rex.action{ name = "copy_path", title = "Copy Path (hints)", run = function(ctx)
+  local st = io.open(COPY_STAMP, "w"); if st then st:close() end
+  local sid, bid = ctx.session_id, ctx.block_id
+  local wid, rect = tiled_rect(assert(rex.session.view{ session_id = sid }), bid)
+  if not wid then return end
+  local function call(m, a) a = a or {}; a.block_id = bid; return rex.block.call(TERM, m, a) end
+  local proc, title, size = call("process"), call("title"), call("size")
+  local screen = call("format", { area = { from = { tag = "active", x = 0, y = 0 } } })
+  local fg = proc and proc.foreground or {}
+  local h = assert(io.open(COPY_CTX, "w"))
+  h:write(rex.json.encode({
+    session = sid, pane_id = bid, frac = rect, process_ok = proc ~= nil,
+    argv0 = fg.argv0 or fg.name or "", cwd = fg.cwd or (proc and proc.child and proc.child.cwd),
+    title = title and title.title, rows = size.rows, columns = size.columns, screen = screen and screen.content or "",
+  }))
+  h:close()
+  assert(rex.session.new_layer{
+    session_id = sid, window_id = wid, focus = true, bounds = { 0, 0, 1, 1 },
+    layout = rex.layout.block{ flavor = TERM_SHELL, label = "copy-path", options = {
+      command = { COPY, "overlay" }, shell = "none", exit = { on_completion = true },
+      env = { PATH = ENV.env.PATH, COPY_PATH_CTX = COPY_CTX },
+    } },
+  })
+end }
 rex.action{ name = "copy_output", title = "Copy Last Command Output", run = function(ctx) bg({ COPY, "copy-output", ctx.session_id, ctx.block_id }) end }
 rex.action{ name = "grab_scrollback", title = "Grab from Scrollback (fzf)",
   run = function(ctx) popup(ctx, "grab", { COPY, "grab", ctx.session_id, ctx.block_id }) end }
