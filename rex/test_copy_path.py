@@ -791,6 +791,15 @@ class LazyScrollbackTest(unittest.TestCase):
             out = cp.overlay_setup(c, CFG, read_scrollback=lambda pane, cfg: calls.append(pane) or [])
         return calls, out
 
+    def test_rows_are_drawn_at_the_float_origin(self):
+        """The float is exactly the pane (rex/init.lua passes the pane's rect as bounds): rows go at 0,0, whatever frac says."""
+        with mock.patch.object(cp.os, "get_terminal_size", return_value=os.terminal_size((37, 33))):
+            ctx = {"frac": [0.5, 0.25, 0.5, 0.75], "columns": 37, "rows": 33, "screen": "~/p\n(INS) ❯ ls\na.txt",
+                   "pane_id": "b", "process_ok": True, "argv0": "zsh", "cwd": "/home/me/p"}
+            cp.overlay_setup(ctx, CFG, read_scrollback=lambda *a: [])
+        self.assertEqual(ctx["rect"], {"x": 0, "y": 0, "width": 37, "height": 33})
+        self.assertEqual(ctx["area"], ctx["rect"])
+
     def test_local_with_command_on_screen_reads_nothing(self):
         calls, (_, _, region, hits, *_rest) = self.setup(["~/p", "(INS) ❯ ls", "a.txt", "~/p", "(INS) ❯ "])
         self.assertEqual(calls, [])

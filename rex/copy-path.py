@@ -1382,11 +1382,9 @@ def overlay_setup(ctx, cfg, read_scrollback=_read_scrollback):
     """The overlay's state from the context rex/init.lua gathered (no rex call unless read_scrollback runs, lazily).
     -> (rows, build, region, hits, base, whole, local_cwd, ctx)"""
     cols, lines = os.get_terminal_size()
-    fx, fy, _, _ = ctx["frac"]
-    x, y = round(fx * cols), round(fy * lines)
-    # the float covers the tab: place the pane's rows where the pane is (frac = its [x, y, w, h] in the tab)
+    # the float is exactly the pane: its terminal is the pane, rows go at 0,0
     ctx["area"] = {"x": 0, "y": 0, "width": cols, "height": lines}
-    ctx["rect"] = {"x": x, "y": y, "width": min(ctx["columns"], cols - x), "height": min(ctx["rows"], lines - y)}
+    ctx["rect"] = {"x": 0, "y": 0, "width": min(ctx["columns"], cols), "height": min(ctx["rows"], lines)}
     rows = [r.rstrip() for r in (ctx.get("screen") or "").split("\n")]
     # more rows than the pane (format also returned scrollback): the pane shows the last ones, prompt included
     rows = rows[-ctx["rect"]["height"]:] if len(rows) > ctx["rect"]["height"] else rows

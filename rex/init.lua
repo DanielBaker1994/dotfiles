@@ -768,7 +768,7 @@ rex.bind("ctrl+b>/", "scratch")
 local COPY_CTX = HOME .. "/Library/Caches/dotfiles/copy-path.ctx.json"
 local COPY_STAMP = HOME .. "/Library/Caches/dotfiles/copy-path.stamp"
 
--- the pane's window and [x, y, w, h] (fractions of the tab) in its tiled layer
+-- the pane's window and [x, y, w, h] (fractions of the tab) where it is shown (tiled layer, or whole tab when zoomed)
 local function tiled_rect(view, block_id)
   local function walk(n)
     if n.block_id then return n.block_id == block_id and n.rect or nil end
@@ -778,7 +778,8 @@ local function tiled_rect(view, block_id)
   for _, w in ipairs(view.windows or {}) do
     for _, layer in ipairs(w.layers or {}) do
       local rect = layer.kind == "tiled" and layer.layout and walk(layer.layout)
-      if rect then return w.window_id, rect end
+      -- a zoomed pane fills the window although its layout rect is unchanged
+      if rect then return w.window_id, w.tiled_zoomed_block_id == block_id and { 0, 0, 1, 1 } or rect end
     end
   end
 end
@@ -800,7 +801,7 @@ rex.action{ name = "copy_path", title = "Copy Path (hints)", run = function(ctx)
   }))
   h:close()
   assert(rex.session.new_layer{
-    session_id = sid, window_id = wid, focus = true, bounds = { 0, 0, 1, 1 },
+    session_id = sid, window_id = wid, focus = true, bounds = rect, -- exactly over the pane: the others stay untouched
     layout = rex.layout.block{ flavor = TERM_SHELL, label = "copy-path", options = {
       command = { COPY, "overlay" }, shell = "none", exit = { on_completion = true },
       env = { PATH = ENV.env.PATH, COPY_PATH_CTX = COPY_CTX },
@@ -809,7 +810,13 @@ rex.action{ name = "copy_path", title = "Copy Path (hints)", run = function(ctx)
 end }
 rex.action{ name = "copy_output", title = "Copy Last Command Output", run = function(ctx) bg({ COPY, "copy-output", ctx.session_id, ctx.block_id }) end }
 rex.action{ name = "grab_scrollback", title = "Grab from Scrollback (fzf)",
-  run = function(ctx) popup(ctx, "grab", { COPY, "grab", ctx.session_id, ctx.block_id }) end }
+  run = function(ctx)
+    -- over the pane itself (the other panes stay as they are); a pane too small for fzf gets the 88% popup
+    local wid, rect = tiled_rect(assert(rex.session.view{ session_id = ctx.session_id }), ctx.block_id)
+    local size = rex.block.call(TERM, "size", { block_id = ctx.block_id })
+    local fits = wid and size and size.columns >= 20 and size.rows >= 8
+    popup(ctx, "grab", { COPY, "grab", ctx.session_id, ctx.block_id }, fits and rect or nil)
+  end }
 rex.action{ name = "edit_scrollback", title = "Edit Scrollback in nvim",
   run = function(ctx)
     popup(ctx, "scrollback", { "/bin/bash", "-c",
