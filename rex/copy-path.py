@@ -416,11 +416,15 @@ def find_region(rows, cfg, whole_screen=False, wrap_width=None):
         return make_region(0, end, last_inp, cmd=False)
     prev_inp = inputs[-2]
     region = make_region(prev_inp[1] + 1, end, prev_inp)
-    if region.command and _parse_cd_target(region.command):
-        # `cd /var/log; ls`: the output lives where the command ended, which the next prompt shows
+    target = _parse_cd_target(region.command) if region.command else None
+    if target:
+        # `cd /var/log; ls`: the output lives where the command ended: the next prompt shows it (full path),
+        # else the cd target itself (a basename-only prompt)
         after = prompt_dir(rows, last_inp[0], cfg, joined=last_inp[3])
         if after and after.startswith(("/", "~")):
             region.dir = after
+        elif target.startswith(("/", "~")) and "$" not in target:
+            region.dir = posixpath.normpath(target) if target.startswith("/") else target
     return region
 
 

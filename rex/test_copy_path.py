@@ -840,6 +840,12 @@ class ChainedCdTest(unittest.TestCase):
         self.assertEqual(region.dir, "/var/log")
         self.assertEqual(copies(hits), ["/var/log/apache2", "/var/log/asl", "/var/log/wifi.log"])
 
+    def test_basename_prompt_takes_the_dir_from_the_cd_target(self):
+        rows = ["[admin@h ~]$ cd /var/log; pwd; ls -1", "/var/log", "apache2", "wifi.log", "[admin@h log]$ "]
+        region, hits = run(rows)
+        self.assertEqual(region.dir, "/var/log")
+        self.assertEqual(copies(hits), ["/var/log", "/var/log/apache2", "/var/log/wifi.log"])
+
     def test_chain_words_skip_cd(self):
         self.assertEqual(cp._first_pipeline_words("cd /x && ls -1 | head"), ["ls", "-1"])
         self.assertEqual(cp._first_pipeline_words("sudo ls /etc"), ["ls", "/etc"])
