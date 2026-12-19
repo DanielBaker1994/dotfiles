@@ -679,9 +679,7 @@ class ModesAndActionsTest(unittest.TestCase):
 
 
 class MultiSelectTest(unittest.TestCase):
-    """Alt+label marks (ESC + letter in raw mode), plain/Shift/Enter/Esc finish; fed as bytes, no tty."""
-    ROWS = ["~/p", "(INS) ❯ ls", "a b.txt", "c.txt", "d.txt", "~/p", "(INS) ❯ "]
-
+    """Space toggles multi mode: labels mark, Enter/Space/Shift finish; fed as keys, no tty."""
     def ui(self):
         rows = ["user@prod:/var/log$ ls -1", "one.log", "two.log", "three.log", "user@prod:/var/log$ "]
         region, hits = run(rows)
@@ -693,52 +691,69 @@ class MultiSelectTest(unittest.TestCase):
         ui.on_pick = ui.picked.append
         return ui
 
-    def test_alt_marks_then_plain_pick_copies_all_in_marking_order(self):
+    def test_outside_multi_a_label_picks_and_enter_does_nothing(self):
         ui = self.ui()
-        self.assertFalse(ui.feed("\x1bd"))
-        self.assertFalse(ui.feed("\x1ba"))
+        self.assertFalse(ui.feed("\r"))
+        self.assertTrue(ui.feed("a"))
+        self.assertEqual(ui.result.copy, "/var/log/three.log")
+
+    def test_space_marks_in_order_and_stays_open_then_enter_copies(self):
+        ui = self.ui()
+        self.assertFalse(ui.feed(" "))
+        self.assertFalse(ui.feed("d"))
+        self.assertFalse(ui.feed("a"))
         self.assertEqual(ui.marks, ["/var/log/one.log", "/var/log/three.log"])
         ui.update_status()
+        self.assertIn("multi", ui.status_text)
         self.assertIn("marked(2)", ui.status_text)
-        self.assertIn("alt:mark", ui.status_text)
-        self.assertTrue(ui.feed("s"))
-        self.assertEqual(ui.result.copy, "/var/log/one.log\n/var/log/three.log\n/var/log/two.log")
-        self.assertEqual(ui.picked, [ui.result])
+        self.assertIn("space:multi", ui.status_text)
+        self.assertTrue(ui.feed("\r"))
+        self.assertEqual(ui.result.copy, "/var/log/one.log\n/var/log/three.log")
         self.assertFalse(ui.paste_picked)
+        self.assertEqual(ui.picked, [ui.result])
 
-    def test_alt_again_unmarks_and_marking_the_picked_hit_does_not_duplicate(self):
+    def test_space_with_marks_finishes_and_without_marks_leaves_multi(self):
         ui = self.ui()
-        ui.feed("\x1ba"); ui.feed("\x1ba")
+        ui.feed(" ")
+        self.assertFalse(ui.feed(" "))
+        self.assertFalse(ui.multi)
+        self.assertTrue(ui.feed("a"))          # plain pick again
+        ui = self.ui()
+        ui.feed(" "); ui.feed("s"); ui.feed("a")
+        self.assertTrue(ui.feed(" "))
+        self.assertEqual(ui.result.copy, "/var/log/two.log\n/var/log/three.log")
+
+    def test_label_again_unmarks_and_enter_without_marks_is_ignored(self):
+        ui = self.ui()
+        ui.feed(" "); ui.feed("a"); ui.feed("a")
         self.assertEqual(ui.marks, [])
-        ui.feed("\x1ba")
-        self.assertTrue(ui.feed("a"))
-        self.assertEqual(ui.picked_texts, ["/var/log/three.log"])
+        self.assertFalse(ui.feed("\r"))
+        self.assertTrue(ui.multi)
 
-    def test_uppercase_pastes_marks_shell_quoted_on_one_line(self):
+    def test_shift_label_in_multi_marks_it_and_pastes_quoted_on_one_line(self):
         ui = self.ui()
+        ui.feed(" ")
         ui.marks = ["/var/my dir/it's.log"]
         self.assertTrue(ui.feed("S"))
         self.assertTrue(ui.paste_picked)
         self.assertEqual(ui.paste_text(), "'/var/my dir/it'\"'\"'s.log' /var/log/two.log")
         self.assertEqual(ui.result.copy, "/var/my dir/it's.log\n/var/log/two.log")
 
-    def test_plain_shift_pick_without_marks_is_unchanged(self):
+    def test_shift_label_already_marked_does_not_duplicate(self):
+        ui = self.ui()
+        ui.feed(" "); ui.feed("a")
+        self.assertTrue(ui.feed("A"))
+        self.assertEqual(ui.picked_texts, ["/var/log/three.log"])
+
+    def test_plain_shift_pick_outside_multi_is_unchanged(self):
         ui = self.ui()
         self.assertTrue(ui.feed("S"))
         self.assertEqual((ui.result.copy, ui.paste_text()), ("/var/log/two.log", "/var/log/two.log"))
 
-    def test_enter_copies_marks_only_and_is_ignored_without_marks(self):
-        ui = self.ui()
-        self.assertFalse(ui.feed("\r"))
-        ui.feed("\x1bd"); ui.feed("\x1ba")
-        self.assertTrue(ui.feed("\r"))
-        self.assertEqual(ui.result.copy, "/var/log/one.log\n/var/log/three.log")
-        self.assertFalse(ui.paste_picked)
-
     def test_esc_cancels_everything_but_arrows_and_unknown_escapes_are_ignored(self):
         ui = self.ui()
-        ui.feed("\x1ba")
-        for arrow in ("\x1b[A", "\x1b[1;5C", "\x1bOB", "\x1b[3~", "\x1b1"):
+        ui.feed(" "); ui.feed("a")
+        for arrow in ("\x1b[A", "\x1b[1;5C", "\x1bOB", "\x1b[3~", "\x1b1", "\x1ba"):
             self.assertFalse(ui.feed(arrow), arrow)
         self.assertEqual(ui.marks, ["/var/log/three.log"])
         self.assertEqual(ui.typed, "")
@@ -749,32 +764,35 @@ class MultiSelectTest(unittest.TestCase):
 
     def test_several_keys_in_one_read(self):
         ui = self.ui()
-        self.assertFalse(ui.feed("\x1ba\x1b[A\x1bd"))
+        self.assertFalse(ui.feed(" a\x1b[Ad"))
         self.assertEqual(ui.marks, ["/var/log/three.log", "/var/log/one.log"])
+        self.assertTrue(ui.feed("\r"))
 
-    def test_multi_letter_label_alt_on_first_letter_makes_the_pick_a_mark(self):
+    def test_multi_letter_label_marks_on_completion(self):
         rows = ["user@prod:/var/log$ ls -1"] + [f"f{i:02d}.log" for i in range(30)] + ["user@prod:/var/log$ "]
         region, hits = run(rows)
         hits = cp.assign_labels(hits, CFG["alphabet"])
         full = {"x": 0, "y": 0, "width": 80, "height": 40}
         ui = cp.Overlay(rows, region, hits, {"rect": full, "area": full}, CFG, base="/var/log")
         two = next(h for h in hits if len(h.label) == 2)
-        self.assertFalse(ui.feed("\x1b" + two.label[0]))
-        self.assertTrue(ui.mark_pending)
+        ui.feed(" ")
+        self.assertFalse(ui.feed(two.label[0]))
+        self.assertEqual(ui.typed, two.label[0])
         self.assertFalse(ui.feed(two.label[1]))     # completes the label: marks, doesn't finish
         self.assertEqual(ui.marks, [two.copy])
-        self.assertEqual((ui.typed, ui.mark_pending), ("", False))
+        self.assertEqual((ui.typed, ui.multi), ("", True))
 
     def test_marks_survive_mode_switch_and_tab(self):
         ui = self.ui()
         ui.recompute = lambda mode, whole, use_abs: (ui.region, ui.hits, ui.base)
-        ui.feed("\x1ba")
+        ui.feed(" "); ui.feed("a")
         ui.feed("\t"); ui.feed("2"); ui.feed("/")
         self.assertEqual(ui.marks, ["/var/log/three.log"])
+        self.assertTrue(ui.multi)
 
     def test_marked_hit_is_drawn_in_the_mark_style(self):
         ui = self.ui()
-        ui.feed("\x1ba")
+        ui.feed(" "); ui.feed("a")
         self.assertIn(ui.s_mark, ui.styled_row(3))
         self.assertNotIn(ui.s_mark, ui.styled_row(1))
 
@@ -861,7 +879,7 @@ class ChainedCdTest(unittest.TestCase):
 
 
 class PairLabelTest(unittest.TestCase):
-    """More than 25 distinct hits: prefix-free two-letter labels; Alt marks, backspace, short spans, split ESC."""
+    """More than 25 distinct hits: prefix-free two-letter labels; Space-mode marks, backspace, short spans."""
     # 63 hits: two prefix letters, so pairs start with different letters; a/b/c sit far from the prompt (late labels)
     ROWS = ["~/p", "(INS) ❯ ls -1", "a", "b", "c"] + [f"f{i:02d}.txt" for i in range(1, 61)] + ["~/p", "(INS) ❯ "]
 
@@ -885,28 +903,40 @@ class PairLabelTest(unittest.TestCase):
         self.assertEqual(len({h.copy for h in ui.hits}), 63)
         self.assertTrue(any(len(h.label) == 2 for h in ui.hits))
 
-    def test_alt_on_either_letter_marks_and_alt_shift_does_not_paste(self):
-        for keys in ("\x1b{0}{1}", "{0}\x1b{1}", "\x1b{0}\x1b{1}", "\x1b{0}\x1b{1}".upper().replace("\\X1B", "\x1b")):
-            ui = self.ui()
-            h = self.pair(ui)
-            self.assertFalse(ui.feed(keys.format(*h.label)), keys)
-            self.assertEqual(ui.marks, [h.copy], keys)
-            self.assertFalse(ui.paste_picked)
-
-    def test_backspace_after_alt_first_letter_makes_the_next_pick_plain(self):
+    def test_pair_label_marks_in_multi_mode(self):
         ui = self.ui()
         h = self.pair(ui)
-        ui.feed("\x1b" + h.label[0])
+        ui.feed(" ")
+        self.assertFalse(ui.feed(h.label))
+        self.assertEqual(ui.marks, [h.copy])
+        self.assertFalse(ui.paste_picked)
+
+    def test_backspace_mid_pair_then_other_letter(self):
+        ui = self.ui()
+        h = self.pair(ui)
+        other = next(x for x in ui.hits if len(x.label) == 2 and x.label[0] != h.label[0])
+        ui.feed(" ")
+        ui.feed(h.label[0])
         ui.feed("\x7f")
-        self.assertFalse(ui.mark_pending)
-        self.assertTrue(ui.feed(h.label[0] + h.label[1]))
-        self.assertEqual((ui.marks, ui.result.copy), ([], h.copy))
+        self.assertEqual(ui.typed, "")
+        ui.feed(other.label)
+        self.assertEqual(ui.marks, [other.copy])
+
+    def test_shift_first_letter_then_backspace_is_plain_again(self):
+        ui = self.ui()
+        h = self.pair(ui)
+        ui.feed(" ")
+        ui.feed(h.label[0].upper())
+        ui.feed("\x7f")
+        self.assertFalse(ui.paste_picked)
+        ui.feed(h.label)
+        self.assertEqual((ui.marks, ui.result), ([h.copy], None))
 
     def test_marked_hits_stay_visible_while_the_first_letter_filters(self):
         ui = self.ui()
         marked = self.pair(ui)
         other = next(h for h in ui.hits if len(h.label) == 2 and h.label[0] != marked.label[0])
-        ui.feed("\x1b" + marked.label)
+        ui.feed(" " + marked.label)
         self.assertEqual(ui.marks, [marked.copy])
         ui.feed(other.label[0])
         text = lambda h: __import__("re").sub(r"\x1b\[[0-9;]*m", "", ui.styled_row(h.spans[0][0]))[h.spans[0][1]:][:2]
@@ -916,23 +946,22 @@ class PairLabelTest(unittest.TestCase):
         hidden = next(h for h in ui.hits if h.label[0] != other.label[0] and h.copy != marked.copy)
         self.assertNotIn(ui.s_hint + hidden.label[0], ui.styled_row(hidden.spans[0][0]))
 
-    def test_alt_again_unmarks_a_pair(self):
+    def test_label_again_unmarks_a_pair(self):
         ui = self.ui()
         h = self.pair(ui)
-        ui.feed("\x1b" + h.label[0] + h.label[1])
+        ui.feed(" " + h.label)
         self.assertEqual(ui.marks, [h.copy])
-        ui.feed("\x1b" + h.label[0] + h.label[1])
+        ui.feed(h.label)
         self.assertEqual(ui.marks, [])
 
-    def test_finish_with_a_pair_label_plain_and_shift(self):
+    def test_pair_marks_then_enter_and_shift_pair_finish(self):
         ui = self.ui()
         a, b = [h for h in ui.hits if len(h.label) == 2][:2]
-        ui.feed("\x1b" + a.label[0] + a.label[1])
-        self.assertTrue(ui.feed(b.label))
-        self.assertEqual(ui.picked_texts, [a.copy, b.copy])
-        self.assertFalse(ui.paste_picked)
+        ui.feed(" " + a.label)
+        self.assertTrue(ui.feed("\r"))
+        self.assertEqual(ui.picked_texts, [a.copy])
         ui = self.ui()
-        ui.feed("\x1b" + a.label[0] + a.label[1])
+        ui.feed(" " + a.label)
         self.assertTrue(ui.feed(b.label.upper()))
         self.assertEqual(ui.picked_texts, [a.copy, b.copy])
         self.assertTrue(ui.paste_picked)
@@ -959,16 +988,13 @@ class PairLabelTest(unittest.TestCase):
         first, second = sorted(hits, key=lambda h: h.spans[0][1])
         self.assertEqual(plain, first.label + second.label)   # "a b": each label fits its cell + the gap, b stays at col 2
 
-    def test_lone_esc_waits_for_the_letter_alt_is_esc_plus_letter(self):
+    def test_read_keys_is_a_plain_read_and_a_lone_esc_is_esc(self):
         r, w = os.pipe()
         try:
-            os.write(w, b"\x1b")
-            threading.Timer(0.01, os.write, (w, b"a")).start()
-            self.assertEqual(cp.read_keys(r), "\x1ba")
             t0 = time.monotonic()
             os.write(w, b"\x1b")
-            self.assertEqual(cp.read_keys(r), "\x1b")                # nothing follows: a real Esc
-            self.assertLess(time.monotonic() - t0, 0.2)
+            self.assertEqual(cp.read_keys(r), "\x1b")
+            self.assertLess(time.monotonic() - t0, 0.02)
             os.write(w, b"\x1b[A")
             self.assertEqual(cp.read_keys(r), "\x1b[A")
         finally:

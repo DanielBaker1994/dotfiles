@@ -5,8 +5,9 @@
                                           the file $COPY_PATH_CTX and opens this as a float, so no rex call is made here
                                           unless the scrollback can change the answer (command scrolled off, or a remote
                                           pane whose dir the prompt doesn't show). Letters copy; Shift+letter pastes;
-                                          Alt+letter marks several (marks + a plain pick copy newline-joined, marks +
-                                          Shift pick paste shell-quoted; Enter copies the marks; Esc cancels)
+                                          Space toggles multi-select: a label then marks/unmarks
+                                          (overlay stays open); Enter/Space copies the marks newline-joined, Shift+label
+                                          marks it and pastes all marks shell-quoted on one line; Esc cancels)
   copy-path.py copy-output SESSION BLOCK  prefix+y: copy the last command's full unwrapped output
   copy-path.py grab SESSION BLOCK         prefix+F: fzf scrollback grabber (paths, tokens, lines)
 
@@ -983,21 +984,9 @@ def sgr_color(value, ground):
     return f"{ground}8;5;{int(value)}"
 
 
-ESC_WAIT = 0.025   # like vim's ttimeout: a lone ESC may be the first half of Alt+letter
-
-
-def read_keys(fd, wait=ESC_WAIT):
-    """One read of key bytes. A lone ESC waits `wait` s for the byte that follows (Alt+letter split over two
-    writes) before it counts as the Esc key."""
-    data = os.read(fd, 64)
-    while data == b"\x1b":
-        if not select.select([fd], [], [], wait)[0]:
-            break
-        more = os.read(fd, 64)
-        if not more:
-            break
-        data += more
-    return data.decode(errors="ignore")
+def read_keys(fd):
+    """One read of key bytes (a lone ESC is the Esc key)."""
+    return os.read(fd, 64).decode(errors="ignore")
 
 
 MODES = {"1": "paths", "2": "net", "3": "ids", "4": "lines"}
@@ -1015,8 +1004,8 @@ class Overlay:
         self.mode = mode
         self.typed = ""
         self.paste_picked = False
-        self.marks = []             # copied texts marked with Alt+label, in marking order
-        self.mark_pending = False   # Alt was used in the label being typed: its completion marks instead of picking
+        self.marks = []             # copied texts marked in multi mode, in marking order
+        self.multi = False          # Space toggles: a completed label marks/unmarks instead of picking
         self.picked_texts = []      # what the finishing key chose (marks + hit)
         self.result = None          # the finishing Hit (its .copy is the newline-joined picked_texts)
         self.cancelled = False
@@ -1121,7 +1110,6 @@ class Overlay:
         self.region, self.hits, self.base = self.recompute(self.mode, self.whole_screen, self.use_abs)
         self.typed = ""
         self.paste_picked = False
-        self.mark_pending = False
 
     def paste_text(self):
         """What a Shift pick types into the pane: one text raw, several shell-quoted on one line."""
@@ -1155,7 +1143,7 @@ class Overlay:
             ch = data[i]
             i += 1
             if ch == "\x1b":
-                # Alt+letter arrives as ESC + letter; ESC [ … / ESC O x are arrow keys etc. (ignored)
+                # ESC [ … / ESC O x are arrow keys etc. (ignored); any other ESC x is skipped too
                 nxt = data[i:i + 1]
                 if nxt == "[":
                     i += 1
@@ -1164,10 +1152,6 @@ class Overlay:
                     i += 1
                 elif nxt == "O" and i + 1 < len(data):
                     i += 2
-                elif nxt.isascii() and nxt.isalpha():
-                    i += 1
-                    if self.key(nxt.lower(), alt=True):
-                        return True
                 else:
                     i += 1
                 continue
@@ -1175,15 +1159,24 @@ class Overlay:
                 return True
         return False
 
-    def key(self, ch, alt=False):
+    def key(self, ch):
         """One key. True = finished."""
         if ch in ("\x7f", "\x08"):
             self.typed = self.typed[:-1]
             if not self.typed:
-                self.paste_picked = self.mark_pending = False
+                self.paste_picked = False
             return False
         if ch in ("\r", "\n"):
-            return self.finish(None) if self.marks else False
+            return self.finish(None) if self.multi and self.marks else False
+        if ch == " ":
+            self.typed, self.paste_picked = "", False
+            if not self.multi:
+                self.multi = True
+            elif self.marks:
+                return self.finish(None)
+            else:
+                self.multi = False
+            return False
         if ch == "\t" and self.recompute:
             self.whole_screen = not self.whole_screen
             self._refresh()
@@ -1204,14 +1197,12 @@ class Overlay:
         self.typed += low
         if ch.isupper():
             self.paste_picked = True
-        if alt:
-            self.mark_pending = True
         picked = [h for h in self.hits if h.label == self.typed]
         if not picked:
             return False
-        if self.mark_pending:   # Alt in the label: mark/unmark and go on
+        if self.multi and not self.paste_picked:   # multi mode: mark/unmark and go on (Shift finishes)
             self.toggle_mark(picked[0])
-            self.typed, self.mark_pending, self.paste_picked = "", False, False
+            self.typed = ""
             return False
         return self.finish(picked[0])
 
@@ -1261,15 +1252,15 @@ class Overlay:
         where = self.base or self.region.dir or "?"
         scope_tag = "all" if self.whole_screen else "out"
         parts = [f"{self.mode}({n})", scope_tag]
-        if self.marks:
-            parts.insert(1, f"marked({len(self.marks)})")
+        if self.multi:
+            parts.insert(1, f"multi marked({len(self.marks)})")
         if self.mode == "paths":
             parts.append("abs" if self.use_abs else "raw")
         parts.append(where)
-        self.status_short = " ".join(parts[:-1] + ["tab:all /:raw .:pwd 1-4:mode alt:mark SHIFT:paste"])   # no dir, tight: for narrow panes
+        self.status_short = " ".join(parts[:-1] + ["tab:all /:raw .:pwd 1-4:mode space:multi SHIFT:paste"])   # no dir, tight: for narrow panes
         if self.typed:
             parts.append(f"[{self.typed}]")
-        parts.append("tab:all /:raw .:pwd 1-4:mode alt:mark SHIFT:paste")
+        parts.append("tab:all /:raw .:pwd 1-4:mode space:multi SHIFT:paste")
         self.status_text = " · ".join(parts)
 
 
