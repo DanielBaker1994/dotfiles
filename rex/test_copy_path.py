@@ -818,9 +818,31 @@ class LazyScrollbackTest(unittest.TestCase):
         calls, _ = self.setup(["[user@prod log]$ ls", "app.log", "[user@prod log]$ "], process_ok=False)
         self.assertEqual(calls, ["b"])
 
+    def test_screen_text_longer_than_the_pane_keeps_the_last_rows(self):
+        lines = ["user@prod:/var/log$ ls -1"] + [f"f{i}.log" for i in range(10)] + ["user@prod:/var/log$ "]
+        ctx = {"frac": [0, 0, 1, 1], "columns": 80, "rows": 6, "screen": "\n".join(lines), "pane_id": "b", "process_ok": True, "argv0": "ssh"}
+        cp_os = mock.patch.object(cp.os, "get_terminal_size", return_value=os.terminal_size((80, 6)))
+        with cp_os:
+            rows, *_ = cp.overlay_setup(ctx, CFG, read_scrollback=lambda *a: [])
+        self.assertEqual(rows, [l.rstrip() for l in lines[-6:]])
+
     def test_screen_text_lines_are_stripped_like_pane_read(self):
         _, (rows, *_rest) = self.setup(["~/p ", "(INS) ❯ ls  ", "a.txt", "~/p", "(INS) ❯ "])
         self.assertEqual(rows[:2], ["~/p", "(INS) ❯ ls"])
+
+
+class ChainedCdTest(unittest.TestCase):
+    """`cd /var/log; ls -1` typed at a prompt that showed another dir (the ssh case A1)."""
+    ROWS = ["admin@h:~$ cd /var/log; ls -1", "apache2", "asl", "wifi.log", "admin@h:/var/log$ "]
+
+    def test_ls_after_cd_lists_bare_names_in_the_dir_the_next_prompt_shows(self):
+        region, hits = run(self.ROWS)
+        self.assertEqual(region.dir, "/var/log")
+        self.assertEqual(copies(hits), ["/var/log/apache2", "/var/log/asl", "/var/log/wifi.log"])
+
+    def test_chain_words_skip_cd(self):
+        self.assertEqual(cp._first_pipeline_words("cd /x && ls -1 | head"), ["ls", "-1"])
+        self.assertEqual(cp._first_pipeline_words("sudo ls /etc"), ["ls", "/etc"])
 
 
 class PairLabelTest(unittest.TestCase):

@@ -415,7 +415,13 @@ def find_region(rows, cfg, whole_screen=False, wrap_width=None):
         # the previous prompt scrolled away: output from the top, current prompt's dir
         return make_region(0, end, last_inp, cmd=False)
     prev_inp = inputs[-2]
-    return make_region(prev_inp[1] + 1, end, prev_inp)
+    region = make_region(prev_inp[1] + 1, end, prev_inp)
+    if region.command and _parse_cd_target(region.command):
+        # `cd /var/log; ls`: the output lives where the command ended, which the next prompt shows
+        after = prompt_dir(rows, last_inp[0], cfg, joined=last_inp[3])
+        if after and after.startswith(("/", "~")):
+            region.dir = after
+    return region
 
 
 # ---------------------------------------------------------------------------
@@ -655,9 +661,12 @@ def _strip_wrappers(words):
 
 
 def _first_pipeline_words(command):
-    """Words of the first command in a pipeline/chain (stopping at |, &&, ;, >)."""
+    """Words of the command that makes the output: the first of its pipeline (stopping at |, >), in a chain
+    (`cd /var/log; ls -1`, `cd x && ls`) the last command that isn't a cd."""
+    segments = [seg.split() for seg in re.split(r"\s*(?:&&|\|\||;)\s*", command.strip())]
+    segments = [w for w in segments if w and w[0] not in ("cd", "pushd", "popd")] or segments[-1:] or [[]]
     words = []
-    for tok in command.split():
+    for tok in segments[-1]:
         if tok in PIPE_OPS or tok.startswith((">", "|", ";", "&")):
             break
         words.append(tok)
@@ -1374,7 +1383,9 @@ def overlay_setup(ctx, cfg, read_scrollback=_read_scrollback):
     # the float covers the tab: place the pane's rows where the pane is (frac = its [x, y, w, h] in the tab)
     ctx["area"] = {"x": 0, "y": 0, "width": cols, "height": lines}
     ctx["rect"] = {"x": x, "y": y, "width": min(ctx["columns"], cols - x), "height": min(ctx["rows"], lines - y)}
-    rows = [r.rstrip() for r in (ctx.get("screen") or "").split("\n")][:ctx["rect"]["height"]]
+    rows = [r.rstrip() for r in (ctx.get("screen") or "").split("\n")]
+    # more rows than the pane (format also returned scrollback): the pane shows the last ones, prompt included
+    rows = rows[-ctx["rect"]["height"]:] if len(rows) > ctx["rect"]["height"] else rows
     wrap_width = max(1, ctx["columns"])
     # an unknown foreground process counts as remote: don't trust the local cwd / $HOME
     local = bool(ctx.get("process_ok")) and os.path.basename(ctx.get("argv0") or "") not in cfg["remote_commands"]
