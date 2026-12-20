@@ -1,7 +1,7 @@
 -- tabs.lua: number every tab by its position ("1 dotfiles", "2 api"), so prefix+1..9 match what you see.
 --   rex do --all ~/.dotfiles/rex/tabs.lua     (init.lua starts it once; renaming a tab keeps the number)
 -- Unnamed tabs get their focused pane's folder; a name you give (prefix+,) is kept after the number.
--- A pane running Claude adds " (82k med)": tokens in its context + effort level (written by rex/claude-status.sh).
+-- A pane running Claude adds " (82k opus med)": tokens in its context, model family, effort level (written by rex/claude-status.sh).
 
 -- the name part of a label: "" for Rex's default "Window 1a2b3c4d" or a bare number
 local function base(label, pwd_name)
