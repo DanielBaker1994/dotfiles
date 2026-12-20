@@ -174,6 +174,8 @@ alias vi='nvim'
 alias vim='nvim'
 alias vopen='nvim ~/.config/nvim/init.lua'
 alias bat='bat --no-pager'
+# cat → bat on a terminal; plain cat when piped/redirected (stdout not a tty)
+cat() { if [[ -t 1 ]] && (( $+commands[bat] )); then command bat --no-pager "$@"; else command cat "$@"; fi }
 alias clear="TERM=xterm /usr/bin/clear" # terminals database is inaccessible
 alias cls="clear && printf '\e[3J'"
 alias pbcopy="perl -pe 'chomp if eof' | command pbcopy"
@@ -467,20 +469,38 @@ lazygit() {
 # ---- Rex OSC 7 + OSC 133 semantic prompt marks & Ghostty shell integration ----
 
 if [[ -n ${REX_BLOCK-} ]]; then
-    _rex_last_cmd_ran=0
+    # Program status (OSC 7501): a command that runs >= REX_STATUS_MIN s spins on its tab, then leaves
+    # done / error behind (rex/notify.lua turns those into a notification when you aren't looking).
+    # Interactive programs are skipped: they'd spin for as long as they're open.
+    zmodload zsh/datetime
+    : ${REX_STATUS_MIN:=10}
+    _rex_status_skip=(nvim vim vi lazygit less more man htop btop top ssh fzf tig claude codex opencode)
+    _rex_last_cmd_ran=0 _rex_cmd="" _rex_cmd_start=0
     _rex_precmd() {
         local rc=$?
         if (( _rex_last_cmd_ran )); then
             printf '\e]133;D;%d\e\\' "$rc"
             _rex_last_cmd_ran=0
+            local took=$(( EPOCHSECONDS - _rex_cmd_start ))
+            if [[ -n $_rex_cmd ]] && (( took >= REX_STATUS_MIN )); then
+                local st=done msg="${_rex_cmd[1,120]} · ${took}s"
+                (( rc == 130 )) && st=idle                  # Ctrl-C: you were there
+                (( rc != 0 && rc != 130 )) && st=error msg="${_rex_cmd[1,120]} · exit $rc · ${took}s"
+                printf '\e]7501;state=%s:app=zsh:msg=%s\e\\' "$st" "$(print -rn -- "${msg//[[:cntrl:]]/ }" | base64 | tr -d '\n')"
+            fi
         fi
         printf '\e]7;file://%s%s\e\\' "${HOST:-$(hostname)}" "$PWD"
         printf '\e]133;A\e\\'
     }
     _rex_preexec() {
-        _rex_last_cmd_ran=1
+        _rex_last_cmd_ran=1 _rex_cmd_start=$EPOCHSECONDS _rex_cmd=$1
+        local first=${${(z)1}[1]}
+        (( ${_rex_status_skip[(Ie)${first:t}]} )) && _rex_cmd=""
+        [[ -n $_rex_cmd ]] && printf '\e]7501;state=working:app=zsh\e\\'
         printf '\e]133;C\e\\'
     }
+    # Claude Code draws images inline (Rex speaks the kitty graphics protocol)
+    export CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1
     precmd_functions+=(_rex_precmd)
     preexec_functions+=(_rex_preexec)
 fi

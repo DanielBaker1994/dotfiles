@@ -171,6 +171,25 @@ function M.setup()
         end,
     })
 
+    -- Keep the session file current while working (layout only, never writes your files), so a
+    -- killed nvim (Rex server restart: rex/init.lua resume.trust.nvim) comes back where it was.
+    vim.api.nvim_create_autocmd({ 'BufEnter', 'FocusLost' }, {
+        group = grp,
+        callback = function()
+            if launched_with_args or vim.v.exiting ~= vim.NIL then
+                return
+            end
+            local ws = M.get_worktree_root()
+            local ft = vim.bo.filetype
+            if not ws or ft == 'gitcommit' or ft == 'gitrebase' or vim.bo.buftype ~= '' then
+                return
+            end
+            local path = M.session_path(ws)
+            vim.fn.mkdir(vim.fn.fnamemodify(path, ':h'), 'p')
+            vim.cmd('silent! mksession! ' .. vim.fn.fnameescape(path))
+        end,
+    })
+
     -- Auto-save on exit, only when still at a worktree root.
     vim.api.nvim_create_autocmd('VimLeavePre', {
         group = grp,
