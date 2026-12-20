@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test_newsession.sh: prefix+n rows, default name and paths, sync-jira and prefix+w rows of rex/pick.sh, in a throwaway $HOME (no Rex needed).
+# test_newsession.sh: prefix+n suggestions, default name and ⏎ rules of rex/pick.sh, in a throwaway $HOME (no Rex needed).
 # Usage: rex/test_newsession.sh   (also run by ./setup.sh test)
 set -uo pipefail
 PICK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pick.sh"
@@ -15,6 +15,7 @@ J
 printf '[[session]]\nname = "x"\npath = "%s/work/proj-b"\n' "$HOME" >"$HOME/external/sesh.toml"
 command -v zoxide >/dev/null && zoxide add "$HOME/work/proj-a"
 fail=0
+s() { "$PICK" --suggest "$1"; }
 has() { if [[ $2 == *"$3"* ]]; then echo "ok   $1"; else echo "FAIL $1: wanted [$3] in:"; sed 's/^/       /' <<<"$2"; fail=1; fi; }
 lacks() { if [[ $2 != *"$3"* ]]; then echo "ok   $1"; else echo "FAIL $1: [$3] must not be in:"; sed 's/^/       /' <<<"$2"; fail=1; fi; }
 eq() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: got [$2] wanted [$3]"; fail=1; fi; }
@@ -27,15 +28,28 @@ printf 'new-session-default = "wk%%V"  # pattern\n' >"$HOME/external/dotfiles.to
 eq "new-session-default pattern" "$("$PICK" --default-name)" "wk$(date +%V)_a"
 rm "$HOME/external/dotfiles.toml"
 
-out=$("$PICK" --suggest); first=$(head -1 <<<"$out" | cut -f1,2)
-eq "default row first" "$first" "$(printf 'default\t%s' "$("$PICK" --default-name)")"
-has "lists jira folders" "$out" $'jira\tPAY-1\t~/jira'
-has "lists open tickets with title" "$out" $'ticket\tAPP-77\tDark mode'
+out=$(s ""); first=$(head -1 <<<"$out" | cut -f1,2)
+eq "empty query: default row first" "$first" "$(printf 'default\t%s' "$("$PICK" --default-name)")"
+has "empty query lists jira folders" "$out" $'jira\tPAY-1\t'
+has "empty query lists open tickets" "$out" $'ticket\tAPP-77\t'
 lacks "done tickets are skipped" "$out" "OPS-9"
-has "sesh folders" "$out" $'sesh\t~/work/proj-b\tsesh'
-command -v zoxide >/dev/null && has "zoxide folders" "$out" $'zoxide\t~/work/proj-a\tzoxide'
-lacks "no ANSI colours" "$out" $'\033'
-eq "no tickets dir -> no error" "$(BANSHO_DIR=$T/none "$PICK" --suggest | grep -c '^ticket')" "0"
+out=$(s "pay"); has "ticket by key prefix, case-insens" "$out" $'ticket\tPAY-1234\t'
+eq "jira folder before ticket" "$(head -1 <<<"$out" | cut -f1)" jira
+has "ticket by title" "$(s "dark")" $'ticket\tAPP-77\t'
+lacks "no default row while typing" "$(s "dark")" $'default\t'
+eq "nothing matches" "$(s "zzzz")" ""
+out=$(s "~/work/pro"); has "path completion" "$out" $'dir\t~/work/proj-a/\t'; lacks "path completion filters" "$out" "other"
+has "path completion (second)" "$out" $'dir\t~/work/proj-b/\t'
+has "path substring completion" "$(s "~/work/oj-a")" $'dir\t~/work/proj-a/\t'
+has "path symlink completion" "$(s "~/work/link")" $'dir\t~/work/link-dir/\t'
+has "relative path completion" "$(s "work/pro")" $'dir\t~/work/proj-a/\t'
+has "new dir hint for non-existent path" "$(s "~/work/brand-new")" $'newdir\t~/work/brand-new\t'
+out=$(s "$HOME/work/"); has "absolute path completion" "$out" $'dir\t'"$HOME/work/other/"
+has "sesh folders" "$(s "~/work/proj-b")" $'sesh\t~/work/proj-b/'
+command -v zoxide >/dev/null && has "zoxide folders" "$(s "~/work/proj-a")" $'zoxide\t~/work/proj-a/'
+command -v zoxide >/dev/null && has "zoxide on bare name" "$(s "proj-a")" $'zoxide\t~/work/proj-a/'
+has "~ alone" "$(s "~")" $'dir\t~/\t'
+eq "no tickets dir -> no error" "$(BANSHO_DIR=$T/none s "pay" | cut -f1)" "jira"
 
 ep() { "$PICK" --expand-path "$1"; }
 eq "expand plain name -> ~/jira" "$(ep 'my-task')" "$HOME/jira/my-task"
@@ -43,6 +57,26 @@ eq "expand existing path" "$(ep '~/work/proj-a/')" "$HOME/work/proj-a"
 eq "expand new dir path (~)" "$(ep '~/work/new-dir')" "$HOME/work/new-dir"
 eq "expand new dir path (abs)" "$(ep '/tmp/new-dir')" "/tmp/new-dir"
 eq "expand new dir path (rel)" "$(ep 'work/sub/new-dir')" "$HOME/work/sub/new-dir"
+
+r() { "$PICK" --resolve "$@"; }
+eq "empty enter = highlighted default" "$(r '' '' default 2030-01-01 x)" 2030-01-01
+eq "enter on prefix match uses suggestion" "$(r '' 'pa' ticket PAY-1234 'PAY-1234 Refund')" PAY-1234
+eq "enter, ticket matched by title" "$(r '' 'refund' ticket PAY-1234 '  PAY-1234  Refund flow')" PAY-1234
+eq "enter, no match = typed verbatim" "$(r '' 'brand-new' jira alpha alpha)" brand-new
+eq "alt-enter = typed" "$(r alt-enter 'pa' ticket PAY-1234 x)" pa
+eq "alt-enter, empty = default name" "$(r alt-enter '' default "${today}_c" x)" "$("$PICK" --default-name)"
+eq "enter, nothing highlighted = typed" "$(r '' 'foo' '' '' '')" foo
+eq "enter, relative path matches ~/ dir" "$(r '' 'work/pro' dir '~/work/proj-a/' x)" "~/work/proj-a"
+eq "enter, bare name with zoxide row = typed" "$(r '' 'proj-a' zoxide '~/work/proj-a/' x)" proj-a
+eq "typed text is trimmed" "$(r alt-enter '  foo  ' '' '' '')" foo
+eq "trailing / dropped" "$(r '' '~/work/pro' dir '~/work/proj-a/' x)" "~/work/proj-a"
+eq "nothing at all = default name" "$(r '' '' '' '' '')" "$("$PICK" --default-name)"
+has "header names the default" "$("$PICK" --header)" "empty ⏎ → ~/jira/"
+has "header warns worktrees outside ~/jira" "$("$PICK" --header '~/work/new-dir')" "worktrees not configured outside ~/jira"
+lacks "header no warn for ~/jira path" "$("$PICK" --header '~/jira/PAY-2')" "not configured"
+lacks "header no warn for plain name" "$("$PICK" --header 'PAY-2')" "not configured"
+has "footer shows config source" "$("$PICK" --footer)" "~/external/dotfiles.toml"
+has "footer shows pick.sh" "$("$PICK" --footer)" "rex/pick.sh"
 
 # sync-jira: adds ~/jira/* folders to ~/external/sesh-created.toml + zoxide, idempotently
 "$PICK" --sync-jira

@@ -1,6 +1,6 @@
 -- ~/.config/rex/init.lua  (tracked at ~/.dotfiles/rex/init.lua; ./setup.sh links it)
 -- Leader is ctrl+b. prefix+w = session picker (Rex's own rex.ui.pick: MRU, tab counts, last row closes/dismisses),
--- prefix+n = new session (rex.ui.pick over pick.sh --suggest: ~/jira/<date> default, tickets, folders; Twigly worktrees), prefix+, / . / $ = rename tab / pane / session.
+-- prefix+n = new session popup (rex/pick.sh --newprompt: readline keys, suggestions, ~/jira/<date> default, Twigly worktrees), prefix+, / . / $ = rename tab / pane / session.
 
 -- ============================================================ basics
 -- Cmd+K clears the focused terminal (Rex's canonical clear).
@@ -196,6 +196,50 @@ local function attach_floating(sid, wid, block_id, bounds, label)
   rex.call("session.focus_block", { session_id = sid, block_id = block_id })
 end
 
+-- Warm detached fzf popup helper (at most 1 per kind per session, lazy on first use; refreshes live over Unix socket on attach)
+local FZF_SOCK_DIR = HOME .. "/Library/Caches/dotfiles/fzf"
+local fzf_seq = 0
+
+local function warm_fzf_spawn(sid, kind, argv_fn)
+  fzf_seq = fzf_seq + 1
+  local tag = tostring(os.time()) .. "-" .. tostring(fzf_seq)
+  local sock = FZF_SOCK_DIR .. "/" .. kind .. "-" .. tag .. ".sock"
+  rex.call("session.new_block", {
+    session_id = sid, flavor = TERM_SHELL, label = kind .. "@" .. tag,
+    options = { command = argv_fn(sock), shell = "none", exit = { on_completion = true } },
+  })
+end
+
+local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
+  local sid, w = ctx.session_id, window_of(ctx)
+  if not w then return end
+  local warm_id, warm_tag = nil, nil
+  local pat = "^" .. kind .. "@(.+)$"
+  for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
+    local tag = b.placement == "detached" and (b.label or ""):match(pat)
+    if tag then
+      if not warm_id then warm_id, warm_tag = b.block_id, tag
+      else rex.call("block.close", { session_id = sid, block_id = b.block_id }) end
+    end
+  end
+  if warm_id then
+    attach_floating(sid, w.window_id, warm_id, bounds, label)
+    if reload_action then
+      local sock = FZF_SOCK_DIR .. "/" .. kind .. "-" .. warm_tag .. ".sock"
+      rex.exec.start({ "/usr/bin/curl", "-sS", "--unix-socket", sock, "-XPOST", "http://localhost", "-d", reload_action },
+        { detach = true, env = ENV.env })
+    end
+    warm_fzf_spawn(sid, kind, argv_fn)
+  else
+    assert(rex.session.new_layer{
+      session_id = sid, window_id = w.window_id, bounds = bounds, focus = true,
+      layout = rex.layout.block{ flavor = TERM_SHELL, label = label,
+        options = { command = argv_fn(""), shell = "none", exit = { on_completion = true } } },
+    })
+    warm_fzf_spawn(sid, kind, argv_fn)
+  end
+end
+
 -- prefix+w: Rex's own picker (rex.ui.pick) over live sessions (MRU, current last), saved sesh rows (MRU), ssh hosts,
 -- folded zoxide dirs (pick.sh --rows, cached by --refresh). Typed text that matches nothing = new session (pick.sh --new).
 -- Last row "Close / dismiss…" = multi-pick; live sessions are killed, saved/ssh/zoxide rows dismissed (pick.sh --dismiss).
@@ -318,97 +362,16 @@ rex.action{
   end,
 }
 
--- prefix+n: Rex's own picker over `pick.sh --suggest` rows (default ~/jira/<date> first, ~/jira folders, Bansho tickets,
--- zoxide/sesh folders); typed text = NAME (-> ~/jira/NAME) or a path (created as-is). Last row flips worktree_on_create.
--- A new plain name asks worktrees y/n (only while unset) and which repos, then `pick.sh --new` makes it and opens it.
-local NEW_ICON = { default = "plus", jira = "folder", ticket = "tag", zoxide = "folder", sesh = "star" }
-
--- new_rows(): rows {kind, value, note} from pick.sh --suggest
-local function new_rows()
-  local rows = {}
-  local _, out = sh({ BASH, PICK, "--suggest" })
-  for line in (out .. "\n"):gmatch("(.-)\n") do
-    local kind, value, note = line:match("^(.-)\t(.-)\t(.*)$")
-    if kind and value ~= "" then rows[#rows + 1] = { kind = kind, value = value, note = note } end
-  end
-  return rows
-end
-
--- new_items(rows, wt): pick items in prefix+w's style (title name, subtitle path/summary, detail kind) + the worktrees row
-local function new_items(rows, wt)
-  local items = {}
-  for i, r in ipairs(rows) do
-    local it = { id = "row:" .. i, title = r.value, icon = NEW_ICON[r.kind] or "folder", detail = r.note }
-    if r.kind == "default" then it.subtitle = "~/jira/" .. r.value; it.detail = "new"
-    elseif r.kind == "ticket" then it.subtitle = r.note ~= "" and r.note or nil; it.detail = "ticket"
-    elseif r.kind == "zoxide" or r.kind == "sesh" then
-      it.title = r.value:match("([^/]+)$") or r.value; it.subtitle = r.value; it.detail = r.kind == "sesh" and "saved" or "zoxide" end
-    items[i] = it
-  end
-  local on = wt:match("^on") and "on" or wt:match("^off") and "off" or "ask"
-  items[#items + 1] = { id = "wt", title = "Worktrees for new names: " .. on, icon = "branch",
-    detail = wt:match(" env$") and "env WORKTREE_ON_CREATE wins" or "select to flip" }
-  return items
-end
-
--- unwrap a rex.ui.pick result (plain id, or {text=…} / {ids=…})
-local function picked(id)
-  if type(id) == "table" and not id[1] then return id.text or (id.ids and id.ids[1]) end
-  return id
-end
-
--- twigly_repos(): the repo paths of ~/external/twigly.toml (what worktrees are made for)
-local function twigly_repos()
-  local out, tf = {}, io.open(HOME .. "/external/twigly.toml")
-  if not tf then return out end
-  for line in tf:lines() do local p = line:match('^path = "(.*)"$'); if p then out[#out + 1] = p end end
-  tf:close()
-  return out
-end
-
+-- prefix+n: popup running `pick.sh --newprompt` (fzf as a readline line editor with suggestions; empty ⏎ = ~/jira/<date>;
+-- then worktrees y/n + repos); pick.sh makes ~/jira/NAME and opens it itself. Kept warm as a detached block after first use.
 rex.action{
   name = "new_session",
   title = "New Named Session",
   run = function(ctx)
     local client = ctx.client_id or ""
-    local rows, id = new_rows(), nil
-    while true do
-      local wt = wt_state()
-      id = picked(rex.ui.pick{ title = "New session: name (→ ~/jira/NAME) or path", confirm = "Create", allow_other = true,
-        items = new_items(rows, wt) })
-      if id ~= "wt" then break end
-      sh({ DOT .. "/bash/worktree.sh", "--set", wt:match("^on") and "false" or "true" })
-    end
-    if not id then return end
-    local r = rows[tonumber(id:match("^row:(%d+)$") or "")]
-    local input = r and r.value or id:match("^%s*(.-)%s*$")
-    if input ~= "/" then input = input:gsub("/+$", "") end
-    if input == "" then input = select(2, sh({ BASH, PICK, "--default-name" })) end
-    local argv = { BASH, PICK, "--new", client, input }
-    local is_path = input:find("/") or input == "~" or input == "." or input == ".."
-    local _, target = sh({ BASH, PICK, "--expand-path", input })
-    if not is_path and not sh({ "/bin/test", "-d", target }) then
-      local wt = wt_state()
-      if wt == "ask" then
-        local yes = picked(rex.ui.pick{ title = "Worktrees for " .. input .. "? (saved; palette: New Session Worktrees On/Off)",
-          confirm = "Create", items = {
-            { id = "true", title = "Yes, worktrees", icon = "branch" },
-            { id = "false", title = "No, plain folder", icon = "folder" } } })
-        if not yes then return end
-        sh({ DOT .. "/bash/worktree.sh", "--set", yes })
-        wt = yes == "true" and "on" or "off"
-      end
-      local repos = wt:match("^on") and twigly_repos() or {}
-      if #repos > 0 then
-        local items = {}
-        for i, p in ipairs(repos) do items[i] = { id = p, title = p:match("([^/]+)$") or p, subtitle = p, icon = "branch", selected = true } end
-        local ids = rex.ui.pick{ title = "Worktrees for " .. input .. " (untick to skip)", confirm = "Create", multiple = true, items = items }
-        if ids == nil then return end
-        if type(ids) == "table" and ids.ids then ids = ids.ids end
-        for _, p in ipairs(type(ids) == "table" and ids or { ids }) do argv[#argv + 1] = p end
-      end
-    end
-    bg(argv)
+    warm_fzf_popup(ctx, "newprompt", "new session", { 0.12, 0.1, 0.76, 0.8 },
+      function(sock) return { PICK, "--newprompt", client, sock } end,
+      "reload('" .. PICK .. "' --suggest {q})+transform-header('" .. PICK .. "' --header)")
   end,
 }
 
@@ -810,49 +773,14 @@ rex.bind("ctrl+b>y", "copy_output")
 rex.bind("ctrl+b>shift+f", "grab_scrollback")
 rex.bind("ctrl+b>e", "edit_scrollback")
 
--- prefix+a: Rex's own picker over panes reporting a program status (Claude, long zsh commands…) in every session,
--- newest update first; enter shows that session, tab and pane.
--- agent_rows(): rows {sid, block, window, label, title, app, state}
-local function agent_rows()
-  local out = {}
-  for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
-    local sid, tabs = s.session_id, nil
-    local bl = rex.call("session.list_blocks", { session_id = sid })
-    if not bl then pcall(rex.call, "session.attach", { session_id = sid }); bl = rex.call("session.list_blocks", { session_id = sid }) end
-    for _, b in ipairs((bl or {}).blocks or {}) do
-      local st = b.placement == "placed"
-        and rex.call("block.method", { session_id = sid, block_id = b.block_id, method = "program_status", args = {} })
-      local p = st and st.records and st.records[1]
-      if p then
-        if not tabs then
-          tabs = {}
-          for _, w in ipairs((rex.call("session.view", { session_id = sid }) or {}).windows or {}) do tabs[w.window_id] = w.label end
-        end
-        out[#out + 1] = { sid = sid, block = b.block_id, window = b.window_id, label = s.label, at = p.updated_at or "",
-          title = s.label .. " · " .. (tabs[b.window_id] or ""), app = p.effective_app or p.app or "?", state = p.state or "" }
-      end
-    end
-  end
-  table.sort(out, function(a, b) return a.at > b.at end)
-  return out
-end
-
+-- prefix+a: agents (panes reporting a program status, e.g. Claude) across sessions, fzf; enter jumps there.
+-- Kept warm as a detached block after first use and refreshed live via fzf --listen Unix socket on attach.
 rex.action{ name = "pick_agent", title = "Pick Agent Pane",
   run = function(ctx)
-    local rows, items = agent_rows(), {}
-    if #rows == 0 then return rex.ui.input{ title = "No panes report a program status (Claude, long commands)" } end
-    for i, r in ipairs(rows) do
-      items[i] = { id = "row:" .. i, title = r.title, subtitle = r.app, detail = r.state,
-        icon = r.state == "working" and "clock" or r.app:match("^claude") and "person" or "terminal" }
-    end
-    local id = picked(rex.ui.pick{ title = "Agents", confirm = "Show", items = items })
-    local r = id and rows[tonumber(id:match("^row:(%d+)$") or "")]
-    if not r then return end
-    local cur = ""
-    for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do if s.session_id == ctx.session_id then cur = s.label end end
-    mru_touch({ r.label, cur })
-    rex.call("session.focus_block", { session_id = r.sid, block_id = r.block })
-    rex.client.queue("session.select", { session_id = r.sid, window_id = r.window })
+    local client = ctx.client_id or ""
+    warm_fzf_popup(ctx, "agents", "agents", { 0.06, 0.06, 0.88, 0.88 },
+      function(sock) return { PICK, "--agents", client, sock } end,
+      "reload('" .. PICK .. "' --agent-rows)")
   end }
 rex.bind("ctrl+b>a", "pick_agent")
 

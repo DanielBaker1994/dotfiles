@@ -4,15 +4,19 @@
 #   pick.sh --dismiss KIND NAME PATH  prefix+w "Close / dismiss…": kill a live session, hide a saved/ssh/zoxide row
 #   pick.sh --sync-jira               add every ~/jira/* folder to zoxide and ~/external/sesh-created.toml (idempotent)
 #   pick.sh --open CLIENT NAME PATH [CMD]   show the session NAME, creating it in PATH (running CMD) if not live
+#   pick.sh --newprompt CLIENT        prefix+n popup (init.lua new_session): fzf as a line editor (readline keys) with zsh-like autocomplete
+#                                     (~/jira folders, Bansho tickets, zoxide/sesh/path completion), empty ⏎ = ~/jira/YYYY_MM_DD_a;
+#                                     then worktrees y/n + repos in the same popup, then --new
 #   pick.sh --new CLIENT NAME [REPO…] existing/new path as-is, or ~/jira/NAME (Twigly worktrees with REPOs), open it
-#   pick.sh --suggest | --default-name | --expand-path INPUT   prefix+n rows / empty-name default / where NAME goes (rex/test_newsession.sh)
+#   pick.sh --suggest QUERY | --default-name | --resolve KEY QUERY KIND VALUE SHOWN | --expand-path INPUT   (rex/test_newsession.sh)
+#   pick.sh --agents CLIENT           prefix+a: panes reporting a program status (Claude…) in every session; enter jumps there
 # prefix+w also lists the ssh hosts of ~/external/rex/ssh-hosts.toml (rex/rexssh.py).
 # Showing a session = `rex -C CLIENT do session.select` (Rex Settings > General > Remote Control on; setup.sh checks it).
 # prefix+n settings (~/external/dotfiles.toml): worktree_on_create, new-session-default (strftime pattern, default %Y_%m_%d + _{a-z}).
 # Bansho tickets: any *jira*/*ticket*/*issue* *.json under ~/.config/bansho (or $BANSHO_DIR) holding objects with a Jira "key" + "summary".
 # Log: ~/Library/Logs/dotfiles/rex-pick.log
 set -uo pipefail
-# Rex runs it without a login shell, where `env bash` is macOS's bash 3.2: use Homebrew's
+# Rex starts the popup without a login shell, where `env bash` is macOS's bash 3.2: use Homebrew's
 ((BASH_VERSINFO[0] >= 5)) || for b in /opt/homebrew/bin/bash /usr/local/bin/bash; do [ -x "$b" ] && exec "$b" "$0" "$@"; done
 REX_DIR="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$REX_DIR"
@@ -20,9 +24,9 @@ self="${BASH_SOURCE[0]}"
 log="$HOME/Library/Logs/dotfiles/rex-pick.log"
 mkdir -p "${log%/*}"
 say() { printf '%s %s\n' "$(date '+%FT%T')" "$*" >>"$log"; }
-D=$'\033[2m' R=$'\033[31m' N=$'\033[0m'
+G=$'\033[32m' D=$'\033[2m' R=$'\033[31m' N=$'\033[0m'
 
-# fail MSG: log it; on a terminal also show it until a key is pressed
+# fail MSG: log it; in the popup also show it until a key is pressed
 fail() {
     say "ERROR $*"
     [ -t 1 ] && { printf '\n%s%s%s\n%s(log: %s; any key closes)%s' "$R" "$*" "$N" "$D" "${log/#"$HOME"/\~}" "$N"; read -rsn1; }
@@ -247,13 +251,36 @@ new_session() {
     open_entry "$client" "$name" "$path"
 }
 
+# agent rows (rex/agents.lua: one server-side script, not a rex call per pane)
+agent_rows() { rex do "${self%/*}/agents.lua" --json 2>>"$log" | jq -r '.'; }
+
+agents() {
+    local client=${1:-} sock=${2:-} pick fzf_extra=()
+    if [ -n "$sock" ]; then
+        mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
+        rm -f "$sock"
+        trap 'rm -f "$sock"' EXIT
+        fzf_extra+=(--listen-unsafe="$sock")
+    fi
+    pick="$(agent_rows | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
+        "${fzf_extra[@]}" \
+        --delimiter=$'\t' --with-nth=5 --prompt='🤖 ' --border-label=' agents ' \
+        --header='enter jump · esc close · ^n/^p move' --bind 'ctrl-n:down,ctrl-p:up' \
+        --preview "rex capture -s {2} -b {3} --trim | tail -n \${FZF_PREVIEW_LINES:-40}" --preview-window='right,55%')" || exit 0
+    rex ${client:+-C "$client"} do session.select session_id="$(cut -f2 <<<"$pick")" window_id="$(cut -f4 <<<"$pick")" >/dev/null 2>&1 ||
+        fail "could not show that session"
+    rex focus -s "$(cut -f2 <<<"$pick")" "$(cut -f3 <<<"$pick")" >/dev/null 2>&1
+    say "agent $(cut -f3 <<<"$pick")"
+}
+
 # ============================================================ prefix+n: new session prompt
 WT="${self%/*}/../bash/worktree.sh"
 settings="$HOME/external/dotfiles.toml"
 # toml FILE KEY: the value (same as bash/worktree.sh)
 toml() { { sed -nE "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null || true; } | tail -1 | sed -E 's/[[:space:]]*#.*$//; s/^"(.*)"$/\1/'; }
 TILDE='~'   # ${x/#$HOME/\~} keeps the backslash in bash 3.2
-# where new sessions go (Twigly's worktree_base, default ~/jira); NEW_BASE overrides it (tests)
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+# where new sessions go (Twigly's worktree_base, default ~/jira); the prompt exports NEW_BASE so reloads don't ask again
 jira_base() { local b=${NEW_BASE:-}; [ -n "$b" ] || b=$("$WT" --settings 2>/dev/null | sed -n 2p); echo "${b:-$HOME/jira}"; }
 
 # default_name: the name for an empty ⏎: new-session-default pattern (strftime, default %Y_%m_%d) + _{a-z}
@@ -267,6 +294,13 @@ default_name() {
     done
     while [ -e "$base/${first}_${n}" ]; do n=$((n + 1)); done
     echo "${first}_${n}"
+}
+
+# filt QUERY: stdin "VALUE<tab>REST" lines -> those containing QUERY (any case), VALUE-prefix matches first; no query = all
+filt() {
+    awk -F'\t' -v q="$(lower "$1")" '{ v = tolower($1); a = tolower($0)
+        if (q == "" || index(v, q) == 1) p[++np] = $0; else if (index(a, q)) r[++nr] = $0 }
+        END { for (i = 1; i <= np; i++) print p[i]; for (i = 1; i <= nr; i++) print r[i] }'
 }
 
 # tickets: "KEY<tab>TITLE" from Bansho's polled Jira data (cached in ~/Library/Caches/dotfiles/new-tickets.tsv); nothing when absent
@@ -286,30 +320,177 @@ tickets() {
     cat "$cache" 2>/dev/null
 }
 
-# suggest: prefix+n rows "KIND<tab>VALUE<tab>NOTE", best first: default name, ~/jira folders (newest first), open tickets,
-# zoxide + sesh folders outside ~/jira (folded, ~-relative); init.lua shows them in rex.ui.pick
-suggest() {
-    local base H=$HOME
-    base=$(jira_base)
-    printf 'default\t%s\tdefault\n' "$(default_name)"
-    ls -1tp "$base" 2>/dev/null | sed -n 's#/$##p' | head -30 | awk -v b="${base/#"$H"/$TILDE}" '{ printf "jira\t%s\t%s\n", $0, b }'
-    tickets | head -40 | awk -F'\t' '{ printf "ticket\t%s\t%s\n", $1, $2 }'
-    { zoxide query -l 2>/dev/null | head -300 | fold_roots | awk -v b="$base" 'index($0, b "/") != 1' | head -15 | awk '{ print $0 "\tzoxide" }'
+# zoxide_sesh QUERY: deduplicated zoxide + sesh dirs matching QUERY as "PATH/<tab>KIND"
+zoxide_sesh() {
+    local q=$1 H=$HOME
+    { zoxide query -l 2>/dev/null | head -300 | fold_roots | sed "s#^$H#~#; s#/*\$##" | awk 'length { printf "%s/\tzoxide\n", $0 }' | filt "$q" | head -8
       sed -nE 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*"(.*)"/\1/p' "${self%/*}/../sesh/sesh.toml" "$H/external/sesh.toml" "$H/external/sesh-created.toml" 2>/dev/null |
-          sed "s#^~#$H#; s#/*\$##" | awk -v b="$base" 'length && index($0, b "/") != 1' | head -15 | awk '{ print $0 "\tsesh" }'
-    } | sed "s#^$H#~#" | awk -F'\t' '!seen[$1]++ { printf "%s\t%s\t%s\n", $2, $1, $2 }'
+          sed "s#^$H#~#; s#/*\$##" | awk 'length { printf "%s/\tsesh\n", $0 }' | filt "$q" | head -8
+    } | awk -F'\t' '!seen[$1]++'
+}
+
+# suggest QUERY: rows "KIND<tab>VALUE<tab>SHOWN" for the prompt, best first (kinds: default jira ticket dir zoxide sesh newdir)
+suggest() {
+    local q=$1 base line part dir fsdir disp H=$HOME qn target
+    base=$(jira_base)
+    srow() { printf '%s\t%s\t  %s %s%s%s\n' "$1" "$2" "$3" "$D" "$4" "$N"; }
+    if is_path "$q"; then
+        case $q in
+            "~") srow dir "~/" "~/" "home" ;;
+            ".") srow dir "./" "./" "here"; srow dir "../" "../" "parent" ;;
+            "..") srow dir "../" "../" "parent" ;;
+        esac
+        if [[ $q == */* ]]; then   # live completion: children of the folder typed so far (including symlinks, prefix then substring)
+            dir=${q%/*}/; part=${q##*/}
+            case $dir in
+                "~"/*)         fsdir=$H/${dir:2}; disp=$dir ;;
+                /*|./*|../*)   fsdir=$dir; disp=$dir ;;
+                *)             if [ -d "$PWD/$dir" ] && [ "$PWD" != "$H" ]; then fsdir=$PWD/$dir; disp=$dir; else fsdir=$H/$dir; disp="~/$dir"; fi ;;
+            esac
+            if [ -d "$fsdir" ]; then
+                (
+                    shopt -s nullglob
+                    [[ $part == .* ]] && shopt -s dotglob
+                    for d in "$fsdir"*/; do
+                        d=${d%/}; d=${d##*/}
+                        [[ $d == "." || $d == ".." ]] && continue
+                        printf '%s\n' "$d"
+                    done
+                ) | sort -f | filt "$part" | head -40 |
+                    while IFS= read -r line; do srow dir "$disp$line/" "$disp$line/" "dir"; done
+            fi
+        fi
+        qn=${q/#"$H"/$TILDE}
+        [[ $q != [~/.]* ]] && qn="~/$qn"
+        zoxide_sesh "$qn" | while IFS=$'\t' read -r line part; do srow "$part" "$line" "$line" "$part"; done
+        if [[ $q == */* && -n $part ]]; then
+            target=$(expand_path "$q")
+            if [ ! -e "$target" ]; then
+                line=${target/#"$H"/$TILDE}
+                srow newdir "$line" "$line" "new dir"
+            fi
+        fi
+        return 0
+    fi
+    [ -z "$q" ] && { line=$(default_name); srow default "$line" "$line" "default · empty ⏎"; }
+    ls -1tp "$base" 2>/dev/null | sed -n 's#/$#\t#p' | filt "$q" | head -15 | while IFS=$'\t' read -r line part; do srow jira "$line" "$line" "~/jira"; done
+    tickets | filt "$q" | head -15 | while IFS=$'\t' read -r line part; do
+        printf 'ticket\t%s\t  %s  %s %sticket%s\n' "$line" "$line" "$part" "$D" "$N"; done
+    [ -n "$q" ] && zoxide_sesh "$q" | while IFS=$'\t' read -r line part; do srow "$part" "$line" "$line" "$part"; done
+}
+
+# resolve KEY QUERY KIND VALUE SHOWN: what ⏎ / ⌥⏎ creates. ⌥⏎ = the typed text; ⏎ = the highlighted suggestion when the
+# input is empty or starts it (a ticket also matches by title), else the typed text. Nothing at all = the default name.
+resolve() {
+    local key=$1 q=$2 kind=$3 val=$4 shown=${5:-} out lq lv
+    q=${q#"${q%%[![:space:]]*}"}; q=${q%"${q##*[![:space:]]}"}
+    lq=$(lower "$q"); lv=$(lower "$val")
+    if [ "$key" = alt-enter ] || [ -z "$val" ]; then out=$q
+    elif [ -z "$q" ] || [[ $lv == "$lq"* ]] || { [[ $kind == dir || $kind == newdir ]] && [[ $lv == "~/$lq"* ]]; }; then out=$val
+    elif [ "$kind" = ticket ] && [[ $(lower "$shown") == *"$lq"* ]]; then out=$val
+    else out=$q; fi
+    while [[ $out == ?*/ ]]; do out=${out%/}; done
+    [ -n "$out" ] || out=$(default_name)
+    echo "$out"
+}
+
+new_header() {
+    local q=${1:-} base bdisp st wt_badge src='' target B=$'\033[1m' Y=$'\033[33m'
+    q=${q#"${q%%[![:space:]]*}"}; q=${q%"${q##*[![:space:]]}"}
+    base=$(jira_base); bdisp=${base/#"$HOME"/$TILDE}
+    if [ -n "$q" ] && is_path "$q"; then
+        target=$(expand_path "$q")
+        if [[ $target != "$base" && $target != "$base/"* ]]; then
+            printf 'path → %s · %s⚠ worktrees not configured outside %s%s\n⏎ create · tab/^y complete · ⌥⏎ as typed · ^w word · esc' \
+                "${target/#"$HOME"/$TILDE}" "${B}${Y}" "$bdisp" "$N"
+            return
+        fi
+    fi
+    st=$("$WT" --state 2>/dev/null)
+    case ${st:-ask} in
+        on*)  wt_badge="${B}${G}ON${N}" ;;
+        off*) wt_badge="${B}${R}OFF${N}" ;;
+        *)    wt_badge="${B}${Y}ASK${N}" ;;
+    esac
+    [[ $st == *" env" ]] && src='env, '
+    printf 'empty ⏎ → %s/%s · worktrees: %s %s(%s^t flips)%s\n⏎ create · tab/^y complete · ⌥⏎ as typed · ^w word · esc' \
+        "$bdisp" "$(default_name)" "$wt_badge" "$D" "$src" "$N"
+}
+
+new_footer() {
+    printf '%sconfig: ~/external/dotfiles.toml · ~/external/twigly.toml · ~/.dotfiles/rex/pick.sh · rex/init.lua%s' "$D" "$N"
+}
+
+fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
+
+# newprompt CLIENT [SOCK]: name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
+newprompt() {
+    local client=$1 sock=${2:-} out rc q key sel kind val shown input target state yes repos=() r base fzf_extra=()
+    if [ -n "$sock" ]; then
+        mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
+        rm -f "$sock"
+        trap 'rm -f "$sock"' EXIT
+        fzf_extra+=(--listen-unsafe="$sock")
+    fi
+    export NEW_BASE; NEW_BASE=$(jira_base); base=$NEW_BASE
+    local complete_bind="transform-query([ -n {2} ] && printf %s {2} || printf %s \"\$FZF_QUERY\")+reload('$self' --suggest {q})+transform-header('$self' --header {q})"
+    out=$(suggest '' | fzfq "${fzf_extra[@]}" --disabled --print-query --expect=alt-enter --delimiter=$'\t' --with-nth=3 \
+        --prompt='✚ ' --ghost='name (→ ~/jira/) or path (~/…)' --border-label=' new session ' \
+        --header="$(new_header)" --footer="$(new_footer)" \
+        --bind 'ctrl-n:down,ctrl-p:up,ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line' \
+        --bind 'ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
+        --bind "change:reload('$self' --suggest {q})+transform-header('$self' --header {q})" \
+        --bind "tab:$complete_bind" \
+        --bind "ctrl-y:$complete_bind" \
+        --bind "ctrl-t:execute-silent('$self' --wt-flip)+transform-header('$self' --header {q})")
+    rc=$?
+    if [ "$rc" -ge 2 ]; then   # 130 = esc/^c; anything else is an error: keep the popup up to read it
+        say "prompt: fzf exit $rc"
+        [ "$rc" = 130 ] || fail "new session prompt: fzf failed (exit $rc, $(fzf --version 2>&1))"
+        exit 0
+    fi
+    { IFS= read -r q; IFS= read -r key; IFS= read -r sel; } <<<"$out"
+    IFS=$'\t' read -r kind val shown <<<"$sel"
+    input=$(resolve "$key" "$q" "$kind" "$val" "$shown")
+    target=$(expand_path "$input")
+    say "prompt: query='$q' key='$key' pick='$val' -> $input ($target)"
+    if [ -d "$target" ] || is_path "$input"; then   # existing dir or explicit path (existing or new): open/create directly
+        new_session "$client" "$input"; return
+    fi
+    state=$("$WT" --state)
+    if [ "$state" = ask ]; then
+        yes=$(printf 'true\tYes, worktrees\nfalse\tNo, plain folder\n' | fzfq --delimiter=$'\t' --with-nth=2 --prompt='worktrees? ' \
+            --border-label=" $input " --header='saved; ^t in the name prompt flips it' \
+            --bind 'ctrl-n:down,ctrl-p:up' | cut -f1) || exit 0
+        [ -n "$yes" ] || exit 0
+        "$WT" --set "$yes"; state=$([ "$yes" = true ] && echo on || echo off)
+    fi
+    if [[ $state == on* ]] && grep -qs '^path = ' "$HOME/external/twigly.toml"; then
+        out=$(sed -n 's/^path = "\(.*\)"/\1/p' "$HOME/external/twigly.toml" | fzfq --multi --marker='✓ ' \
+            --prompt="repos for ${input##*/} > " --border-label=' worktrees ' --header='all selected · space/tab untick · ^a none/all · ⏎ create · esc' \
+            --bind 'load:select-all,space:toggle+down,tab:toggle+down,ctrl-a:toggle-all,ctrl-n:down,ctrl-p:up') || exit 0
+        while IFS= read -r r; do [ -n "$r" ] && repos+=("$r"); done <<<"$out"
+    fi
+    new_session "$client" "$input" ${repos[@]+"${repos[@]}"}
 }
 
 case "${1:-}" in
+    --agents) shift; agents "$@"; exit ;;
+    --agent-rows) agent_rows; exit ;;
     --refresh) refresh; exit ;;
     --dismiss) shift; dismiss_entry "$@"; exit ;;
     --rows) rows; exit ;;
     --sync-jira) sync_jira; exit ;;
     --open) shift; open_entry "$@"; exit ;;
     --new) shift; new_session "$@"; exit ;;
-    --suggest) suggest; exit ;;
+    --newprompt) shift; newprompt "${1:-}" "${2:-}"; exit ;;
+    --suggest) suggest "${2:-}"; exit ;;
     --default-name) default_name; exit ;;
+    --resolve) shift; resolve "$@"; exit ;;
     --expand-path) expand_path "${2:-}"; exit ;;
-    -h|--help) sed -n '2,13p' "$self"; exit ;;
+    --header) new_header "${2:-}"; exit ;;
+    --footer) new_footer; exit ;;
+    --wt-flip) if "$WT" --state | grep -q '^on'; then "$WT" --set false; else "$WT" --set true; fi; exit ;;
+    -h|--help) sed -n '2,17p' "$self"; exit ;;
 esac
 fail "unknown argument: ${1:-none} (--help)"

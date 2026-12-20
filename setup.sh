@@ -31,7 +31,7 @@ DEPS=(
     "$HOME/Library/Fonts/HackNerdFont-Regular.ttf|cask:font-hack-nerd-font|terminal + markdown font"
     "sesh|sesh|Rex prefix+w: sessions from sesh.toml"
     "zoxide|zoxide|cd, Rex prefix+w folders"
-    "fzf|fzf|Rex prefix+F/f, worktree, ff"
+    "fzf|fzf|Rex prefix+n/a, worktree, ff"
     "jq|jq|Rex prefix+w, setup.sh"
     "claude|-|nvim <leader>mdr email agent (curl -fsSL https://claude.ai/install.sh | bash)"
     "bat|bat|ff preview"
@@ -427,7 +427,7 @@ check() {
 
     hd "How prefix+n makes worktrees"
     cat <<EOF
-  prefix+n                        rex/init.lua new_session: rex.ui.pick over pick.sh --suggest, first row = ~/jira/<date>, typed name/path
+  prefix+n                        rex/init.lua new_session: popup (pick.sh --newprompt): readline keys, suggestions, empty ⏎ = ~/jira/<date>
   worktree_on_create unset        asks y/n once, saved (palette "New Session Worktrees On/Off" flips it)
   pick repos (all ticked)         list from ~/external/twigly.toml
   bash/worktree.sh NAME REPOS     Twigly twigly-wt.sh create -> $(tl "$base")/NAME/<repo>, branch NAME
