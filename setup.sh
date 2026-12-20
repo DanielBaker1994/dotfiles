@@ -558,7 +558,7 @@ REX_SETTINGS=(
     "Workspace.terminalUsesDisplayP3|1|client.setting.terminal.colors.display_p3|true"
     "Workspace.inactivePaneContentOpacity|0.85|client.setting.interface.inactive_panes.content_opacity|85"
     "Workspace.playsProgramActivitySounds|0|client.setting.notifications.activity.sounds|false"
-    "Workspace.showsProgramActivityNotifications|0|client.setting.notifications.activity.system_notifications|false"
+    "Workspace.showsProgramActivityNotifications|1|client.setting.notifications.activity.system_notifications|true"
     "Workspace.terminalPaddingX|4|client.setting.interface.pane_padding.horizontal|4"
     "Workspace.terminalPaddingY|4|client.setting.interface.pane_padding.vertical|4"
     "Workspace.quickTerminalPin|top|-|top"

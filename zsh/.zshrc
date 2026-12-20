@@ -470,7 +470,7 @@ lazygit() {
 
 if [[ -n ${REX_BLOCK-} ]]; then
     # Program status (OSC 7501): a command that runs >= REX_STATUS_MIN s spins on its tab, then leaves
-    # done / error behind (rex/notify.lua turns those into a notification when you aren't looking).
+    # done / error behind (Rex shows them as its own notification).
     # Interactive programs are skipped: they'd spin for as long as they're open.
     zmodload zsh/datetime
     : ${REX_STATUS_MIN:=10}
