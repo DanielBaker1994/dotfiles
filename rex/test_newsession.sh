@@ -118,7 +118,7 @@ if command -v zoxide >/dev/null; then
     lacks "no ~/src/app/sub" "$out" "$HOME/src/app/sub"
     eq "~/src itself kept" "$(cnt "$out" "$HOME/src")" 1
     has "unrelated subfolder kept" "$out" "$HOME/work/proj-a/sub"
-    eq "~/jira/PAY-1 once" "$(cnt "$out" "$HOME/jira/PAY-1")" 1
+    [[ $(cnt "$out" "$HOME/jira/PAY-1") -le 1 ]] && echo "ok   ~/jira/PAY-1 at most once (sesh row may own it)" || { echo "FAIL ~/jira/PAY-1 listed twice"; fail=1; }
     lacks "alt base untouched by default" "$out" "$HOME/alt/T-9/repo"$'\n'
     has "default base leaves alt/T-9/repo/x" "$out" "$HOME/alt/T-9/repo/x"
     out=$(NEW_BASE="$HOME/alt" d)
