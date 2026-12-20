@@ -49,7 +49,7 @@ Tabs: numbered along the top for the active session (rex/tabs.lua); a pane runni
 
 | Keys (prefix = ctrl+b) | Does |
 |---|---|
-| `w` / `n` | session picker (live + sesh.toml + ssh hosts + zoxide; Rex's own picker) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
+| `w` / `n` | session picker (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; Rex's own picker) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
 | `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session |
 | `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session |
 | `,` `.` `$` | rename tab / pane / session |

@@ -63,7 +63,19 @@ open_entry() {
     show "$client" "$id" "$name"
 }
 
+# fold_roots: stdin paths -> stdout, each folded to its top folder (~/.dotfiles, ~/src/<repo>, <jira_base>/<name>), first hit wins
+fold_roots() {
+    awk -v H="$HOME" -v B="$(jira_base)" '
+        function root(p, pre,   r) { r = substr(p, length(pre) + 2); sub(/\/.*/, "", r); return r == "" ? "" : pre "/" r }
+        { p = $0; sub(/\/+$/, "", p); if (p == "") next; r = p
+          if (p == H "/.dotfiles" || index(p, H "/.dotfiles/") == 1) r = H "/.dotfiles"
+          else if (index(p, H "/src/") == 1) r = root(p, H "/src")
+          else if (index(p, B "/") == 1) r = root(p, B)
+          if (r != "" && !seen[r]++) print r }'
+}
+
 # rows: what prefix+w lists besides live sessions, "KIND<tab>NAME<tab>PATH<tab>CMD<tab>DETAIL" (init.lua drops the live names)
+# zoxide dirs are folded to their top folder: ~/.dotfiles, ~/src/<repo>, <jira_base>/<name> (other paths unchanged)
 rows() {
     local tmp base
     base=$(jira_base)
@@ -75,7 +87,7 @@ rows() {
          else (.Path | sub("^" + $H; "~")) end) as $detail |
         "open\t\(.Name)\t\(.Path)\t\(.StartupCommand)\t\($detail)"' >"$tmp/sesh" &
     "${self%/*}/rexssh.py" --list 2>/dev/null | awk 'length { printf "ssh\t%s\t\t\tssh\n", $0 }' >"$tmp/ssh" &
-    zoxide query -l 2>/dev/null | head -200 | while IFS= read -r p; do
+    zoxide query -l 2>/dev/null | head -200 | fold_roots | while IFS= read -r p; do
         [[ -d "$p" ]] || continue
         n=${p##*/}; s=${p/#"$HOME"/$TILDE}
         printf 'dir\t%s\t%s\t\t%s\n' "$n" "$p" "$s"
@@ -156,8 +168,13 @@ dismiss_entry() {
             say "dismiss live: $name ($path)"
             ;;
         dir)
-            [ -n "$path" ] && zoxide remove "$path" >/dev/null 2>&1 || true
             local norm=${path/#\~/$HOME}; while [[ $norm == ?*/ ]]; do norm=${norm%/}; done
+            # also remove zoxide entries under the folder, or they fold back into the list
+            if [ -n "$norm" ]; then
+                local z
+                while IFS= read -r z; do zoxide remove "$z" >/dev/null 2>&1 || true; done < <(zoxide query -l 2>/dev/null | awk -v n="$norm" '$0 == n || index($0, n "/") == 1')
+            fi
+            [ -n "$path" ] && zoxide remove "$path" >/dev/null 2>&1 || true
             if [ -n "$norm" ] && ! grep -qxF -- "dir	$norm" "$DISMISSED" 2>/dev/null; then
                 printf 'dir\t%s\n' "$norm" >>"$DISMISSED"
             fi
@@ -305,7 +322,7 @@ tickets() {
 # zoxide_sesh QUERY: deduplicated zoxide + sesh dirs matching QUERY as "PATH/<tab>KIND"
 zoxide_sesh() {
     local q=$1 H=$HOME
-    { zoxide query -l 2>/dev/null | head -300 | sed "s#^$H#~#; s#/*\$##" | awk 'length { printf "%s/\tzoxide\n", $0 }' | filt "$q" | head -8
+    { zoxide query -l 2>/dev/null | head -300 | fold_roots | sed "s#^$H#~#; s#/*\$##" | awk 'length { printf "%s/\tzoxide\n", $0 }' | filt "$q" | head -8
       sed -nE 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*"(.*)"/\1/p' "${self%/*}/../sesh/sesh.toml" "$H/external/sesh.toml" "$H/external/sesh-created.toml" 2>/dev/null |
           sed "s#^$H#~#; s#/*\$##" | awk 'length { printf "%s/\tsesh\n", $0 }' | filt "$q" | head -8
     } | awk -F'\t' '!seen[$1]++'

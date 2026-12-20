@@ -91,7 +91,7 @@ eq "sync-jira is idempotent" "$after_lines" "$before_lines"
 command -v zoxide >/dev/null && has "sync-jira adds PAY-1 to zoxide" "$(zoxide query -l)" "$HOME/jira/PAY-1"
 
 # prefix+w rows: saved ~/jira/* workspaces omit the repetitive ~/jira/... detail,
-# TOML entries come before zoxide, duplicate zoxide paths are dropped, unique subdirs are kept
+# TOML entries come before zoxide, duplicate zoxide paths are dropped, subdirs fold to their root
 mkdir -p "$HOME/.config/sesh" "$HOME/jira/PAY-1/subrepo"
 command -v zoxide >/dev/null && zoxide add "$HOME/jira/PAY-1/subrepo"
 printf 'import = ["~/external/sesh.toml", "~/external/sesh-created.toml"]\n' >"$HOME/.config/sesh/sesh.toml"
@@ -103,6 +103,29 @@ if command -v sesh >/dev/null; then
     eq "prefix+w keeps non-jira path detail" "$(cut -f5 <<<"$x_row")" "~/work/proj-b"
     eq "prefix+w TOML comes first" "$(head -1 <<<"$rows_out" | cut -f1)" "open"
     lacks "prefix+w drops zoxide dup of TOML" "$rows_out" $'dir\tPAY-1\t'
-    command -v zoxide >/dev/null && has "prefix+w keeps unique zoxide subdir" "$rows_out" $'dir\tsubrepo\t'
+    lacks "prefix+w folds ~/jira/PAY-1/subrepo" "$rows_out" $'dir\tsubrepo\t'
+fi
+
+# prefix+w zoxide folding: ~/.dotfiles, ~/src/<repo>, <jira_base>/<name> fold to their root; others unchanged
+if command -v zoxide >/dev/null; then
+    d() { "$PICK" --rows | awk -F'\t' '$1 == "dir" { print $3 }'; }
+    cnt() { grep -cxF -- "$2" <<<"$1" || true; }
+    mkdir -p "$HOME/.dotfiles/rex" "$HOME/src/app/sub/dir" "$HOME/work/proj-a/sub" "$HOME/alt/T-9/repo/x" "$HOME/jira/PAY-1/subrepo"
+    for z in "$HOME/.dotfiles/rex" "$HOME/src/app/sub/dir" "$HOME/src" "$HOME/work/proj-a/sub" "$HOME/jira/PAY-1/subrepo" "$HOME/alt/T-9/repo/x"; do zoxide add "$z"; done
+    out=$(d)
+    has "fold ~/.dotfiles/rex" "$out" "$HOME/.dotfiles"; lacks "no ~/.dotfiles/rex" "$out" "$HOME/.dotfiles/rex"
+    eq "~/src/app once" "$(cnt "$out" "$HOME/src/app")" 1
+    lacks "no ~/src/app/sub" "$out" "$HOME/src/app/sub"
+    eq "~/src itself kept" "$(cnt "$out" "$HOME/src")" 1
+    has "unrelated subfolder kept" "$out" "$HOME/work/proj-a/sub"
+    eq "~/jira/PAY-1 once" "$(cnt "$out" "$HOME/jira/PAY-1")" 1
+    lacks "alt base untouched by default" "$out" "$HOME/alt/T-9/repo"$'\n'
+    has "default base leaves alt/T-9/repo/x" "$out" "$HOME/alt/T-9/repo/x"
+    out=$(NEW_BASE="$HOME/alt" d)
+    eq "NEW_BASE folds to alt/T-9" "$(cnt "$out" "$HOME/alt/T-9")" 1
+    lacks "NEW_BASE no nested" "$out" "$HOME/alt/T-9/repo"
+    # dismiss of a folded root removes the nested zoxide entries too
+    "$PICK" --dismiss dir app "$HOME/src/app" >/dev/null 2>&1
+    lacks "dismiss removes nested zoxide" "$(zoxide query -l)" "$HOME/src/app"
 fi
 exit $fail
