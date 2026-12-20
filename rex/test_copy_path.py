@@ -143,6 +143,19 @@ class LsTest(unittest.TestCase):
         self.assertEqual(copies(hits), ["~/p/bin/", "~/p/run.sh", "~/p/link"])
 
 
+    def test_right_prompt_clock_is_not_an_ls_arg(self):
+        rows = ["~/p", "❯ ls" + " " * 60 + "10:58", "README.md  src", "~/p", "❯" + " " * 70 + "10:59"]
+        region, hits = run(rows)
+        self.assertEqual(region.command, "ls")
+        self.assertEqual(copies(hits), ["~/p/README.md", "~/p/src"])
+
+    def test_right_prompt_segments_before_clock(self):
+        rows = ["~/p", "❯ ls d   took 3s ✘ 1 10:58", "a.txt", "~/p", "❯ "]
+        region, hits = run(rows)
+        self.assertEqual(region.command, "ls d")
+        self.assertEqual(copies(hits), ["~/p/d/a.txt"])
+
+
 class TokenTest(unittest.TestCase):
     def out(self, command, *lines, **over):
         rows = ["~/p", f"(INS) ❯ {command}", *lines, "~/p", "(INS) ❯ "]

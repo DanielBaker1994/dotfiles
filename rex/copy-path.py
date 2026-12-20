@@ -40,6 +40,14 @@ STAMP = "~/Library/Caches/dotfiles/copy-path.stamp"   # mtime = the key press
 # Bracketed prefixes exclude '@' and '/' so "[user@host /dir]" isn't eaten as a tag.
 PREFIX = r"(?:(?:\(\S+\)\s*)|(?:\[[^\]@/\n]+\]\s+)|(?:\d{4}-\d{2}-\d{2}\s+)|(?:\d{1,2}:\d{2}(?::\d{2})?\s+))*"
 END = r"(?: |$)"  # pane.read drops the trailing space after an empty prompt
+# A right prompt (zsh RPROMPT / starship right_format) on the input row: 2+ spaces, then
+# single-space-separated segments ("took 3s", "✘ 1", "k8s:ctx") ending in a clock "10:58".
+RPROMPT_TAIL = re.compile(r"\s{2,}(?:\S+ )*\d{1,2}:\d{2}(?::\d{2})?(?: ?[AaPp][Mm])?\s*$")
+
+
+def command_after(line, m):
+    """The command typed after prompt match `m`, minus any right prompt."""
+    return RPROMPT_TAIL.sub("", line[m.end():]).strip()
 
 # Prompt input-row shapes:
 #   - starship/pure/p10k: "❯ ", "(INS) ❌ 130 ❯ "
@@ -402,7 +410,7 @@ def find_region(rows, cfg, whole_screen=False, wrap_width=None):
         user, host = prompt_user_host(rows, s_row, cfg, joined=joined)
         return Region(
             start, end,
-            joined[m.end():].strip() if cmd else "",
+            command_after(joined, m) if cmd else "",
             prompt_dir(rows, s_row, cfg, joined=joined),
             user, host,
         )
@@ -542,7 +550,7 @@ def track_scrollback(rows, cfg):
 
     for idx, inp in enumerate(inputs):
         s_row, e_row, m, joined = inp
-        cmd = joined[m.end():].strip()
+        cmd = command_after(joined, m)
         p_dir = prompt_dir(rows, s_row, cfg, joined=joined)
         p_user, p_host = prompt_user_host(rows, s_row, cfg, joined=joined)
 
@@ -1533,7 +1541,7 @@ def collect_grab_items(rows, cfg, local_cwd=None, title=None):
         content_end = len(rows)
         for idx, inp in enumerate(inputs):
             s_row, e_row, m, joined = inp
-            cmd = joined[m.end():].strip()
+            cmd = command_after(joined, m)
             p_dir = prompt_dir(rows, s_row, cfg, joined=joined)
             p_user, p_host = prompt_user_host(rows, s_row, cfg, joined=joined)
             if p_host and prev_host and p_host != prev_host:
