@@ -268,8 +268,7 @@ agents() {
     pick="$(agent_rows | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
         "${fzf_extra[@]}" \
         --delimiter=$'\t' --with-nth=5 --prompt='🤖 ' --border-label=' agents ' \
-        --header='enter jump · esc close · ^n/^p move' --bind 'ctrl-n:down,ctrl-p:up' \
-        --preview "rex capture -s {2} -b {3} --trim | tail -n \${FZF_PREVIEW_LINES:-40}" --preview-window='right,55%')" || exit 0
+        --header='enter jump · esc close · ^n/^p move' --bind 'ctrl-n:down,ctrl-p:up')" || exit 0
     rex ${client:+-C "$client"} do session.select session_id="$(cut -f2 <<<"$pick")" window_id="$(cut -f4 <<<"$pick")" >/dev/null 2>&1 ||
         fail "could not show that session"
     rex focus -s "$(cut -f2 <<<"$pick")" "$(cut -f3 <<<"$pick")" >/dev/null 2>&1

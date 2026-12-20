@@ -858,7 +858,7 @@ rex.bind("ctrl+b>e", "edit_scrollback")
 rex.action{ name = "pick_agent", title = "Pick Agent Pane",
   run = function(ctx)
     local client = ctx.client_id or ""
-    warm_fzf_popup(ctx, "agents", "agents", { 0.06, 0.06, 0.88, 0.88 },
+    warm_fzf_popup(ctx, "agents", "agents", { 0.22, 0.2, 0.56, 0.6 },
       function(sock) return { PICK, "--agents", client, sock } end,
       "reload('" .. PICK .. "' --agent-rows)")
   end }
