@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pick.sh: what Rex prefix+w/n/a need outside init.lua.
 #   pick.sh --refresh                 sync ~/jira into zoxide + ~/external/sesh-created.toml and save prefix+w's rows (--rows prints them)
-#   pick.sh --dismiss KIND NAME PATH  prefix+w "Close / dismiss…": kill a live session, hide a saved/ssh/zoxide row
+#   pick.sh --dismiss KIND NAME PATH [MENU]  prefix+w ^d: kill a live session, hide a saved/ssh/zoxide row
 #   pick.sh --sync-jira               add every ~/jira/* folder to zoxide and ~/external/sesh-created.toml (idempotent)
 #   pick.sh --open CLIENT NAME PATH [CMD]   show the session NAME, creating it in PATH (running CMD) if not live
 #   pick.sh --newprompt CLIENT        prefix+n popup (init.lua new_session): fzf as a line editor (readline keys) with zsh-like autocomplete
@@ -159,9 +159,9 @@ undismiss() {
     awk -F'\t' -v n="$name" -v p="$norm" '$2 != n && $2 != p' "$DISMISSED" >"$DISMISSED.$$" && mv -f "$DISMISSED.$$" "$DISMISSED"
 }
 
-# dismiss KIND NAME PATH: prefix+w "Close / dismiss…" — kills live session or removes/hides saved/ssh/zoxide entry
+# dismiss KIND NAME PATH [MENU]: ctrl+d in prefix+w — kills live session or removes/hides saved/ssh/zoxide entry
 dismiss_entry() {
-    local kind=${1:-} name=${2:-} path=${3:-}
+    local kind=${1:-} name=${2:-} path=${3:-} menu=${4:-}
     local mru="$HOME/Library/Caches/dotfiles/session-mru.txt"
     local created="$HOME/external/sesh-created.toml"
     [ -n "$kind" ] || return 0
@@ -209,6 +209,9 @@ dismiss_entry() {
     fi
     if [ -f "$ROWS" ]; then
         awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$ROWS" >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"
+    fi
+    if [ -n "$menu" ] && [ -f "$menu" ]; then
+        awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$menu" >"$menu.$$" && mv -f "$menu.$$" "$menu"
     fi
 }
 
