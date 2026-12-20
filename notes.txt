@@ -29,9 +29,10 @@ worktree PAY-1234 ~/src/twigly        # no questions
 ```
 
 Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).
-Rex prefix+n opens a popup (`rex/pick.sh --newprompt`: fzf as a readline editor, zsh-like autocomplete from ~/jira, Bansho tickets, zoxide/sesh/paths;
-tab/^y completes, ⏎ creates — plain names under ~/jira/, file paths created directly, ⌥⏎ uses typed text, empty ⏎ = `~/jira/YYYY_MM_DD_{a-z}`, pattern `new-session-default` in dotfiles.toml; `rex/test_newsession.sh`)
-that names the new session and says whether it makes worktrees too; unset it asks y/n once
+Rex prefix+n opens Rex's own picker (`rex.ui.pick`, like prefix+w; rows from `rex/pick.sh --suggest`: default `~/jira/YYYY_MM_DD_{a-z}` first
+(pattern `new-session-default` in dotfiles.toml), ~/jira folders, Bansho tickets, zoxide/sesh folders; `rex/test_newsession.sh`). ⏎ on a row uses it, typed text
+that matches no row is used as typed — plain names under ~/jira/, file paths created directly. Last row "Worktrees for new names: on/off" flips the setting;
+a new plain name then asks y/n (only while unset) and which repos (all ticked)
 (saved as `worktree_on_create` in `~/external/dotfiles.toml`; env `WORKTREE_ON_CREATE` wins; palette
 "New Session Worktrees On/Off" flips it). Check setup and see the prefix+n flow: `~/.dotfiles/setup.sh check`
 
@@ -49,8 +50,8 @@ Tabs: numbered along the top for the active session (rex/tabs.lua); a pane runni
 
 | Keys (prefix = ctrl+b) | Does |
 |---|---|
-| `w` / `n` | session picker, Rex's own `rex.ui.pick` (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; typed name not in the list = new session; last row "Close / dismiss…") / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
-| `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session |
+| `w` / `n` | session picker, Rex's own `rex.ui.pick` (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; typed name not in the list = new session; last row "Close / dismiss…") / new session, same picker (default `~/jira/<date>`, ~/jira, tickets, folders; typed name/path; worktrees y/n + repos) |
+| `s` / `a` | ssh host picker (rexssh) / agent panes (Claude, long commands) in every session, same picker, newest first; ⏎ jumps there |
 | `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session |
 | `,` `.` `$` | rename tab / pane / session |
 | `f` `y` `F` `e` | hint+copy paths, space: multi-select (rex/copy-path.py) / copy last output / fzf scrollback grab / scrollback in nvim |

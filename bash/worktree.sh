@@ -4,7 +4,7 @@
 #   worktree.sh PAY-1234 ~/src/twigly ~/src/bansho
 #   worktree.sh --settings                       (prints worktree_on_create, base, Twigly script; for setup.sh check)
 #   worktree.sh --envrc DIR                      (write DIR/.envrc for direnv: $TICKET, $JIRA_TICKET_URL, .env.local; then `direnv allow`)
-#   worktree.sh --state | --set true|false       (Rex prefix+n title: "on|off env|file" or "ask"; its y/n saves it)
+#   worktree.sh --state | --set true|false       (Rex prefix+n worktrees row: "on|off env|file" or "ask"; its y/n saves it)
 # Settings (env wins): worktree_on_create in ~/external/dotfiles.toml (WORKTREE_ON_CREATE; unset = prefix+n
 #   asks y/n once and saves it), base = Twigly's worktree_base in ~/external/twigly.toml (WORKTREE_BASE),
 #   TWIGLY_SCRIPT. An old `export WORKTREE_ON_CREATE=` line in ~/external/.bashrc counts until ./setup.sh fix.
@@ -22,7 +22,7 @@ if [[ ${1:-} == --set ]]; then
     if grep -qsE '^[[:space:]]*worktree_on_create[[:space:]]*=' "$settings"; then
         sed -i '' -E "s/^[[:space:]]*worktree_on_create[[:space:]]*=.*/worktree_on_create = $2/" "$settings"
     else
-        printf '\n# prefix+n: make Twigly worktrees for a new space (^t in prefix+n flips it)\nworktree_on_create = %s\n' "$2" >>"$settings"
+        printf '\n# prefix+n: make Twigly worktrees for a new space (prefix+n last row flips it)\nworktree_on_create = %s\n' "$2" >>"$settings"
     fi
     say "worktree_on_create = $2 (saved by prefix+n)"
     exit
