@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # pick.sh: what Rex prefix+w/n/a need outside init.lua.
-#   pick.sh --refresh                 sync ~/jira into zoxide + ~/external/sesh-created.toml and save prefix+w's rows
+#   pick.sh --refresh                 sync ~/jira into zoxide + ~/external/sesh-created.toml and save prefix+w's rows (--rows prints them)
+#   pick.sh --dismiss KIND NAME PATH  prefix+w "Close / dismiss…": kill a live session, hide a saved/ssh/zoxide row
 #   pick.sh --sync-jira               add every ~/jira/* folder to zoxide and ~/external/sesh-created.toml (idempotent)
 #   pick.sh --open CLIENT NAME PATH [CMD]   show the session NAME, creating it in PATH (running CMD) if not live
 #   pick.sh --newprompt CLIENT        prefix+n popup (init.lua new_session): fzf as a line editor (readline keys) with zsh-like autocomplete
@@ -74,8 +75,11 @@ fold_roots() {
           if (r != "" && !seen[r]++) print r }'
 }
 
+ROWS="$HOME/Library/Caches/dotfiles/pick-rows.tsv"
+DISMISSED="$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
+
 # rows: what prefix+w lists besides live sessions, "KIND<tab>NAME<tab>PATH<tab>CMD<tab>DETAIL" (init.lua drops the live names)
-# zoxide dirs are folded to their top folder: ~/.dotfiles, ~/src/<repo>, <jira_base>/<name> (other paths unchanged)
+# zoxide dirs are folded to their top folder: ~/.dotfiles, ~/src/<repo>, <jira_base>/<name> (other paths unchanged); dismissed rows left out
 rows() {
     local tmp base
     base=$(jira_base)
@@ -94,7 +98,8 @@ rows() {
     done >"$tmp/dirs" &
     wait
     # Deduplicate by normalized path (expand ~, drop trailing /): sesh entries come first and win over zoxide dirs
-    cat "$tmp/sesh" "$tmp/ssh" "$tmp/dirs" 2>/dev/null | awk -F'\t' -v H="$HOME" '{
+    cat "$tmp/sesh" "$tmp/ssh" "$tmp/dirs" 2>/dev/null | awk -F'\t' -v H="$HOME" -v D="$DISMISSED" '
+    BEGIN { while ((getline l < D) > 0) gone[l] = 1 } {
         p = $3
         if (p != "") {
             if (p == "~") p = H
@@ -103,6 +108,7 @@ rows() {
             if (p == "") p = "/"
             if (seen[p]++) next
         }
+        if (gone[$1 "\t" ($1 == "dir" ? p : $2)]) next
         print
     }'
     rm -rf "$tmp"
@@ -144,8 +150,6 @@ sync_jira() {
 }
 
 # refresh: sync ~/jira and save the rows, so the next prefix+w opens without querying anything
-ROWS="$HOME/Library/Caches/dotfiles/pick-rows.tsv"
-DISMISSED="$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
 refresh() { sync_jira; mkdir -p "${ROWS%/*}"; rows >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"; }
 
 undismiss() {
@@ -155,9 +159,9 @@ undismiss() {
     awk -F'\t' -v n="$name" -v p="$norm" '$2 != n && $2 != p' "$DISMISSED" >"$DISMISSED.$$" && mv -f "$DISMISSED.$$" "$DISMISSED"
 }
 
-# dismiss KIND NAME PATH [MENU]: ctrl+d in prefix+w — kills live session or removes/hides saved/ssh/zoxide entry
+# dismiss KIND NAME PATH: prefix+w "Close / dismiss…" — kills live session or removes/hides saved/ssh/zoxide entry
 dismiss_entry() {
-    local kind=${1:-} name=${2:-} path=${3:-} menu=${4:-}
+    local kind=${1:-} name=${2:-} path=${3:-}
     local mru="$HOME/Library/Caches/dotfiles/session-mru.txt"
     local created="$HOME/external/sesh-created.toml"
     [ -n "$kind" ] || return 0
@@ -205,9 +209,6 @@ dismiss_entry() {
     fi
     if [ -f "$ROWS" ]; then
         awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$ROWS" >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"
-    fi
-    if [ -n "$menu" ] && [ -f "$menu" ]; then
-        awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$menu" >"$menu.$$" && mv -f "$menu.$$" "$menu"
     fi
 }
 
@@ -490,6 +491,6 @@ case "${1:-}" in
     --header) new_header "${2:-}"; exit ;;
     --footer) new_footer; exit ;;
     --wt-flip) if "$WT" --state | grep -q '^on'; then "$WT" --set false; else "$WT" --set true; fi; exit ;;
-    -h|--help) sed -n '2,14p' "$self"; exit ;;
+    -h|--help) sed -n '2,17p' "$self"; exit ;;
 esac
 fail "unknown argument: ${1:-none} (--help)"

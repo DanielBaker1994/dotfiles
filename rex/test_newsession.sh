@@ -104,6 +104,9 @@ if command -v sesh >/dev/null; then
     eq "prefix+w TOML comes first" "$(head -1 <<<"$rows_out" | cut -f1)" "open"
     lacks "prefix+w drops zoxide dup of TOML" "$rows_out" $'dir\tPAY-1\t'
     lacks "prefix+w folds ~/jira/PAY-1/subrepo" "$rows_out" $'dir\tsubrepo\t'
+    "$PICK" --dismiss open x "$HOME/work/proj-b" >/dev/null 2>&1
+    lacks "prefix+w leaves dismissed rows out" "$(XDG_CONFIG_HOME="$HOME/.config" "$PICK" --rows)" $'open\tx\t'
+    rm -f "$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
 fi
 
 # prefix+w zoxide folding: ~/.dotfiles, ~/src/<repo>, <jira_base>/<name> fold to their root; others unchanged
@@ -127,5 +130,6 @@ if command -v zoxide >/dev/null; then
     # dismiss of a folded root removes the nested zoxide entries too
     "$PICK" --dismiss dir app "$HOME/src/app" >/dev/null 2>&1
     lacks "dismiss removes nested zoxide" "$(zoxide query -l)" "$HOME/src/app"
+    lacks "dismissed dir left out of rows" "$(d)" "$HOME/src/app"
 fi
 exit $fail

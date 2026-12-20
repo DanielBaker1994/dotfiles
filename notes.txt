@@ -49,7 +49,7 @@ Tabs: numbered along the top for the active session (rex/tabs.lua); a pane runni
 
 | Keys (prefix = ctrl+b) | Does |
 |---|---|
-| `w` / `n` | session picker (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; Rex's own picker) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
+| `w` / `n` | session picker, Rex's own `rex.ui.pick` (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; typed name not in the list = new session; last row "Close / dismiss…") / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
 | `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session |
 | `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session |
 | `,` `.` `$` | rename tab / pane / session |
@@ -57,13 +57,13 @@ Tabs: numbered along the top for the active session (rex/tabs.lua); a pane runni
 | `-` `\|` `z` `!` `x` `r` | split down / right (uses 1-slot warm shell pool `shell@warm`), zoom, pane to new tab, close pane, resize mode |
 | `/` | this tab's scratch terminal (uses warm shell pool on first open; detaches on hide so it keeps running); palette is `cmd+shift+p` ("! Git Push": `push -u` the pane's repo, asks before `--force-with-lease`) |
 | `space` `backspace` | cycle layout columns → rows → main-left (then rotate) |
-| `[` `]` `b` `T` | copy mode, paste, show/hide the tab sidebar, title row |
+| `[` `]` `b` `T` | copy mode, paste, tabs on top ↔ tab sidebar on the left (saved as `rex_tabs` in `~/external/dotfiles.toml`; drag the sidebar edge to resize; `cmd+/` hides it), title row |
 | `g` | LazyGit for the pane's repo, full-window (`g` again or `q` hides to a detached pane so re-opening is instant; `Q` quits; `rex/lazygit-rex.yml`, `rex/git.sh`; nvim `<leader>lg` / `<leader>gh`) |
 | `cmd+shift+j` / `cmd+shift+o` | scrollback to a file (path typed) / screen to a file (opened) |
 
 Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).
-App settings (font, theme, numbered tabs on top, Option as Alt…) live in the app: `./setup.sh` checks/sets them (`REX_SETTINGS`).
-prefix+w/n/a/s need Rex Remote Control on (`setup.sh` sets it): slow work runs outside the config action, so
+App settings (font, theme, tabs on top or left per `rex_tabs`, Option as Alt…) live in the app: `./setup.sh` checks/sets them (`REX_SETTINGS`).
+prefix+w (saved/ssh/folder rows)/n/a/s need Rex Remote Control on (`setup.sh` sets it): slow work runs outside the config action, so
 `rex/pick.sh` and `rex/rexssh.py` switch sessions themselves with `rex -C CLIENT do session.select`.
 Machine-local: `~/external/rex/ssh-hosts.toml` (hosts), `~/external/rex/copy-path.toml` (optional overrides).
 Logs: `~/Library/Logs/dotfiles/{rex-pick,rexssh,copy-path}.log`.

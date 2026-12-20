@@ -1,5 +1,5 @@
 -- ~/.config/rex/init.lua  (tracked at ~/.dotfiles/rex/init.lua; ./setup.sh links it)
--- Leader is ctrl+b. prefix+w = session picker (warm wide fzf popup with MRU, tab counts, ^d close/dismiss),
+-- Leader is ctrl+b. prefix+w = session picker (Rex's own rex.ui.pick: MRU, tab counts, last row closes/dismisses),
 -- prefix+n = new session popup (rex/pick.sh --newprompt: readline keys, suggestions, ~/jira/<date> default, Twigly worktrees), prefix+, / . / $ = rename tab / pane / session.
 
 -- ============================================================ basics
@@ -147,15 +147,13 @@ rex.bind("ctrl+b>u", "client.undo_close")          -- undo last closed pane/tab/
 
 -- ============================================================ sessions: picker, new, rename
 -- Actions only ask / pick, then hand slow work to a detached command and return;
--- rex/pick.sh shows the session with `rex -C CLIENT do session.select` (needs Remote Control on).
+-- rex/pick.sh / rexssh.py show a new session with `rex -C CLIENT do session.select` (needs Remote Control on).
 local HOME = os.getenv("HOME")
 local DOT = HOME .. "/.dotfiles"
 local PICK = DOT .. "/rex/pick.sh"
 -- Homebrew bash directly (env bash is 3.2 here, pick.sh would start twice)
 local BASH = "/opt/homebrew/bin/bash"
 local f = io.open(BASH); if f then f:close() else BASH = "/usr/local/bin/bash" end
-local FZF = "/opt/homebrew/bin/fzf"
-local ff = io.open(FZF); if ff then ff:close() else FZF = "/usr/local/bin/fzf" end
 local LAZYGIT = "/opt/homebrew/bin/lazygit"
 local lf = io.open(LAZYGIT); if lf then lf:close() else LAZYGIT = "/usr/local/bin/lazygit" end
 local LG_CFG = HOME .. "/.config/lazygit/config.yml," .. DOT .. "/rex/lazygit-rex.yml"
@@ -164,6 +162,7 @@ local TERM_SHELL = "com.superlogical.terminal.shell"
 local ENV = { env = { PATH = HOME .. "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" .. REX_DIR } }
 
 local function sh(argv) local r = rex.exec(argv, ENV); return r and r.ok, r and (r.stdout or ""):gsub("%s+$", "") or "" end
+local function bg(argv) assert(rex.exec.start(argv, { env = ENV.env, detach = true })) end
 
 -- the window holding ctx.block_id (else the active one)
 local function window_of(ctx)
@@ -179,189 +178,6 @@ local function window_of(ctx)
     if w.window_id == view.active_window_id then return w end
   end
 end
-
--- prefix+w: pre-warmed wide (84%) fzf session picker. Lua writes the pre-formatted MRU-sorted TSV (<5ms),
--- then attaches a warm detached fzf pane and reloads it over Unix socket (~2ms, zero shell/fzf cold start).
--- MRU order is persisted in session-mru.txt; ^d closes live sessions or removes/dismisses saved/ssh/zoxide rows.
-local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
-local MRU = HOME .. "/Library/Caches/dotfiles/session-mru.txt"
-local MENU = HOME .. "/Library/Caches/dotfiles/sessions-menu.tsv"
-local DISMISSED = HOME .. "/Library/Caches/dotfiles/pick-dismissed.txt"
-
-local function mru_read()
-  local list, rank = {}, {}
-  local f = io.open(MRU)
-  if not f then return list, rank end
-  for line in f:lines() do
-    if line ~= "" and not rank[line] then
-      list[#list + 1] = line
-      rank[line] = #list
-    end
-  end
-  f:close()
-  return list, rank
-end
-
-local function dismissed_read()
-  local set = {}
-  local f = io.open(DISMISSED)
-  if not f then return set end
-  for line in f:lines() do
-    if line ~= "" then set[line] = true end
-  end
-  f:close()
-  return set
-end
-
-local function write_session_menu(cur_sid)
-  local _, rank = mru_read()
-  local dismissed = dismissed_read()
-  local live, lines = {}, {}
-  local max_cols = 52 -- fit header ("⏎ open · ^d close/dismiss · ^n/^p move · esc close")
-  local G, Y, C, D, N = "\27[32m", "\27[33m", "\27[36m", "\27[2m", "\27[0m"
-  local raw_sessions = (rex.call("session.list") or {}).sessions or {}
-  local sessions, idx, cur_label = {}, {}, ""
-  for _, s in ipairs(raw_sessions) do
-    if s.label ~= "quick-terminal" then
-      sessions[#sessions + 1] = s
-      idx[s.session_id] = #sessions
-      if s.session_id == cur_sid then cur_label = s.label end
-    end
-  end
-  live["quick-terminal"] = true
-  table.sort(sessions, function(a, b)
-    local ac, bc = a.session_id == cur_sid, b.session_id == cur_sid
-    if ac ~= bc then return not ac end   -- current session last among live (so #1 is most recent other space)
-    local ra, rb = rank[a.label] or 1e9, rank[b.label] or 1e9
-    if ra ~= rb then return ra < rb end
-    return idx[a.session_id] < idx[b.session_id]
-  end)
-  for _, s in ipairs(sessions) do
-    live[s.label] = true
-    local v = rex.call("session.view", { session_id = s.session_id })
-    local n = v and v.windows and #v.windows or 0
-    local cnt = n > 0 and (" " .. D .. "(" .. n .. ")" .. N) or ""
-    local len = 2 + #s.label + (n > 0 and (3 + #tostring(n)) or 0)
-    if len > max_cols then max_cols = len end
-    lines[#lines + 1] = "live\t" .. s.label .. "\t" .. s.session_id .. "\t\t" .. G .. "●" .. N .. " " .. s.label .. cnt
-  end
-  local f = io.open(ROWS)
-  if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
-  if f then
-    local saved, rest = {}, {}
-    for line in f:lines() do
-      local kind, name, path, cmd, detail = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$")
-      if kind and kind ~= "" and not live[name] then
-        local dkey = name
-        if kind == "dir" then
-          dkey = path:gsub("^~", HOME):gsub("/+$", "")
-          if dkey == "" then dkey = "/" end
-        end
-        if not dismissed[kind .. "\t" .. dkey] then
-          local row = { kind = kind, name = name, path = path, cmd = cmd, detail = detail, i = #saved + #rest + 1 }
-          if kind == "open" then saved[#saved + 1] = row else rest[#rest + 1] = row end
-        end
-      end
-    end
-    f:close()
-    table.sort(saved, function(a, b)
-      local ra, rb = rank[a.name] or 1e9, rank[b.name] or 1e9
-      if ra ~= rb then return ra < rb end
-      return a.i < b.i
-    end)
-    for _, list in ipairs({ saved, rest }) do
-      for _, r in ipairs(list) do
-        local disp, len
-        if r.kind == "dir" then
-          disp = D .. "▸" .. N .. " " .. r.detail
-          len = 2 + #r.detail
-        elseif r.kind == "ssh" then
-          disp = C .. "⇄" .. N .. " " .. r.name .. "  " .. D .. "ssh" .. N
-          len = 2 + #r.name + 5
-        elseif r.detail ~= "" then
-          disp = Y .. "★" .. N .. " " .. r.name .. "  " .. D .. r.detail .. N
-          len = 2 + #r.name + 2 + #r.detail
-        else
-          disp = Y .. "★" .. N .. " " .. r.name
-          len = 2 + #r.name
-        end
-        if len > max_cols then max_cols = len end
-        lines[#lines + 1] = r.kind .. "\t" .. r.name .. "\t" .. r.path .. "\t" .. r.cmd .. "\t" .. disp
-      end
-    end
-  end
-  local tmp = MENU .. ".tmp"
-  local out = io.open(tmp, "w")
-  if out then
-    out:write(table.concat(lines, "\n") .. "\n")
-    out:close()
-    os.rename(tmp, MENU)
-  end
-  return cur_label, max_cols
-end
-
-local function block_rect_width(w, block_id)
-  local function walk(n)
-    if not n then return nil end
-    if n.block_id == block_id then return n.rect and n.rect[3] end
-    if n.split then return walk(n.split.before) or walk(n.split.after) end
-  end
-  for _, layer in ipairs(w and w.layers or {}) do
-    local rw = walk(layer.layout)
-    if rw and rw > 0 then return rw end
-  end
-  return 1
-end
-
-local function fit_width_bounds(ctx, max_cols)
-  local w = window_of(ctx)
-  local rw = block_rect_width(w, ctx.block_id)
-  local sz = rex.call("block.method", { session_id = ctx.session_id, block_id = ctx.block_id, method = "size", args = {} })
-  sz = sz and (sz.result or sz)
-  local cols = sz and sz.columns
-  local win_cols = (cols and cols > 0 and rw and rw > 0) and (cols / rw) or 180
-  local wf = (max_cols + 8) / win_cols
-  if wf < 0.28 then wf = 0.28 elseif wf > 0.90 then wf = 0.90 end
-  return { (1 - wf) / 2, 0.08, wf, 0.84 }
-end
-
--- POSIX /bin/sh runner for prefix+w: runs fzf on the pre-built TSV (warmed with --listen-unsafe),
--- supports ^d close/dismiss + live reload, updates MRU, and switches/opens.
--- args: $1=fzf $2=menu_tsv $3=mru_txt $4=client $5=cur_label $6=bash $7=pick_sh $8=rexssh $9=rex_dir $10=sock
-local PICK_SESSION_SH = [[
-fzf="$1"; menu="$2"; mru="$3"; client="$4"; cur_label="$5"
-bash="$6"; pick_sh="$7"; rexssh="$8"; rex_dir="$9"
-shift 9; sock="${1:-}"
-PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$rex_dir"
-if [ -n "$sock" ]; then
-  mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
-  rm -f "$sock"
-  trap 'rm -f "$sock"' EXIT
-  set -- --listen-unsafe="$sock"
-else
-  set --
-fi
-[ -f "$menu" ] || : >"$menu"
-pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null "$fzf" --ansi --no-sort --layout=reverse "$@" \
-  --delimiter='	' --with-nth=5 --prompt='❯ ' --border-label=' sessions ' \
-  --header='⏎ open · ^d close/dismiss · ^n/^p move · esc close' \
-  --bind 'ctrl-n:down,ctrl-p:up' \
-  --bind "ctrl-d:execute-silent('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')" < "$menu") || exit 0
-IFS='	' read -r kind name path cmd _ <<EOF
-$pick
-EOF
-touch_mru() {
-  [ -n "$1" ] || return 0
-  { printf '%s\n' "$1"; [ -f "$mru" ] && grep -Fxv "$1" "$mru" | head -n 199; true; } >"$mru.$$" && mv -f "$mru.$$" "$mru"
-}
-touch_mru "$cur_label"
-touch_mru "$name"
-case "$kind" in
-  live) rex ${client:+-C "$client"} do session.select session_id="$path" >/dev/null 2>&1 ;;
-  ssh)  "$rexssh" "$name" --client "$client" ;;
-  *)    "$bash" "$pick_sh" --open "$client" "$name" "$path" "$cmd" ;;
-esac
-]]
 
 -- worktree_on_create as bash/worktree.sh sees it: "on …" | "off …" | "ask"
 local function wt_state() local _, s = sh({ DOT .. "/bash/worktree.sh", "--state" }); return s end
@@ -424,19 +240,125 @@ local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
   end
 end
 
+-- prefix+w: Rex's own picker (rex.ui.pick) over live sessions (MRU, current last), saved sesh rows (MRU), ssh hosts,
+-- folded zoxide dirs (pick.sh --rows, cached by --refresh). Typed text that matches nothing = new session (pick.sh --new).
+-- Last row "Close / dismiss…" = multi-pick; live sessions are killed, saved/ssh/zoxide rows dismissed (pick.sh --dismiss).
+local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
+local MRU = HOME .. "/Library/Caches/dotfiles/session-mru.txt"
+
+local function mru_rank()
+  local rank, n = {}, 0
+  local f = io.open(MRU)
+  if not f then return rank end
+  for line in f:lines() do
+    if line ~= "" and not rank[line] then n = n + 1; rank[line] = n end
+  end
+  f:close()
+  return rank
+end
+
+-- mru_touch(names): move names to the top of session-mru.txt (first = most recent), keep 200
+local function mru_touch(names)
+  local out, seen = {}, {}
+  for _, n in ipairs(names) do if n ~= "" and not seen[n] then out[#out + 1] = n; seen[n] = true end end
+  local f = io.open(MRU)
+  if f then
+    for line in f:lines() do if line ~= "" and not seen[line] and #out < 200 then out[#out + 1] = line; seen[line] = true end end
+    f:close()
+  end
+  local w = io.open(MRU .. ".tmp", "w")
+  if w then w:write(table.concat(out, "\n") .. "\n"); w:close(); os.rename(MRU .. ".tmp", MRU) end
+end
+
+-- session_rows(cur_sid): rows {kind, name, path, cmd, detail} in display order, plus the current session's label
+local function session_rows(cur_sid)
+  local rank, rows, live, cur_label = mru_rank(), {}, { ["quick-terminal"] = true }, ""
+  local sessions = {}
+  for i, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
+    if s.label ~= "quick-terminal" then sessions[#sessions + 1] = { s = s, i = i } end
+    if s.session_id == cur_sid then cur_label = s.label end
+  end
+  table.sort(sessions, function(a, b)
+    local ac, bc = a.s.session_id == cur_sid, b.s.session_id == cur_sid
+    if ac ~= bc then return not ac end   -- current session last, so the first row is the most recent other one
+    local ra, rb = rank[a.s.label] or 1e9, rank[b.s.label] or 1e9
+    if ra ~= rb then return ra < rb end
+    return a.i < b.i
+  end)
+  for _, x in ipairs(sessions) do
+    local s = x.s
+    live[s.label] = true
+    local v = rex.call("session.view", { session_id = s.session_id })
+    local n = v and v.windows and #v.windows or 0
+    rows[#rows + 1] = { kind = "live", name = s.label, path = s.session_id, cmd = "",
+      detail = (n == 0 and "" or n == 1 and "1 tab" or n .. " tabs") .. (s.session_id == cur_sid and " · here" or "") }
+  end
+  local f = io.open(ROWS)
+  if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
+  if f then
+    local saved, rest = {}, {}
+    for line in f:lines() do
+      local kind, name, path, cmd, detail = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$")
+      if kind and kind ~= "" and not live[name] then
+        local r = { kind = kind, name = name, path = path, cmd = cmd, detail = detail, i = #saved + #rest }
+        if kind == "open" then saved[#saved + 1] = r else rest[#rest + 1] = r end
+      end
+    end
+    f:close()
+    table.sort(saved, function(a, b)
+      local ra, rb = rank[a.name] or 1e9, rank[b.name] or 1e9
+      if ra ~= rb then return ra < rb end
+      return a.i < b.i
+    end)
+    for _, list in ipairs({ saved, rest }) do for _, r in ipairs(list) do rows[#rows + 1] = r end end
+  end
+  return rows, cur_label
+end
+
+-- pick items for rows: id "row:N" (typed text never looks like one)
+local ICON = { live = "terminal", open = "star", ssh = "server", dir = "folder" }
+local function pick_items(rows)
+  local items = {}
+  for i, r in ipairs(rows) do
+    local it = { id = "row:" .. i, title = r.name, icon = ICON[r.kind] or "folder" }
+    if r.kind == "live" then it.detail = r.detail ~= "" and r.detail or nil
+    elseif r.kind == "ssh" then it.detail = "ssh"
+    elseif r.kind == "dir" then it.subtitle = r.detail; it.detail = "zoxide"
+    else it.subtitle = r.detail ~= "" and r.detail or nil; it.detail = "saved" end
+    items[i] = it
+  end
+  return items
+end
+
 rex.action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
   run = function(ctx)
-    local cur_label, max_cols = write_session_menu(ctx.session_id)
-    rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
     local client = ctx.client_id or ""
-    warm_fzf_popup(ctx, "sessions", "sessions", fit_width_bounds(ctx, max_cols),
-      function(sock)
-        return { "/bin/sh", "-c", PICK_SESSION_SH, "sh",
-          FZF, MENU, MRU, client, cur_label, BASH, PICK, DOT .. "/rex/rexssh.py", REX_DIR, sock }
-      end,
-      "reload(cat '" .. MENU .. "')")
+    local rows, cur_label = session_rows(ctx.session_id)
+    rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
+    local items = pick_items(rows)
+    items[#items + 1] = { id = "dismiss", title = "Close / dismiss…", icon = "gear" }
+    local id = rex.ui.pick{ title = "Session", confirm = "Open", allow_other = true, items = items }
+    if type(id) == "table" then id = id.text or (id.ids and id.ids[1]) end
+    if not id then return end
+    if id == "dismiss" then
+      local ids = rex.ui.pick{ title = "Close sessions / dismiss rows", confirm = "Close", multiple = true, items = pick_items(rows) }
+      for _, d in ipairs(ids or {}) do
+        local r = rows[tonumber(d:match("^row:(%d+)$") or "")]
+        if r then sh({ BASH, PICK, "--dismiss", r.kind, r.name, r.path }) end
+      end
+      return
+    end
+    local r = rows[tonumber(id:match("^row:(%d+)$") or "")]
+    if not r then   -- typed text: new session (~/jira/NAME or a path), as prefix+n without worktrees
+      if id:match("%S") then bg({ BASH, PICK, "--new", client, id }) end
+      return
+    end
+    mru_touch({ r.name, cur_label })
+    if r.kind == "live" then rex.client.queue("session.select", { session_id = r.path })
+    elseif r.kind == "ssh" then bg({ DOT .. "/rex/rexssh.py", r.name, "--client", client })
+    else bg({ BASH, PICK, "--open", client, r.name, r.path, r.cmd }) end
   end,
 }
 
@@ -469,7 +391,31 @@ rex.bind("ctrl+b>shift+4", "session.rename")         -- $
 rex.bind("ctrl+b>.", "pane.rename")
 -- title/tab bar visibility: cycles always / on hover / hidden (setup.sh: alwaysShow, tabs on top)
 rex.bind("ctrl+b>shift+t", "client.setting.interface.toolbar.auto_hide_toolbar")
-rex.bind("ctrl+b>b", "client.sidebar.toggle")        -- show/hide the tab sidebar
+-- prefix+b: numbered tabs on top <-> tab sidebar on the left (drag its edge to resize); saved as rex_tabs in ~/external/dotfiles.toml
+-- usage: ctrl+b b, or `rex do toggle_tab_layout`; ./setup.sh check / fix keeps the app on the saved choice
+local function rex_default(key) local _, v = sh({ "/usr/bin/defaults", "read", "com.superlogical.rex", "Workspace." .. key }); return v end
+local function save_setting(key, value)
+  local path, out, done = HOME .. "/external/dotfiles.toml", {}, false
+  local f = io.open(path); if not f then return end
+  for line in f:lines() do
+    if line:match("^%s*" .. key .. "%s*=") then line, done = key .. " = " .. value, true end
+    out[#out + 1] = line
+  end
+  f:close()
+  if not done then out[#out + 1] = "\n# Rex prefix+b: \"top\" = numbered tabs on top, \"left\" = tab sidebar\n" .. key .. " = " .. value end
+  f = io.open(path, "w"); f:write(table.concat(out, "\n") .. "\n"); f:close()
+end
+rex.action{
+  name = "toggle_tab_layout",
+  title = "Tabs: Top / Left Sidebar",
+  run = function()
+    local left = rex_default("tabStyle") ~= "vertical"   -- true: we are switching to the sidebar
+    rex.client.queue("client.setting.interface.toolbar.layout", { value = left and "left" or "above" })
+    if left and rex_default("sidebarCollapsed") == "1" then rex.client.queue("client.sidebar.toggle") end
+    save_setting("rex_tabs", left and '"left"' or '"top"')
+  end,
+}
+rex.bind("ctrl+b>b", "toggle_tab_layout")
 
 -- ============================================================ copy mode / paste / help
 rex.bind("ctrl+b>[", "pane.copy_mode.enter")
@@ -630,7 +576,6 @@ end }
 rex.bind("ctrl+b>g", "lazygit")
 rex.action{ name = "git_push", title = "! Git Push", category = "Dotfiles",
   description = "git push -u the pane's repo; asks before --force-with-lease if that fails.", run = git_popup("push") }
-local function bg(argv) assert(rex.exec.start(argv, { env = ENV.env, detach = true })) end
 local COPY = DOT .. "/rex/copy-path.py"
 
 -- ============================================================ warm 1-slot shell pool (instant splits + first scratch)
@@ -971,11 +916,21 @@ rex.bind("ctrl+b>shift+p", "open_listening_port")
 rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-group.pid"; '
   .. '[ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; rm -f "$p"' }, { detach = true })
 
--- tab numbers: rex/tabs.lua listens to every session (restarted on each config load to pick up changes)
--- pid file, not pkill -f: a pattern would also kill any shell whose command line mentions tabs.lua
-rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-tabs.pid"; mkdir -p "${p%/*}"; '
-  .. '[ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; echo $$ > "$p"; exec rex do --all "$1"', "sh", DOT .. "/rex/tabs.lua" },
-  { detach = true, env = { PATH = ENV.env.PATH .. ":" .. HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS" } })
+-- event scripts that listen to every session (rex.on only works under `rex do`, never in this file);
+-- each is restarted on every config load to pick up changes.
+-- pid file, not pkill -f: a pattern would also kill any shell whose command line mentions the script
+--   tabs.lua: tab numbers + folder labels        notify.lua: notifications for done / failed / blocked panes
+for _, name in ipairs({ "tabs", "notify" }) do
+  rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-$1.pid"; mkdir -p "${p%/*}"; '
+    .. '[ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; echo $$ > "$p"; exec rex do --all "$2"', "sh", name, DOT .. "/rex/" .. name .. ".lua" },
+    { detach = true, env = { PATH = ENV.env.PATH .. ":" .. HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS" } })
+end
+
+-- ============================================================ resume after a restart
+-- Claude Code, Codex, OpenCode… come back on their own (built-in rules; `rex config check` lists them).
+-- nvim: a bare `nvim` comes back too, and nvim/lua/user/session.lua restores that worktree's session.
+-- `nvim file` is not resumed (detect rules match the command line word for word).
+rex.set("resume.trust.nvim", { command = { "nvim" }, detect = true })
 
 -- ============================================================ resize mode (prefix+r)
 rex.mode("resize", { exclusive = true })

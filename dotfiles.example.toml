@@ -9,5 +9,8 @@
 # Rex prefix+n: what an empty ⏎ names the new session in ~/jira (strftime pattern + _{a-z}, e.g. 2026_12_15_a).
 # new-session-default = "%Y_%m_%d"
 
+# Rex prefix+b flips and saves it: "top" = numbered tabs on top, "left" = tab sidebar (drag its edge to resize).
+# rex_tabs = "top"
+
 # one sudo password lasts 60 min in every terminal (/etc/sudoers.d/dotfiles, ./setup.sh sudo-cache)
 sudo_cache = true

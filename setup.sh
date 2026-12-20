@@ -328,7 +328,7 @@ repos_check() {
 # ---- settings: ~/external/dotfiles.toml (this Mac's choices, never in the repo) ----
 
 SETTINGS="$HOME/external/dotfiles.toml"
-SETTING_KEYS="worktree_on_create sudo_cache new-session-default"
+SETTING_KEYS="worktree_on_create sudo_cache new-session-default rex_tabs"
 LEGACY_WT='^[[:space:]]*(export[[:space:]]+)?WORKTREE_ON_CREATE='
 # setting KEY: its value (quotes + trailing comment stripped); empty when unset
 setting() {
@@ -340,7 +340,7 @@ legacy_wt_files() { local f; for f in "$HOME/external/.bash_profile" "$HOME/exte
 settings_check() {
     local k n=0
     [ -f "$SETTINGS" ] || { bad "~/external/dotfiles.toml missing (this Mac's settings)" "$DOT/setup.sh fix"; return 1; }
-    ok "~/external/dotfiles.toml: worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache)"
+    ok "~/external/dotfiles.toml: worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache) rex_tabs=$(rex_tabs)"
     while IFS= read -r k; do
         [[ " $SETTING_KEYS " == *" $k "* ]] || { bad "~/external/dotfiles.toml: unknown key $k" "keys: $SETTING_KEYS"; n=1; }
     done < <(sed -nE 's/^[[:space:]]*([a-z_-]+)[[:space:]]*=.*/\1/p' "$SETTINGS")
@@ -372,6 +372,8 @@ check() {
     { read -r on; read -r base; read -r twigly; } < <(wt_settings)
     hd "Dependencies (DEPS in setup.sh)"
     deps_check || bad "missing dependencies" "$DOT/setup.sh deps"
+    local fg l; fg="$(font_gaps)"
+    [ -z "$fg" ] && ok "terminal fonts load and have Nerd Font icons (Rex, Ghostty)" || while IFS= read -r l; do bad "$l"; done <<<"$fg"
     python3 "$MDGEN" node-check 2>/dev/null && ok "mdgen node helpers (npm install)" || bad "mdgen node helpers not installed (mermaid, math, email)" "$DOT/setup.sh node"
     [ -x "$twigly" ] && ok "Twigly script  $(tl "$twigly")" || bad "Twigly script missing: $twigly" "$DOT/setup.sh apps twigly"
 
@@ -440,14 +442,15 @@ ITEMS="sudo deps node links settings shell tickets rex herdr bansho twigly murmu
 st_deps() {
     local d w m=()
     for d in "${DEPS[@]}"; do w="${d%%|*}"; have "$w" || m+=("$(basename "$w")"); done
-    ((${#m[@]})) && echo "bad|missing: ${m[*]}" || echo "ok|${#DEPS[@]} tools (DEPS)"
+    local fg; fg="$(font_gaps)"; [ -n "$fg" ] && m+=("Nerd Font icons ($(head -1 <<<"$fg" | cut -d' ' -f1))")
+    ((${#m[@]})) && echo "bad|missing: ${m[*]}" || echo "ok|${#DEPS[@]} tools (DEPS), Nerd Font icons"
 }
 fix_deps() { deps_fix; }
 st_node() { python3 "$MDGEN" node-check >/dev/null 2>&1 && echo "ok|mdgen node helpers" || echo "bad|mdgen node helpers not installed"; }
 fix_node() { python3 "$MDGEN" node-check >/dev/null 2>&1 || run python3 "$MDGEN" node; }
 st_links() { links_check >/dev/null 2>&1 && echo "ok|${#LINKS[@]} symlinks + sesh tomls" || echo "bad|$(links_check 2>&1 | grep -c '✘') to fix"; }
 fix_links() { links_fix; }
-st_settings() { settings_check >/dev/null 2>&1 && echo "ok|worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache)" || echo "bad|dotfiles.toml missing or has an old/unknown key"; }
+st_settings() { settings_check >/dev/null 2>&1 && echo "ok|worktree_on_create=$(setting worktree_on_create) sudo_cache=$(setting sudo_cache) rex_tabs=$(rex_tabs)" || echo "bad|dotfiles.toml missing or has an old/unknown key"; }
 fix_settings() { settings_fix; }
 login_shell() { dscl . -read "/Users/${USER:-$(id -un)}" UserShell 2>/dev/null | awk '{print $2}'; }
 HIST_STAMP="$HOME/.local/state/dotfiles/bash-history-migrated"
@@ -535,10 +538,14 @@ fix_shell() {
 # ~/external/rex/ssh-hosts.toml (rexssh hosts), and Claude's statusLine = rex/claude-status.sh (tokens + plan limits on the tab).
 # Each setting: stored key | stored value | app action that sets it | its value (applied with `rex do`; Rex not running: defaults write)
 REX_DOMAIN=com.superlogical.rex
+# Rex tab layout saved by prefix+b: top (numbered tabs above the panes) or left (tab sidebar); usage: rex_tabs
+rex_tabs() { [ "$(setting rex_tabs)" = left ] && echo left || echo top; }
+REX_TAB_STYLE="Workspace.tabStyle|horizontal|client.setting.interface.toolbar.layout|above"
+if [ "$(rex_tabs)" = left ]; then REX_TAB_STYLE="Workspace.tabStyle|vertical|client.setting.interface.toolbar.layout|left"; fi
 REX_SETTINGS=(
     "Workspace.appearance|dark|-|dark"
     "rex.client.remoteControl|1|-|true"
-    "Workspace.tabStyle|horizontal|client.setting.interface.toolbar.layout|above"
+    "$REX_TAB_STYLE"
     "Workspace.toolbarBehavior|alwaysShow|client.setting.interface.toolbar.auto_hide_toolbar|always_show"
     "Workspace.interfaceStyle|useTheme|client.setting.interface.appearance.tint|true"
     "Workspace.paneHeaderVisibility|never|client.setting.interface.panes.headers|hidden"
@@ -551,7 +558,7 @@ REX_SETTINGS=(
     "Workspace.terminalUsesDisplayP3|1|client.setting.terminal.colors.display_p3|true"
     "Workspace.inactivePaneContentOpacity|0.85|client.setting.interface.inactive_panes.content_opacity|85"
     "Workspace.playsProgramActivitySounds|0|client.setting.notifications.activity.sounds|false"
-    "Workspace.showsProgramActivityNotifications|1|client.setting.notifications.activity.system_notifications|true"
+    "Workspace.showsProgramActivityNotifications|0|client.setting.notifications.activity.system_notifications|false"
     "Workspace.terminalPaddingX|4|client.setting.interface.pane_padding.horizontal|4"
     "Workspace.terminalPaddingY|4|client.setting.interface.pane_padding.vertical|4"
     "Workspace.quickTerminalPin|top|-|top"
@@ -594,6 +601,29 @@ theme_cmd() {
     echo "after: $(rex_theme_state)"
     echo "Rex appearance: $(defaults read "$REX_DOMAIN" Workspace.appearance 2>/dev/null || echo unset)"
 }
+# Nerd Font: every terminal's font must be one macOS can load AND hold the icon glyphs (else prompts/eza/lazygit show ? or boxes)
+# usage: font_state "Hack Nerd Font"  ->  ok | missing | no-glyphs   (powerline , folder , git , tux )
+font_state() {
+    osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(a){var f=$.NSFont.fontWithNameSize(a[0],12); if(f.isNil()) return "missing";
+var cs=f.coveredCharacterSet, m=[0xE0A0,0xF07B,0xE725,0xF17C].filter(function(c){return !cs.longCharacterIsMember(c)}); return m.length?"no-glyphs":"ok"}' "$1" 2>/dev/null || echo missing
+}
+# usage: font_gaps  ->  one "app: font problem" per line, nothing when every terminal font is fine
+font_gaps() {
+    local app fam st
+    while IFS='|' read -r app fam; do
+        [ -n "$fam" ] || continue
+        st="$(font_state "$fam")"
+        case $st in
+            ok) ;;
+            missing) echo "$app font \"$fam\" not installed or not loaded (brew reinstall --cask font-hack-nerd-font, then quit + reopen $app)" ;;
+            *) echo "$app font \"$fam\" has no Nerd Font icons (use \"Hack Nerd Font\")" ;;
+        esac
+    done < <(
+        [ -e /Applications/Rex.app ] && echo "Rex|$(defaults read "$REX_DOMAIN" Workspace.terminalFontName 2>/dev/null)"
+        [ -e /Applications/Ghostty.app ] && echo "Ghostty|$(sed -n 's/^font-family *= *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' "$DOT/ghostty/config.ghostty" | head -1)"
+    )
+    return 0
+}
 rex_gaps() {
     local g=() l key want
     [ -e /Applications/Rex.app ] || { echo "Rex.app not installed"; return; }
@@ -608,7 +638,7 @@ rex_gaps() {
 }
 rex_check() {
     local g; g="$(rex_gaps)"
-    [ -z "$g" ] && { ok "Rex: ${#REX_SETTINGS[@]} settings (tabs on top, Remote Control …), theme, ssh-hosts.toml"; return 0; }
+    [ -z "$g" ] && { ok "Rex: ${#REX_SETTINGS[@]} settings (tabs $(rex_tabs), Remote Control …), theme, ssh-hosts.toml"; return 0; }
     bad "Rex: $g" "$DOT/setup.sh  (item rex)"; return 1
 }
 st_rex() { local g; g="$(rex_gaps)"; [ -z "$g" ] && echo "ok|${#REX_SETTINGS[@]} settings, theme, ssh hosts file" || echo "bad|$g"; }
