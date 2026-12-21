@@ -549,8 +549,8 @@ if [[ -n ${ZPROF-} ]]; then
     zprof
 fi
 
-# rexreload: reload Rex init.lua, rebuild prefix+w rows, close stale warm popups (usage: rexreload)
-rexreload() {
+# seshreload: reload Rex init.lua, rebuild prefix+w rows, close stale warm popups (usage: seshreload)
+seshreload() {
     rex api call server.config_reload '{}' && ~/.dotfiles/rex/pick.sh --refresh >/dev/null 2>&1
     rex do /dev/stdin <<'LUA'
 for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
