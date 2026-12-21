@@ -63,7 +63,7 @@ fs() {
         } >"$dir/$fn"
     done
     sel=$(cd "$dir" && command ls | fzf --expect=ctrl-o --prompt='function> ' \
-        --header='enter: print   ctrl-o: open in nvim' --preview-window=right:65% \
+        --header='enter: put on command line   ctrl-o: open in nvim' --preview-window=right:65% \
         --preview 'bat --color=always --language bash --style=plain --paging=never {} 2>/dev/null || cat {}')
     rm -rf "$dir"
     key=$(sed -n 1p <<<"$sel")
@@ -73,6 +73,6 @@ fs() {
         read -r line file < <(_wf_fn_loc "$fn" 2>/dev/null || true)
         [[ -n "$file" ]] && nvim "+${line:-1}" "$file"
     else
-        ff "$fn"
+        print -z -- "$fn "   # types the name on the prompt, nothing runs
     fi
 }
