@@ -918,6 +918,7 @@ apps() (
         fi
         # sudo only when this user can't replace the bundle (admins own /Applications/X.app: no password, runs unattended)
         local S=(); { [ -w /Applications ] && { [ ! -e "$dst" ] || [ -w "$dst" ]; }; } || S=(sudo)
+        [ -z "${S[*]-}" ] || dry || sudo_keepalive || die "sudo failed"   # the password is asked only here, when a swap needs it
         stop_app "$dst"
         dry || ! pgrep -f "/$app.app/Contents/MacOS/" >/dev/null || die "$app is still running; quit it and re-run"
         # flush the old bundle completely, and prove it is gone before the new one goes in
@@ -956,7 +957,6 @@ apps() (
     done
     [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "murmur|" "lens|")
     [ "$(id -u)" != 0 ] || die "run as yourself — it asks for the password itself"
-    dry || sudo_keepalive || die "sudo failed"
 
     for w in "${WANT[@]}"; do
         IFS='|' read -r name repo asset app <<<"$(grep "^${w%%|*}|" <<<"$APPS")"
