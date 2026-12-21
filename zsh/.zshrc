@@ -548,3 +548,16 @@ fi
 if [[ -n ${ZPROF-} ]]; then
     zprof
 fi
+
+# rexreload: reload Rex init.lua, rebuild prefix+w rows, close stale warm popups (usage: rexreload)
+rexreload() {
+    rex api call server.config_reload '{}' && ~/.dotfiles/rex/pick.sh --refresh >/dev/null 2>&1
+    rex do /dev/stdin <<'LUA'
+for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
+  rex.call("session.attach", { session_id = s.session_id })
+  for _, b in ipairs((rex.call("session.list_blocks", { session_id = s.session_id }) or {}).blocks or {}) do
+    if b.placement == "detached" and (b.label or ""):match("^%a+@") then rex.call("block.close", { session_id = s.session_id, block_id = b.block_id }) end
+  end
+end
+LUA
+}
