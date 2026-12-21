@@ -134,3 +134,10 @@ git config --global --remove-section filter.lfs                           # stal
 ```bash
 git clone https://github.com/DanielBaker1994/global-lesser-than.git
 ```
+
+## "can't be opened" / quarantined binary (work Mac, keeps happening)
+
+```bash
+xattr -dr com.apple.quarantine /path/to/binary   # usage: clear the quarantine flag, then run it again
+xattr -l /path/to/binary                          # check: lists com.apple.quarantine if still flagged
+```
