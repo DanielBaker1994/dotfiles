@@ -179,6 +179,14 @@ def focused_pane_id():
     return TARGET[1]
 
 
+def refocus():
+    """Give focus back to the pane the overlay covers (else Rex picks another pane when the float closes)."""
+    try:
+        rex("api", "call", "session.focus_block", json.dumps({"session_id": TARGET[0], "block_id": TARGET[1]}))
+    except Exception as e:
+        log(f"refocus: {e}")
+
+
 def is_remote(pane_id, cfg):
     """True when the pane's foreground is ssh/mosh/docker exec… (then its prompt's ~ and cwd aren't ours)."""
     try:
@@ -1444,6 +1452,7 @@ def overlay():
     rows, build, region, hits, base, whole, local_cwd, ctx = overlay_setup(ctx, cfg)
     if not hits and not (base or region.dir):
         toast("copy-path: nothing to hint on screen")
+        refocus()
         return
 
     def first_draw():
@@ -1457,7 +1466,10 @@ def overlay():
     ui = Overlay(rows, region, hits, ctx, cfg, recompute=build,
                  base=base, whole_screen=whole, use_abs=cfg["use_ps1"], mode="paths", on_first_draw=first_draw)
     ui.update_status()
-    picked = ui.run(on_pick=lambda hit: copy_text(hit.copy))
+    try:
+        picked = ui.run(on_pick=lambda hit: copy_text(hit.copy))
+    finally:
+        refocus()
     if picked:
         n = len(ui.picked_texts)
         if ui.paste_picked:
