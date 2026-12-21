@@ -449,7 +449,7 @@ rex.action{
   title = "New Named Session",
   run = function(ctx)
     local client = ctx.client_id or ""
-    warm_fzf_popup(ctx, "newprompt", "new session", { 0.12, 0.1, 0.76, 0.8 },
+    warm_fzf_popup(ctx, "newprompt", "new session", { 0.25, 0.15, 0.5, 0.7 },
       function(sock) return { PICK, "--newprompt", client, sock } end,
       "reload('" .. PICK .. "' --suggest {q})+transform-header('" .. PICK .. "' --header)")
   end,
