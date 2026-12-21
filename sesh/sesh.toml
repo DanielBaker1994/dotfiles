@@ -12,6 +12,6 @@ startup_command = "nvim ~/.dotfiles"
 
 # two panes, one file each: left dotfiles.toml, right twigly.toml (Rex prefix+w; `rex split` runs inside the new session's first pane)
 [[session]]
-name = "settings"
+name = "sesh-sessions"
 path = "~/external"
 startup_command = "rex split -b \"$REX_BLOCK\" --focus=false -- nvim ~/external/twigly.toml; nvim ~/external/dotfiles.toml"
