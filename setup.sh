@@ -123,8 +123,10 @@ tl() { printf '%s' "${1/#"$HOME"/\~}"; }
 
 # intel_only CMD: an x86_64 build on an Apple Silicon Mac (Rosetta: fzf took 1.1 s to start after idle)
 intel_only() { [ "$(uname -m)" = arm64 ] && [ "$(lipo -archs "$(command -v "$1")" 2>/dev/null)" = x86_64 ]; }
-# have WHAT: installed, and native
-have() { case $1 in /*) [ -e "$1" ] ;; *) command -v "$1" >/dev/null && ! intel_only "$1" ;; esac; }
+# starts CMD: brew upgrades can leave these installed but dead (dyld: Library not loaded)
+starts() { case $1 in node | chafa) "$1" --version >/dev/null 2>&1 ;; *) true ;; esac; }
+# have WHAT: installed, native, and it starts
+have() { case $1 in /*) [ -e "$1" ] ;; *) command -v "$1" >/dev/null && ! intel_only "$1" && starts "$1" ;; esac; }
 how() { case $1 in -) echo "install by hand" ;; url:*) echo "curl -fsSL ${1#url:} (setup.sh deps)" ;; cask:*) echo "brew install --cask ${1#cask:}" ;; *) echo "brew install $1" ;; esac; }
 
 # prints a line per dependency; fails if any is missing
@@ -133,7 +135,7 @@ deps_check() {
     command -v brew >/dev/null || { bad "Homebrew missing" "https://brew.sh"; n=1; }
     for d in "${DEPS[@]}"; do
         IFS='|' read -r w i _ <<<"$d"
-        have "$w" && ok "$(tl "$w")" || { bad "$(tl "$w") missing or Intel-only (${d##*|})" "$(how "$i")"; n=$((n + 1)); }
+        have "$w" && ok "$(tl "$w")" || { bad "$(tl "$w") missing, broken or Intel-only (${d##*|})" "$(how "$i")"; n=$((n + 1)); }
     done
     ((n == 0))
 }
@@ -363,6 +365,36 @@ settings_fix() {
 # set KEY VALUE in dotfiles.toml
 setting_set() { run sed -i '' -E "s/^$1[[:space:]]*=.*/$1 = $2/" "$SETTINGS"; }
 
+# ---- pictures in the terminal (bash/preview.sh, bash/pictures.sh) ----
+
+# term_draws: asks this terminal whether it draws kitty pictures (needs a real terminal; the "c" reply ends the wait)
+term_draws() {
+    local old reply
+    old=$(stty -g </dev/tty) || return 1
+    stty -echo -icanon </dev/tty
+    printf '\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\033[c' >/dev/tty
+    IFS= read -r -t 2 -d c reply </dev/tty
+    stty "$old" </dev/tty
+    [[ $reply == *"i=31;OK"* ]]
+}
+
+# draws a real picture the way cat and fzf do, and looks at what comes out
+pictures_check() {
+    local n=0 sh pic="$DOT/nvim/images/nikko-toshogu.jpg" pv="$DOT/bash/preview.sh"
+    TERM_PROGRAM=rex "$pv" --pic "$pic" 2>/dev/null | LC_ALL=C grep -a '_Ga=T,' >/dev/null &&
+        ok "preview.sh draws a picture" || { bad "preview.sh draws nothing" "$pv $pic"; n=1; }
+    TERM_PROGRAM=rex FZF_PREVIEW_COLUMNS=40 FZF_PREVIEW_LINES=20 "$pv" --pic "$pic" 2>/dev/null | LC_ALL=C grep -a '_Ga=T,U=1,' >/dev/null &&
+        ok "fzf preview draws a picture" || { bad "fzf preview draws nothing" "FZF_PREVIEW_COLUMNS=40 FZF_PREVIEW_LINES=20 $pv $pic"; n=1; }
+    for sh in zsh bash; do
+        "$sh" -ic 'typeset -f _pic_or cat bat' 2>/dev/null </dev/null | grep -c '_pic_or bat' >/dev/null &&
+            ok "$sh: cat / bat show pictures" || { bad "$sh: cat / bat do not show pictures (bash/pictures.sh not loaded)" "$DOT/setup.sh fix"; n=1; }
+    done
+    if [ -t 0 ] && [ -t 1 ]; then
+        term_draws && ok "this terminal draws pictures (${TERM_PROGRAM:-$TERM})" || warn "this terminal (${TERM_PROGRAM:-$TERM}) cannot draw pictures: use Rex or Ghostty"
+    fi
+    return $n
+}
+
 # ---- check: read-only, prints the fix for each ✘ ----
 
 # worktree_on_create, base, Twigly script exactly as bash/worktree.sh reads them (shell env ignored)
@@ -377,6 +409,9 @@ check() {
     [ -z "$fg" ] && ok "terminal fonts load and have Nerd Font icons (Rex, Ghostty)" || while IFS= read -r l; do bad "$l"; done <<<"$fg"
     python3 "$MDGEN" node-check 2>/dev/null && ok "mdgen node helpers (npm install)" || bad "mdgen node helpers not installed (mermaid, math, email)" "$DOT/setup.sh node"
     [ -x "$twigly" ] && ok "Twigly script  $(tl "$twigly")" || bad "Twigly script missing: $twigly" "$DOT/setup.sh apps twigly"
+
+    hd "Pictures in the terminal (cat x.png, fzf previews)"
+    pictures_check
 
     hd "Settings (~/external/dotfiles.toml)"
     settings_check
