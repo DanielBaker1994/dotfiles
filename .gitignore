@@ -3,7 +3,6 @@
 .DS_Store
 nvim/lazy-lock.json
 .aider*
-.qwen/*
 *.pyc
 bash/build_deploy.history
 nvim/lua/user/jira_prefix.lua
