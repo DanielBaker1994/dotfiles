@@ -33,19 +33,9 @@ fail() {
     exit 1
 }
 
-# mru_touch NAME: bump session label to top of ~/Library/Caches/dotfiles/session-mru.txt
-mru_touch() {
-    local name=${1:-} mru="$HOME/Library/Caches/dotfiles/session-mru.txt"
-    [ -n "$name" ] || return 0
-    mkdir -p "${mru%/*}"
-    { printf '%s\n' "$name"; [ -f "$mru" ] && grep -Fxv "$name" "$mru" | head -n 199; } >"$mru.$$" && mv -f "$mru.$$" "$mru"
-}
-
-# show CLIENT SESSION_ID [NAME]: make the app show that session
+# show CLIENT SESSION_ID: make the app show that session
 show() {
-    local out label=${3:-}
-    [ -n "$label" ] || label=$(rex ls --json 2>/dev/null | jq -r --arg id "$2" '[.sessions[] | select(.session_id == $id)][0].label // empty')
-    mru_touch "$label"
+    local out
     out=$(rex ${1:+-C "$1"} do session.select session_id="$2" 2>&1) && { say "show $2"; return 0; }
     fail "could not show the session: $out"
 }
@@ -61,7 +51,7 @@ open_entry() {
         [ -n "$id" ] || fail "rex new $name failed (path $path)"
         say "created $name in $path${cmd:+ running $cmd}"
     fi
-    show "$client" "$id" "$name"
+    show "$client" "$id"
 }
 
 # fold_roots: stdin paths -> stdout, each folded to its top folder (~/.dotfiles, ~/src/<repo>, <jira_base>/<name>), first hit wins
@@ -80,6 +70,7 @@ DISMISSED="$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
 
 # rows: what prefix+w lists besides live sessions, "KIND<tab>NAME<tab>PATH<tab>CMD<tab>DETAIL" (init.lua drops the live names)
 # zoxide dirs are folded to their top folder: ~/.dotfiles, ~/src/<repo>, <jira_base>/<name> (other paths unchanged); dismissed rows left out
+# dirs are A-Z, not zoxide's order: every cd (an agent's too) changes that one
 rows() {
     local tmp base
     base=$(jira_base)
@@ -95,7 +86,7 @@ rows() {
         [[ -d "$p" ]] || continue
         n=${p##*/}; s=${p/#"$HOME"/$TILDE}
         printf 'dir\t%s\t%s\t\t%s\n' "$n" "$p" "$s"
-    done >"$tmp/dirs" &
+    done | sort -f >"$tmp/dirs" &
     wait
     # Deduplicate by normalized path (expand ~, drop trailing /): sesh entries come first and win over zoxide dirs
     cat "$tmp/sesh" "$tmp/ssh" "$tmp/dirs" 2>/dev/null | awk -F'\t' -v H="$HOME" -v D="$DISMISSED" '
@@ -131,12 +122,12 @@ sync_jira() {
         /^[[:space:]]*name[[:space:]]*=/ { s=$0; sub(/^[[:space:]]*name[[:space:]]*=[[:space:]]*"/, "", s); sub(/".*$/, "", s); printf "n\t%s\n", s }
         /^[[:space:]]*path[[:space:]]*=/ { s=$0; sub(/^[[:space:]]*path[[:space:]]*=[[:space:]]*"/, "", s); sub(/".*$/, "", s); printf "p\t%s\n", s }
     ' "${self%/*}/../sesh/sesh.toml" "$HOME/external/sesh.toml" "$created" 2>/dev/null)
-    local has_zo=0
-    command -v zoxide >/dev/null 2>&1 && has_zo=1
+    local known="" # what zoxide has: adding a folder again would raise its rank
+    command -v zoxide >/dev/null 2>&1 && known=$'\n'$(zoxide query -l 2>/dev/null)$'\n' || known=skip
     shopt -s nullglob
     for d in "$base"/*/; do
         d=${d%/}; name=${d##*/}
-        ((has_zo)) && zoxide add "$d" 2>/dev/null || true
+        [[ $known == skip || $known == *$'\n'"$d"$'\n'* ]] || zoxide add "$d" 2>/dev/null || true
         if [ -z "${have_path["$d"]+x}" ] && [ -z "${have_name["$name"]+x}" ]; then
             tilde_path="${d/#"$HOME"/$TILDE}"
             printf '\n[[session]]\nname = "%s"\npath = "%s"\n' "$name" "$tilde_path" >>"$created"
@@ -162,7 +153,6 @@ undismiss() {
 # dismiss KIND NAME PATH [MENU]: ctrl+d in prefix+w — kills live session or removes/hides saved/ssh/zoxide entry
 dismiss_entry() {
     local kind=${1:-} name=${2:-} path=${3:-} menu=${4:-}
-    local mru="$HOME/Library/Caches/dotfiles/session-mru.txt"
     local created="$HOME/external/sesh-created.toml"
     [ -n "$kind" ] || return 0
     mkdir -p "${DISMISSED%/*}"
@@ -204,9 +194,6 @@ dismiss_entry() {
             say "dismiss ssh: $name"
             ;;
     esac
-    if [ -n "$name" ] && [ -f "$mru" ]; then
-        { grep -Fxv -- "$name" "$mru" || true; } >"$mru.$$" && mv -f "$mru.$$" "$mru"
-    fi
     if [ -f "$ROWS" ]; then
         awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$ROWS" >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"
     fi

@@ -1,5 +1,5 @@
 -- ~/.config/rex/init.lua  (tracked at ~/.dotfiles/rex/init.lua; ./setup.sh links it)
--- Leader is ctrl+b. prefix+w = session picker (warm wide fzf popup with MRU, tab counts, ^d close/dismiss),
+-- Leader is ctrl+b. prefix+w = session picker (warm wide fzf popup, fixed order, tab counts, ^d close/dismiss),
 -- prefix+n = new session popup (rex/pick.sh --newprompt: readline keys, suggestions, ~/jira/<date> default, Twigly worktrees), prefix+, / . / $ = rename tab / pane / session.
 
 -- ============================================================ basics
@@ -64,10 +64,58 @@ rex.bind("ctrl+b>o", "pane.focus_next")
 -- ============================================================ splits
 -- Bound below next to the warm shell pool (prefix+- / " stacked, prefix+| / % side by side).
 
+-- ============================================================ visits (prefix+l / prefix+L)
+-- Every key/palette action first notes the session + tab it was pressed in; `rex do` / `rex focus` by an agent never counts.
+-- Rex's own focus_history is not used: it is per user, so agents' focus changes end up in it.
+local H = dofile(os.getenv("HOME") .. "/.dotfiles/rex/history.lua")
+local VISITS = os.getenv("HOME") .. "/Library/Caches/dotfiles/session-visits.txt"   -- survives a config reload
+local session_visits, tab_visits = {}, {}   -- tab_visits per session
+do
+  local f = io.open(VISITS)
+  if f then for id in f:lines() do session_visits[#session_visits + 1] = id end f:close() end
+end
+
+local function current_window_id(ctx)
+  local d = rex.session.describe_block{ block_id = ctx.block_id }
+  return d and d.block and d.block.window_id
+end
+
+-- live session ids, without the dropdown
+local function live_sessions()
+  local set = {}
+  for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
+    if s.label ~= "quick-terminal" then set[s.session_id] = true end
+  end
+  return set
+end
+
+local function note_session(sid)
+  if not H.note(session_visits, sid) then return end
+  local f = io.open(VISITS, "w")
+  if f then f:write(table.concat(session_visits, "\n"), "\n"); f:close() end
+end
+
+local function note_visit(ctx)
+  local sid = ctx.session_id
+  if not sid or ctx.origin == "api" or ctx.origin == "cli" or ctx.origin == "script" then return end
+  if session_visits[1] ~= sid and live_sessions()[sid] then note_session(sid) end
+  tab_visits[sid] = tab_visits[sid] or {}
+  H.note(tab_visits[sid], ctx.block_id and current_window_id(ctx))
+end
+
+-- action{...} = rex.action that notes the visit first: use it for every action in this file
+local function action(def)
+  local run = def.run
+  def.run = function(ctx, ...) pcall(note_visit, ctx); return run(ctx, ...) end
+  return rex.action(def)
+end
+
 -- ============================================================ tabs / windows
-rex.bind("ctrl+b>c", "client.tab.new")
-rex.bind("ctrl+b>t", "client.tab.new")
-rex.bind("ctrl+b>p", "client.tab.previous")
+action{ name = "tab_new", title = "New Tab (noted for prefix+l)", run = function() rex.client.queue("client.tab.new") end }
+action{ name = "tab_previous", title = "Previous Tab (noted for prefix+l)", run = function() rex.client.queue("client.tab.previous") end }
+rex.bind("ctrl+b>c", "tab_new")
+rex.bind("ctrl+b>t", "tab_new")
+rex.bind("ctrl+b>p", "tab_previous")
 rex.bind("ctrl+b>,", "client.tab.rename")              -- ,
 rex.bind("ctrl+b>shift+7", "client.tab.close")         -- & (kill window)
 rex.bind("ctrl+b>shift+.", "client.tab.move.forward")  -- > (swap/move right)
@@ -76,7 +124,7 @@ rex.bind("ctrl+b>shift+,", "client.tab.move.backward") -- < (swap/move left)
 -- `client.tab.goto` indexes across all sessions in vertical sidebar mode).
 for i = 1, 9 do
   local name = "session_tab_" .. i
-  rex.action{
+  action{
     name  = name,
     title = "Go to Session Tab " .. i,
     run   = function(ctx)
@@ -91,48 +139,34 @@ for i = 1, 9 do
 end
 
 -- ============================================================ last tab / last workspace
-local function current_window_id(ctx)
-  local d = rex.session.describe_block{ block_id = ctx.block_id }
-  if d == nil or d.block == nil then return nil end
-  return d.block.window_id
-end
-
--- prefix+l / prefix+L flip between the last two tabs / sessions. The first press asks the focus history for another
--- tab / session, so moves inside one tab (the scratch terminal) don't count; after that the pair is flipped.
-local flip_tabs, flip_sessions = {}, {}   -- flip_tabs per session
-
-local function flip_to(m, here, show, filter)
-  local there = (m.to == nil or m.to == here) and m.from or nil
-  if there and there ~= here then
-    m.from, m.to = here, there
-    return show(there)
-  end
-  m.from, m.to = here, nil
-  local r = rex.call("focus_history.reverse", filter)
-  if r and r.reversed then
-    rex.client.queue("session.select", { session_id = r.session_id, window_id = r.window_id })
-  else
-    rex.client.queue("client.navigate.back")
-  end
-end
-
-rex.action{
+action{
   name  = "last_tab",
   title = "Last Tab / Window",
   run   = function(ctx)
-    flip_tabs[ctx.session_id] = flip_tabs[ctx.session_id] or {}
     local here = current_window_id(ctx)
-    flip_to(flip_tabs[ctx.session_id], here, function(id) rex.client.queue("session.select", { session_id = ctx.session_id, window_id = id }) end,
-      { session_id = ctx.session_id, not_window_id = here })
+    local view = rex.session.view{ session_id = ctx.session_id }
+    local alive, near, prev = {}, nil, nil
+    for _, w in ipairs(view and view.windows or {}) do
+      alive[w.window_id] = true
+      if w.window_id == here then near = prev end
+      prev = w.window_id
+    end
+    local to = H.last(tab_visits[ctx.session_id] or {}, here, alive) or near or (prev ~= here and prev)
+    if not to then return end
+    tab_visits[ctx.session_id] = tab_visits[ctx.session_id] or {}
+    H.note(tab_visits[ctx.session_id], to)
+    rex.client.queue("session.select", { session_id = ctx.session_id, window_id = to })
   end,
 }
 
-rex.action{
+action{
   name  = "last_workspace",
   title = "Last Workspace / Session",
   run   = function(ctx)
-    flip_to(flip_sessions, ctx.session_id, function(id) rex.client.queue("session.select", { session_id = id }) end,
-      { not_session_id = ctx.session_id })
+    local to = H.last(session_visits, ctx.session_id, live_sessions())
+    if not to then return rex.client.queue("client.navigate.back") end
+    note_session(to)
+    rex.client.queue("session.select", { session_id = to })
   end,
 }
 
@@ -212,7 +246,13 @@ local function warm_fzf_spawn(sid, kind, argv_fn)
   })
 end
 
-local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
+-- pos: row the cursor starts on (prefix+w), left in a file its fzf reads once on load
+local function write_pos(path, pos)
+  local f = pos and io.open(path, "w")
+  if f then f:write("pos(" .. pos .. ")"); f:close() end
+end
+
+local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action, pos)
   local sid, w = ctx.session_id, window_of(ctx)
   if not w then return end
   local warm_id, warm_tag = nil, nil
@@ -228,11 +268,13 @@ local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
     attach_floating(sid, w.window_id, warm_id, bounds, label)
     if reload_action then
       local sock = FZF_SOCK_DIR .. "/" .. kind .. "-" .. warm_tag .. ".sock"
+      write_pos(sock .. ".pos", pos)
       rex.exec.start({ "/usr/bin/curl", "-sS", "--unix-socket", sock, "-XPOST", "http://localhost", "-d", reload_action },
         { detach = true, env = ENV.env })
     end
     warm_fzf_spawn(sid, kind, argv_fn)
   else
+    write_pos(HOME .. "/Library/Caches/dotfiles/sessions-menu.tsv.pos", pos)
     assert(rex.session.new_layer{
       session_id = sid, window_id = w.window_id, bounds = bounds, focus = true,
       layout = rex.layout.block{ flavor = TERM_SHELL, label = label,
@@ -242,27 +284,12 @@ local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
   end
 end
 
--- prefix+w: pre-warmed wide (84%) fzf session picker. Lua writes the pre-formatted MRU-sorted TSV (<5ms),
+-- prefix+w: pre-warmed wide (84%) fzf session picker. Lua writes the pre-formatted TSV (<5ms),
 -- then attaches a warm detached fzf pane and reloads it over Unix socket (~2ms, zero shell/fzf cold start).
--- MRU order is persisted in session-mru.txt; ^d closes live sessions or removes/dismisses saved/ssh/zoxide rows.
+-- The order is fixed, never by use: live sessions as in Rex's sidebar, sesh.toml order, ssh hosts, folders A-Z. ^d closes live sessions or removes/dismisses saved/ssh/zoxide rows.
 local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
-local MRU = HOME .. "/Library/Caches/dotfiles/session-mru.txt"
 local MENU = HOME .. "/Library/Caches/dotfiles/sessions-menu.tsv"
 local DISMISSED = HOME .. "/Library/Caches/dotfiles/pick-dismissed.txt"
-
-local function mru_read()
-  local list, rank = {}, {}
-  local f = io.open(MRU)
-  if not f then return list, rank end
-  for line in f:lines() do
-    if line ~= "" and not rank[line] then
-      list[#list + 1] = line
-      rank[line] = #list
-    end
-  end
-  f:close()
-  return list, rank
-end
 
 local function dismissed_read()
   local set = {}
@@ -276,36 +303,28 @@ local function dismissed_read()
 end
 
 local function write_session_menu(cur_sid)
-  local _, rank = mru_read()
   local dismissed = dismissed_read()
   local live, lines = {}, {}
   local max_cols = 52 -- fit header ("⏎ open · ^d close/dismiss · ^n/^p move · esc close")
   local G, Y, C, D, N = "\27[32m", "\27[33m", "\27[36m", "\27[2m", "\27[0m"
   local raw_sessions = (rex.call("session.list") or {}).sessions or {}
-  local sessions, idx, cur_label = {}, {}, ""
+  local sessions, cur_pos = {}, 1
   for _, s in ipairs(raw_sessions) do
     if s.label ~= "quick-terminal" then
       sessions[#sessions + 1] = s
-      idx[s.session_id] = #sessions
-      if s.session_id == cur_sid then cur_label = s.label end
+      if s.session_id == cur_sid then cur_pos = #sessions end
     end
   end
   live["quick-terminal"] = true
-  table.sort(sessions, function(a, b)
-    local ac, bc = a.session_id == cur_sid, b.session_id == cur_sid
-    if ac ~= bc then return not ac end   -- current session last among live (so #1 is most recent other space)
-    local ra, rb = rank[a.label] or 1e9, rank[b.label] or 1e9
-    if ra ~= rb then return ra < rb end
-    return idx[a.session_id] < idx[b.session_id]
-  end)
   for _, s in ipairs(sessions) do
     live[s.label] = true
     local v = rex.call("session.view", { session_id = s.session_id })
     local n = v and v.windows and #v.windows or 0
     local cnt = n > 0 and (" " .. D .. "(" .. n .. ")" .. N) or ""
-    local len = 2 + #s.label + (n > 0 and (3 + #tostring(n)) or 0)
+    local here = s.session_id == cur_sid and (" " .. Y .. "← here" .. N) or ""
+    local len = 2 + #s.label + (n > 0 and (3 + #tostring(n)) or 0) + (here ~= "" and 7 or 0)
     if len > max_cols then max_cols = len end
-    lines[#lines + 1] = "live\t" .. s.label .. "\t" .. s.session_id .. "\t\t" .. G .. "●" .. N .. " " .. s.label .. cnt
+    lines[#lines + 1] = "live\t" .. s.label .. "\t" .. s.session_id .. "\t\t" .. G .. "●" .. N .. " " .. s.label .. cnt .. here
   end
   local f = io.open(ROWS)
   if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
@@ -320,17 +339,12 @@ local function write_session_menu(cur_sid)
           if dkey == "" then dkey = "/" end
         end
         if not dismissed[kind .. "\t" .. dkey] then
-          local row = { kind = kind, name = name, path = path, cmd = cmd, detail = detail, i = #saved + #rest + 1 }
+          local row = { kind = kind, name = name, path = path, cmd = cmd, detail = detail }
           if kind == "open" then saved[#saved + 1] = row else rest[#rest + 1] = row end
         end
       end
     end
     f:close()
-    table.sort(saved, function(a, b)
-      local ra, rb = rank[a.name] or 1e9, rank[b.name] or 1e9
-      if ra ~= rb then return ra < rb end
-      return a.i < b.i
-    end)
     for _, list in ipairs({ saved, rest }) do
       for _, r in ipairs(list) do
         local disp, len
@@ -359,7 +373,7 @@ local function write_session_menu(cur_sid)
     out:close()
     os.rename(tmp, MENU)
   end
-  return cur_label, max_cols
+  return cur_pos, max_cols
 end
 
 local function block_rect_width(w, block_id)
@@ -388,17 +402,16 @@ local function fit_width_bounds(ctx, max_cols)
 end
 
 -- POSIX /bin/sh runner for prefix+w: runs fzf on the pre-built TSV (warmed with --listen-unsafe),
--- supports ^d close/dismiss + live reload, updates MRU, and switches/opens.
--- args: $1=fzf $2=menu_tsv $3=mru_txt $4=client $5=cur_label $6=bash $7=pick_sh $8=rexssh $9=rex_dir $10=sock
+-- supports ^d close/dismiss + live reload, and switches/opens. The cursor starts on the row in $sock.pos (once).
+-- args: $1=fzf $2=menu_tsv $3=client $4=bash $5=pick_sh $6=rexssh $7=rex_dir $8=sock
 local PICK_SESSION_SH = [[
-fzf="$1"; menu="$2"; mru="$3"; client="$4"; cur_label="$5"
-bash="$6"; pick_sh="$7"; rexssh="$8"; rex_dir="$9"
-shift 9; sock="${1:-}"
+fzf="$1"; menu="$2"; client="$3"; bash="$4"; pick_sh="$5"; rexssh="$6"; rex_dir="$7"; sock="${8:-}"
+pos="${sock:-$menu}.pos"
 PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$rex_dir"
 if [ -n "$sock" ]; then
   mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
   rm -f "$sock"
-  trap 'rm -f "$sock"' EXIT
+  trap 'rm -f "$sock" "$pos"' EXIT
   set -- --listen-unsafe="$sock"
 else
   set --
@@ -408,16 +421,11 @@ pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null "$fzf" --ansi --no-sort
   --delimiter='	' --with-nth=5 --prompt='❯ ' --border-label=' sessions ' \
   --header='⏎ open · ^d close/dismiss · ^n/^p move · esc close' \
   --bind 'ctrl-n:down,ctrl-p:up' \
+  --bind "load:transform(cat '$pos' 2>/dev/null; rm -f '$pos')" \
   --bind "ctrl-d:execute-silent('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')" < "$menu") || exit 0
 IFS='	' read -r kind name path cmd _ <<EOF
 $pick
 EOF
-touch_mru() {
-  [ -n "$1" ] || return 0
-  { printf '%s\n' "$1"; [ -f "$mru" ] && grep -Fxv "$1" "$mru" | head -n 199; true; } >"$mru.$$" && mv -f "$mru.$$" "$mru"
-}
-touch_mru "$cur_label"
-touch_mru "$name"
 case "$kind" in
   live) rex ${client:+-C "$client"} do session.select session_id="$path" >/dev/null 2>&1 ;;
   ssh)  "$rexssh" "$name" --client "$client" ;;
@@ -426,25 +434,25 @@ esac
 ]]
 
 
-rex.action{
+action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
   run = function(ctx)
-    local cur_label, max_cols = write_session_menu(ctx.session_id)
+    local cur_pos, max_cols = write_session_menu(ctx.session_id)
     rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
     local client = ctx.client_id or ""
     warm_fzf_popup(ctx, "sessions", "sessions", fit_width_bounds(ctx, max_cols),
       function(sock)
         return { "/bin/sh", "-c", PICK_SESSION_SH, "sh",
-          FZF, MENU, MRU, client, cur_label, BASH, PICK, DOT .. "/rex/rexssh.py", REX_DIR, sock }
+          FZF, MENU, client, BASH, PICK, DOT .. "/rex/rexssh.py", REX_DIR, sock }
       end,
-      "reload(cat '" .. MENU .. "')")
+      "reload(cat '" .. MENU .. "')", cur_pos)
   end,
 }
 
 -- prefix+n: popup running `pick.sh --newprompt` (fzf as a readline line editor with suggestions; empty ⏎ = ~/jira/<date>;
 -- then worktrees y/n + repos); pick.sh makes ~/jira/NAME and opens it itself. Kept warm as a detached block after first use.
-rex.action{
+action{
   name = "new_session",
   title = "New Named Session",
   run = function(ctx)
@@ -455,7 +463,7 @@ rex.action{
   end,
 }
 
-rex.action{
+action{
   name = "toggle_new_session_worktrees",
   title = "New Session Worktrees On/Off",
   run = function()
@@ -485,7 +493,7 @@ local function save_setting(key, value)
   if not done then out[#out + 1] = "\n# Rex prefix+b: \"top\" = numbered tabs on top, \"left\" = tab sidebar\n" .. key .. " = " .. value end
   f = io.open(path, "w"); f:write(table.concat(out, "\n") .. "\n"); f:close()
 end
-rex.action{
+action{
   name = "toggle_tab_layout",
   title = "Tabs: Top / Left Sidebar",
   run = function()
@@ -648,13 +656,13 @@ local function git_popup(mode)
     })
   end
 end
-rex.action{ name = "lazygit", title = "LazyGit", run = git_popup("ui") }
-rex.action{ name = "lazygit_hide", title = "Hide LazyGit", run = function(ctx)
+action{ name = "lazygit", title = "LazyGit", run = git_popup("ui") }
+action{ name = "lazygit_hide", title = "Hide LazyGit", run = function(ctx)
   local w = window_of(ctx)
   hide_lazygit(ctx.session_id, ctx.block_id, w and w.window_id, true)
 end }
 rex.bind("ctrl+b>g", "lazygit")
-rex.action{ name = "git_push", title = "! Git Push", category = "Dotfiles",
+action{ name = "git_push", title = "! Git Push", category = "Dotfiles",
   description = "git push -u the pane's repo; asks before --force-with-lease if that fails.", run = git_popup("push") }
 local COPY = DOT .. "/rex/copy-path.py"
 
@@ -719,8 +727,8 @@ local function fast_split(pane_dir, move_dir)
   end
 end
 
-rex.action{ name = "split_down",  title = "Split Down (warm)",  run = fast_split("down",  "vertical") }
-rex.action{ name = "split_right", title = "Split Right (warm)", run = fast_split("right", "horizontal") }
+action{ name = "split_down",  title = "Split Down (warm)",  run = fast_split("down",  "vertical") }
+action{ name = "split_right", title = "Split Right (warm)", run = fast_split("right", "horizontal") }
 rex.bind("ctrl+b>-", "split_down")
 rex.bind("ctrl+b>shift+\\", "split_right") -- |
 rex.bind("ctrl+b>shift+5", "split_right")  -- %
@@ -736,7 +744,7 @@ local function has_block(layer, id)
   return false
 end
 
-rex.action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
+action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
   local sid, w = ctx.session_id, window_of(ctx)
   if not w then return end
   local function call(method, args) args.session_id = sid; return assert(rex.call(method, args)) end
@@ -809,7 +817,7 @@ local function tiled_rect(view, block_id)
   end
 end
 
-rex.action{ name = "copy_path", title = "Copy Path (hints)", run = function(ctx)
+action{ name = "copy_path", title = "Copy Path (hints)", run = function(ctx)
   local st = io.open(COPY_STAMP, "w"); if st then st:close() end
   local sid, bid = ctx.session_id, ctx.block_id
   local wid, rect = tiled_rect(assert(rex.session.view{ session_id = sid }), bid)
@@ -833,8 +841,8 @@ rex.action{ name = "copy_path", title = "Copy Path (hints)", run = function(ctx)
     } },
   })
 end }
-rex.action{ name = "copy_output", title = "Copy Last Command Output", run = function(ctx) bg({ COPY, "copy-output", ctx.session_id, ctx.block_id }) end }
-rex.action{ name = "grab_scrollback", title = "Grab from Scrollback (fzf)",
+action{ name = "copy_output", title = "Copy Last Command Output", run = function(ctx) bg({ COPY, "copy-output", ctx.session_id, ctx.block_id }) end }
+action{ name = "grab_scrollback", title = "Grab from Scrollback (fzf)",
   run = function(ctx)
     -- over the pane itself (the other panes stay as they are); a pane too small for fzf gets the 88% popup
     local wid, rect = tiled_rect(assert(rex.session.view{ session_id = ctx.session_id }), ctx.block_id)
@@ -842,7 +850,7 @@ rex.action{ name = "grab_scrollback", title = "Grab from Scrollback (fzf)",
     local fits = wid and size and size.columns >= 20 and size.rows >= 8
     popup(ctx, "grab", { COPY, "grab", ctx.session_id, ctx.block_id }, fits and rect or nil)
   end }
-rex.action{ name = "edit_scrollback", title = "Edit Scrollback in nvim",
+action{ name = "edit_scrollback", title = "Edit Scrollback in nvim",
   run = function(ctx)
     popup(ctx, "scrollback", { "/bin/bash", "-c",
       'f=$(mktemp -t scrollback).txt && rex capture -s "$1" -b "$2" --unwrap --trim > "$f" && exec nvim + "$f"',
@@ -855,7 +863,7 @@ rex.bind("ctrl+b>e", "edit_scrollback")
 
 -- prefix+a: agents (panes reporting a program status, e.g. Claude) across sessions, fzf; enter jumps there.
 -- Kept warm as a detached block after first use and refreshed live via fzf --listen Unix socket on attach.
-rex.action{ name = "pick_agent", title = "Pick Agent Pane",
+action{ name = "pick_agent", title = "Pick Agent Pane",
   run = function(ctx)
     local client = ctx.client_id or ""
     warm_fzf_popup(ctx, "agents", "agents", { 0.22, 0.2, 0.56, 0.6 },
@@ -899,33 +907,33 @@ local function cycle_layout(ctx, step)
   end
   rex.session.focus_block{ session_id = ctx.session_id, block_id = ctx.block_id }
 end
-rex.action{ name = "layout_next", title = "Next Layout", run = function(ctx) cycle_layout(ctx, 1) end }
-rex.action{ name = "layout_prev", title = "Previous Layout", run = function(ctx) cycle_layout(ctx, -1) end }
+action{ name = "layout_next", title = "Next Layout", run = function(ctx) cycle_layout(ctx, 1) end }
+action{ name = "layout_prev", title = "Previous Layout", run = function(ctx) cycle_layout(ctx, -1) end }
 rex.bind("ctrl+b>space", "layout_next")
 rex.bind("ctrl+b>backspace", "layout_prev")
 
 -- ============================================================ Ghostty carry-overs (palette entries, keys)
 -- type(ctx, text): text into the focused pane, as if typed
 local function type_in(ctx, text) rex.block.call("com.superlogical.terminal", "write", { block_id = ctx.block_id, data = text }) end
-rex.action{ name = "email_polish", title = "! Email: Polish", category = "Dotfiles",
+action{ name = "email_polish", title = "! Email: Polish", category = "Dotfiles",
   description = "Polish the active Neovim markdown buffer in place via the email agent (<leader>mdr).",
   run = function(ctx) type_in(ctx, "\27:EmailPolish\r") end }
-rex.action{ name = "email_draft", title = "! Email: Copy to Clipboard", category = "Dotfiles",
+action{ name = "email_draft", title = "! Email: Copy to Clipboard", category = "Dotfiles",
   description = "Build email HTML/.eml and copy to clipboard from the active Neovim buffer (<leader>mde).",
   run = function(ctx) type_in(ctx, "\27:EmailDraft\r") end }
-rex.action{ name = "close_spaces", title = "! Close Spaces", category = "Dotfiles",
+action{ name = "close_spaces", title = "! Close Spaces", category = "Dotfiles",
   description = "Close the Rex sessions listed in CLOSE_SPACES.", run = function(ctx) type_in(ctx, "close_spaces\n") end }
-rex.action{ name = "refresh_aerospace", title = "! Refresh AeroSpace", category = "Dotfiles",
+action{ name = "refresh_aerospace", title = "! Refresh AeroSpace", category = "Dotfiles",
   description = "Kill and reopen AeroSpace so all windows fall back into place.", run = function(ctx) type_in(ctx, "refresh_aerospace\n") end }
 -- cmd+shift+j: scrollback to a file, its path typed into the pane; cmd+shift+o: screen to a file, opened
-rex.action{ name = "scrollback_file_paste", title = "Scrollback to File (paste path)",
+action{ name = "scrollback_file_paste", title = "Scrollback to File (paste path)",
   run = function(ctx)
     local f = os.tmpname() .. ".txt"
     rex.exec({ "/bin/sh", "-c", 'rex capture -s "$1" -b "$2" --unwrap --trim > "$3"', "sh", ctx.session_id, ctx.block_id, f },
       { env = { PATH = ENV.env.PATH .. ":" .. HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS" } })
     type_in(ctx, f)
   end }
-rex.action{ name = "screen_file_open", title = "Screen to File (open)",
+action{ name = "screen_file_open", title = "Screen to File (open)",
   run = function(ctx)
     local f = os.tmpname() .. ".txt"
     local screen = rex.block.call("com.superlogical.terminal", "format", { block_id = ctx.block_id, area = { from = { tag = "active", x = 0, y = 0 } } })
@@ -937,7 +945,7 @@ rex.bind("shift+cmd+o", "screen_file_open")
 
 -- ============================================================ ssh hosts (~/external/rex/ssh-hosts.toml, rex/rexssh.py)
 -- prefix+s: pick a host; Rex session HOST runs its ssh, then types its `send` lines after login
-rex.action{ name = "ssh_host", title = "SSH Host…",
+action{ name = "ssh_host", title = "SSH Host…",
   run = function(ctx)
     local ok, list = sh({ DOT .. "/rex/rexssh.py", "--list" })
     local items = {}
@@ -949,7 +957,7 @@ rex.action{ name = "ssh_host", title = "SSH Host…",
 rex.bind("ctrl+b>s", "ssh_host")
 
 -- prefix+P: pick any listening TCP port across all Rex sessions (dev servers, etc.) and open http://localhost:<port>
-rex.action{
+action{
   name = "open_listening_port",
   title = "Open Listening Port…",
   category = "Dotfiles",

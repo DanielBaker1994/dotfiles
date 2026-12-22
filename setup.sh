@@ -15,7 +15,7 @@
 #   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
 #   ./setup.sh sudo-cache    one sudo password lasts 60 min in every terminal (off: sudo rm /etc/sudoers.d/dotfiles)
 #   ./setup.sh logs [NAME]   every log file (dotfiles, mdgen, bansho, twigly, murmur, lens); NAME: its last 40 lines
-#   ./setup.sh test          regression checks: mdgen.py test (--update records a new baseline) + rex/test_copy_path.py + rex/test_newsession.sh
+#   ./setup.sh test          regression checks: mdgen.py test (--update records a new baseline) + rex/test_copy_path.py + rex/test_newsession.sh + rex/test_history.lua
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_PREFIX="${BACKUP_PREFIX:-/tmp/backup_configs}"
@@ -1021,7 +1021,7 @@ case "${1:-}" in
     sudo-cache) sudo_cache_fix && { [ "$(setting sudo_cache)" != false ] || setting_set sudo_cache true; } ;;
     apps) shift; apps "$@" ;;
     remote) [ -n "${2:-}" ] || { echo "usage: ./setup.sh remote HOST" >&2; exit 2; }; remote_clip "$2" ;;
-    test) shift; python3 "$MDGEN" test "$@" && run python3 -m unittest discover -s "$DOT/rex" -p 'test_*.py' && run "$DOT/rex/test_newsession.sh" ;;
+    test) shift; python3 "$MDGEN" test "$@" && run python3 -m unittest discover -s "$DOT/rex" -p 'test_*.py' && run "$DOT/rex/test_newsession.sh" && run nvim -l "$DOT/rex/test_history.lua" ;;
     node) python3 "$MDGEN" node ;;
     *) sed -n '2,20p' "$0" >&2; exit 2 ;;
 esac
