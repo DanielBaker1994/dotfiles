@@ -32,6 +32,7 @@ Quick reference for the power features wired into [zsh/.zshrc](../zsh/.zshrc), [
 | `git show ` then `Ctrl-G Ctrl-H` | commit picker with diff preview; `Enter` inserts the hash. `Ctrl-G Ctrl-S` stashes, `Ctrl-G Ctrl-T` tags, `Ctrl-G Ctrl-B` branches, `Ctrl-G Ctrl-F` files |
 | `git diff` / `git show` | delta: highlighted code, line numbers, changed words marked. `n`/`N` jump between files; `git diff --side-by-side` |
 | `ll` / `lt` | eza: long list with git column (M modified, N new) / two-level tree minus .gitignore'd |
+| `cat x.png` / `bat x.jpg` | the picture itself, in the terminal (piped or `svg`: normal output). `Ctrl-T`, `f`, `Alt-G` and `<Tab>` previews show pictures too |
 | `git status` | you-should-use prints `Found existing alias for "git status". You should use: "gs"` |
 | (after Enter) | transient prompt: the finished prompt collapses to `❯ command` |
 
@@ -88,7 +89,7 @@ direnv allow                     # a repo's OWN .envrc runs only after this (nev
 - `kill <Tab>` → live `ps` details (PID, CPU, MEM, elapsed time, full command)
 - `cd <Tab>` / `z <Tab>` → live directory listing
 - `$VAR<Tab>` / `export <Tab>` → live value of the variable
-- Any file/folder `<Tab>` → `bat` syntax-highlighted preview or `ls -la`
+- Any file/folder `<Tab>` → the picture, `bat` syntax-highlighted preview or `ls -la`
 - Inside `fzf-tab` and all `fzf` popups: `^n/^p` and `^j/^k` move down/up, `^y` accepts.
 
 ---

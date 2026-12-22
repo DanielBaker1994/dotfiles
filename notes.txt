@@ -105,6 +105,10 @@ Confluence details: `doc/Confluence.md`.
 
 ## Terminal
 
+```bash
+cat photo.png    # draws it in the terminal (bat too; fzf Ctrl-T / f / Alt-G / Tab previews as well): bash/preview.sh
+```
+
 Full Zsh / Starship / Rex / `<leader>cd` power-feature reference: `doc/Shell_Cheatsheet.md`.
 
 ```bash

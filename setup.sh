@@ -35,6 +35,7 @@ DEPS=(
     "jq|jq|Rex prefix+w, setup.sh"
     "claude|-|nvim <leader>mdr email agent (curl -fsSL https://claude.ai/install.sh | bash)"
     "bat|bat|ff preview"
+    "chafa|chafa|pictures in the terminal: cat / bat x.png, fzf previews (bash/preview.sh)"
     "fd|fd|fzf Ctrl-T / Alt-C file & dir search (zsh/.zprofile)"
     "rg|ripgrep|nvim search"
     "nvim|neovim|editor"

@@ -52,7 +52,7 @@ ssh() {
 unalias f 2>/dev/null
 f() {
     local sel
-    sel=$(fzf --bind 'ctrl-y:execute(printf %s $PWD/{} | command pbcopy)+abort') || return
+    sel=$(fzf --preview '~/.dotfiles/bash/preview.sh {}' --bind 'ctrl-y:execute(printf %s $PWD/{} | command pbcopy)+abort') || return
     nvim "$PWD/$sel"
 }
 
@@ -68,7 +68,7 @@ alias ebopen='nvim ~/external/.bashrc'
 alias vi='nvim'
 alias vim='nvim'
 alias vopen='nvim ~/.config/nvim/init.lua'
-alias bat='bat --no-pager'
+source "$HOME/.dotfiles/bash/pictures.sh" # cat / bat show pictures
 alias clear="TERM=xterm /usr/bin/clear" #terminals database is inaccessible
 alias cls="clear && printf '\e[3J'"
 alias pbcopy="perl -pe 'chomp if eof' | pbcopy"

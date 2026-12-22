@@ -100,7 +100,7 @@ f() {
     local sel
     sel=$(fzf \
         --header='⏎ nvim · ^y copy abs path · ^n/^p ^j/^k move' \
-        --preview 'if [ -d {} ]; then ls -la {}; else bat --color=always --style=plain --line-range=:120 {} 2>/dev/null || head -n 120 {}; fi' \
+        --preview '~/.dotfiles/bash/preview.sh {}' \
         --preview-window=right:55% \
         --bind 'ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)') || return
     nvim "$PWD/${sel#./}"
@@ -173,9 +173,9 @@ reload_shells() {
 alias vi='nvim'
 alias vim='nvim'
 alias vopen='nvim ~/.config/nvim/init.lua'
-alias bat='bat --no-pager'
+source "$HOME/.dotfiles/bash/pictures.sh" # cat / bat show pictures
 # cat → bat on a terminal; plain cat when piped/redirected (stdout not a tty)
-cat() { if [[ -t 1 ]] && (( $+commands[bat] )); then command bat --no-pager "$@"; else command cat "$@"; fi }
+cat() { if [[ -t 1 ]] && (( $+commands[bat] )); then bat "$@"; else command cat "$@"; fi }
 alias clear="TERM=xterm /usr/bin/clear" # terminals database is inaccessible
 alias cls="clear && printf '\e[3J'"
 alias pbcopy="perl -pe 'chomp if eof' | command pbcopy"
@@ -354,7 +354,7 @@ bindkey -M vicmd '^[d' _zle_dirstack
 _zle_git_files() {
     local files
     files=$(git status --short 2>/dev/null | fzf -m --prompt='git-files> ' \
-        --preview 'f=$(printf %s {} | cut -c4-); git diff --color=always -- "$f" 2>/dev/null | grep . || bat --color=always --style=plain --line-range=:120 "$f" 2>/dev/null' \
+        --preview 'f=$(printf %s {} | cut -c4-); ~/.dotfiles/bash/preview.sh --pic "$f" || git diff --color=always -- "$f" 2>/dev/null | grep . || bat --color=always --style=plain --line-range=:120 "$f" 2>/dev/null' \
         --preview-window=right:60% | cut -c4-) || { zle redisplay; return; }
     LBUFFER+="${(j: :)${(@f)files}}"
     zle redisplay
@@ -414,7 +414,7 @@ if [[ -r /opt/homebrew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh ]]; then
         'git log --oneline --graph --color=always -25 $word 2>/dev/null || git diff --color=always -- $realpath 2>/dev/null || bat --color=always --style=plain --line-range=:80 $realpath 2>/dev/null'
     zstyle ':fzf-tab:complete:(kill|ps):argument-rest' fzf-preview 'ps -p $word -o pid,ppid,%cpu,%mem,etime,command= 2>/dev/null'
     zstyle ':fzf-tab:complete:(-command-|-parameter-|-brace-parameter-|export|unset):*' fzf-preview 'echo ${(P)word}'
-    zstyle ':fzf-tab:complete:*:*' fzf-preview 'if [[ -d $realpath ]]; then ls -la $realpath; elif [[ -f $realpath ]]; then bat --color=always --style=plain --line-range=:100 $realpath 2>/dev/null || head -n 100 $realpath; fi'
+    zstyle ':fzf-tab:complete:*:*' fzf-preview '[[ -e $realpath ]] && ~/.dotfiles/bash/preview.sh $realpath'
 else
     zstyle ':completion:*' menu select
 fi
