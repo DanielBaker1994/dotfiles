@@ -246,13 +246,7 @@ local function warm_fzf_spawn(sid, kind, argv_fn)
   })
 end
 
--- pos: row the cursor starts on (prefix+w), left in a file its fzf reads once on load
-local function write_pos(path, pos)
-  local f = pos and io.open(path, "w")
-  if f then f:write("pos(" .. pos .. ")"); f:close() end
-end
-
-local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action, pos)
+local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
   local sid, w = ctx.session_id, window_of(ctx)
   if not w then return end
   local warm_id, warm_tag = nil, nil
@@ -268,13 +262,11 @@ local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action, 
     attach_floating(sid, w.window_id, warm_id, bounds, label)
     if reload_action then
       local sock = FZF_SOCK_DIR .. "/" .. kind .. "-" .. warm_tag .. ".sock"
-      write_pos(sock .. ".pos", pos)
       rex.exec.start({ "/usr/bin/curl", "-sS", "--unix-socket", sock, "-XPOST", "http://localhost", "-d", reload_action },
         { detach = true, env = ENV.env })
     end
     warm_fzf_spawn(sid, kind, argv_fn)
   else
-    write_pos(HOME .. "/Library/Caches/dotfiles/sessions-menu.tsv.pos", pos)
     assert(rex.session.new_layer{
       session_id = sid, window_id = w.window_id, bounds = bounds, focus = true,
       layout = rex.layout.block{ flavor = TERM_SHELL, label = label,
@@ -308,11 +300,10 @@ local function write_session_menu(cur_sid)
   local max_cols = 52 -- fit header ("⏎ open · ^d close/dismiss · ^n/^p move · esc close")
   local G, Y, C, D, N = "\27[32m", "\27[33m", "\27[36m", "\27[2m", "\27[0m"
   local raw_sessions = (rex.call("session.list") or {}).sessions or {}
-  local sessions, cur_pos = {}, 1
+  local sessions = {}
   for _, s in ipairs(raw_sessions) do
     if s.label ~= "quick-terminal" then
       sessions[#sessions + 1] = s
-      if s.session_id == cur_sid then cur_pos = #sessions end
     end
   end
   live["quick-terminal"] = true
@@ -373,7 +364,7 @@ local function write_session_menu(cur_sid)
     out:close()
     os.rename(tmp, MENU)
   end
-  return cur_pos, max_cols
+  return max_cols
 end
 
 local function block_rect_width(w, block_id)
@@ -402,26 +393,24 @@ local function fit_width_bounds(ctx, max_cols)
 end
 
 -- POSIX /bin/sh runner for prefix+w: runs fzf on the pre-built TSV (warmed with --listen-unsafe),
--- supports ^d close/dismiss + live reload, and switches/opens. The cursor starts on the row in $sock.pos (once).
+-- supports ^d close/dismiss + live reload, and switches/opens. Empty query: list order; typing: best match first, cursor on it.
 -- args: $1=fzf $2=menu_tsv $3=client $4=bash $5=pick_sh $6=rexssh $7=rex_dir $8=sock
 local PICK_SESSION_SH = [[
 fzf="$1"; menu="$2"; client="$3"; bash="$4"; pick_sh="$5"; rexssh="$6"; rex_dir="$7"; sock="${8:-}"
-pos="${sock:-$menu}.pos"
 PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$rex_dir"
 if [ -n "$sock" ]; then
   mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
   rm -f "$sock"
-  trap 'rm -f "$sock" "$pos"' EXIT
+  trap 'rm -f "$sock"' EXIT
   set -- --listen-unsafe="$sock"
 else
   set --
 fi
 [ -f "$menu" ] || : >"$menu"
-pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null "$fzf" --ansi --no-sort --layout=reverse "$@" \
+pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null "$fzf" --ansi --tiebreak=index --layout=reverse "$@" \
   --delimiter='	' --with-nth=5 --prompt='❯ ' --border-label=' sessions ' \
   --header='⏎ open · ^d close/dismiss · ^n/^p move · esc close' \
-  --bind 'ctrl-n:down,ctrl-p:up' \
-  --bind "load:transform(cat '$pos' 2>/dev/null; rm -f '$pos')" \
+  --bind 'ctrl-n:down,ctrl-p:up,change:first' \
   --bind "ctrl-d:execute-silent('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')" < "$menu") || exit 0
 IFS='	' read -r kind name path cmd _ <<EOF
 $pick
@@ -438,7 +427,7 @@ action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
   run = function(ctx)
-    local cur_pos, max_cols = write_session_menu(ctx.session_id)
+    local max_cols = write_session_menu(ctx.session_id)
     rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
     local client = ctx.client_id or ""
     warm_fzf_popup(ctx, "sessions", "sessions", fit_width_bounds(ctx, max_cols),
@@ -446,7 +435,7 @@ action{
         return { "/bin/sh", "-c", PICK_SESSION_SH, "sh",
           FZF, MENU, client, BASH, PICK, DOT .. "/rex/rexssh.py", REX_DIR, sock }
       end,
-      "reload(cat '" .. MENU .. "')", cur_pos)
+      "reload(cat '" .. MENU .. "')")
   end,
 }
 
