@@ -1,1 +1,1 @@
-cd ~/.dotfiles && git pull && rex api call server.config_reload '{}'
+sudo installer -pkg /opt/homebrew/Caskroom/karabiner-elements/16.3.0/Karabiner-Elements.pkg -target / && bash '/Library/Application Support/org.pqrs/Karabiner-DriverKit-VirtualHIDDevice/scripts/uninstall/deactivate_driver.sh'; brew uninstall --cask --force karabiner-elements; systemextensionsctl list | grep pqrs
