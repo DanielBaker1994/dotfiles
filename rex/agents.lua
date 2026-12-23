@@ -1,6 +1,7 @@
 -- agents.lua: prefix+a rows, every session in one call, newest update first. Usage: rex do ~/.dotfiles/rex/agents.lua --json
 -- row: agent<TAB>session<TAB>block<TAB>window<TAB>shown (session, state, app, tab)
 local out, width = {}, 0
+local COLOR = { working = "\27[1;33m", done = "\27[1;32m", idle = "\27[90m" } -- yellow, green, grey; anything else (blocked…) red
 local function len(t) return #(t:gsub("[\128-\191]", "")) end -- characters, not bytes (Rex has no utf8 library)
 for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
   local sid, tabs = s.session_id, nil
@@ -18,7 +19,7 @@ for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
       end
       width = math.max(width, len(s.label or ""))
       out[#out + 1] = { at = p.updated_at or "", ids = string.format("agent\t%s\t%s\t%s", sid, b.block_id, b.window_id),
-        session = s.label or "", rest = string.format("%-8s %-12s \27[2m%s\27[0m", p.state, p.effective_app or p.app, tabs[b.window_id] or "") }
+        session = s.label or "", rest = string.format("%s● %-8s\27[0m %-12s \27[2m%s\27[0m", COLOR[p.state] or "\27[1;31m", p.state, p.effective_app or p.app, tabs[b.window_id] or "") }
     end
   end
 end

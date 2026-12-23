@@ -104,7 +104,7 @@ if command -v sesh >/dev/null; then
     eq "prefix+w TOML comes first" "$(head -1 <<<"$rows_out" | cut -f1)" "open"
     lacks "prefix+w drops zoxide dup of TOML" "$rows_out" $'dir\tPAY-1\t'
     lacks "prefix+w folds ~/jira/PAY-1/subrepo" "$rows_out" $'dir\tsubrepo\t'
-    "$PICK" --dismiss open x "$HOME/work/proj-b" >/dev/null 2>&1
+    "$PICK" --forget open x "$HOME/work/proj-b" >/dev/null 2>&1
     lacks "prefix+w leaves dismissed rows out" "$(XDG_CONFIG_HOME="$HOME/.config" "$PICK" --rows)" $'open\tx\t'
     rm -f "$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
 fi
@@ -129,8 +129,31 @@ if command -v zoxide >/dev/null; then
     eq "NEW_BASE folds to alt/T-9" "$(cnt "$out" "$HOME/alt/T-9")" 1
     lacks "NEW_BASE no nested" "$out" "$HOME/alt/T-9/repo"
     # dismiss of a folded root removes the nested zoxide entries too
-    "$PICK" --dismiss dir app "$HOME/src/app" >/dev/null 2>&1
+    "$PICK" --forget dir app "$HOME/src/app" >/dev/null 2>&1
     lacks "dismiss removes nested zoxide" "$(zoxide query -l)" "$HOME/src/app"
     lacks "dismissed dir left out of rows" "$(d)" "$HOME/src/app"
 fi
+# ---- prefix+w ^d "forget": zoxide + TOML entry gone and staying gone, folder and neighbours untouched
+export SESH_TOML="$HOME/dot-sesh.toml"
+created="$HOME/external/sesh-created.toml"
+mkdir -p "$HOME/src/repo/sub" "$HOME/src/repo2" "$HOME/jira/gone"
+printf '[[session]]\nname = "repo"\npath = "~/src/repo"\n# about keep\n[[session]]\nname = "keep"\npath = "~/src/repo2"\n' >"$HOME/real.toml"
+ln -sf "$HOME/real.toml" "$HOME/external/sesh.toml"; : >"$SESH_TOML"; : >"$created"
+zoxide add "$HOME/src" "$HOME/src/repo" "$HOME/src/repo/sub" "$HOME/src/repo2" "$HOME"
+"$PICK" --forget open repo "~/src/repo"
+z=$(zoxide query -la)
+lacks "forget: repo and subfolders out of zoxide" "$z"$'\n' "/src/repo"$'\n'
+lacks "forget: subfolder out of zoxide" "$z" "/src/repo/sub"
+has "forget: similar name stays in zoxide" "$z" "/src/repo2"
+eq "forget: TOML entry gone, comment + neighbour stay" "$(cat "$HOME/real.toml")" $'# about keep\n[[session]]\nname = "keep"\npath = "~/src/repo2"'
+eq "forget: symlinked TOML stays a symlink" "$([ -L "$HOME/external/sesh.toml" ] && echo yes)" yes
+eq "forget: folder stays" "$([ -d "$HOME/src/repo/sub" ] && echo yes)" yes
+"$PICK" --forget dir src "$HOME/src"
+has "forget ~/src: repos under it stay" "$(zoxide query -la)" "/src/repo2"
+"$PICK" --forget open homey "~"
+has "forget a session in ~: folders under it stay" "$(zoxide query -la)" "/src/repo2"
+"$PICK" --sync-jira; has "sync-jira adds gone" "$(cat "$created")" '"gone"'
+"$PICK" --forget live gone session:1; "$PICK" --sync-jira
+lacks "forgotten jira folder is not synced back (TOML)" "$(cat "$created")" '"gone"'
+lacks "forgotten jira folder is not synced back (zoxide)" "$(zoxide query -la)" "/jira/gone"
 exit $fail

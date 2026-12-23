@@ -289,7 +289,7 @@ end
 
 -- prefix+w: pre-warmed wide (84%) fzf session picker. Lua writes the pre-formatted TSV (<5ms),
 -- then attaches a warm detached fzf pane and reloads it over Unix socket (~2ms, zero shell/fzf cold start).
--- Order: live sessions you used today, then the other live ones (both as in Rex's sidebar, never by how recent), sesh.toml order, ssh hosts, folders A-Z. ^d closes live sessions or removes/dismisses saved/ssh/zoxide rows.
+-- Order: live sessions you used today, then the other live ones (both as in Rex's sidebar, never by how recent), sesh.toml order, ssh hosts, folders A-Z. ^d closes a live session / hides a row, then asks whether to drop it from zoxide + the sesh TOML too.
 local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
 local MENU = HOME .. "/Library/Caches/dotfiles/sessions-menu.tsv"
 local DISMISSED = HOME .. "/Library/Caches/dotfiles/pick-dismissed.txt"
@@ -424,7 +424,7 @@ pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null "$fzf" --ansi --tiebrea
   --delimiter='	' --with-nth=5 --prompt='❯ ' --border-label=' sessions ' \
   --header='⏎ open · ^d close/dismiss · ^n/^p move · esc close' \
   --bind 'ctrl-n:down,ctrl-p:up,change:first' \
-  --bind "ctrl-d:execute-silent('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')" < "$menu") || exit 0
+  --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')" < "$menu") || exit 0
 IFS='	' read -r kind name path cmd _ <<EOF
 $pick
 EOF

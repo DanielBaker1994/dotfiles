@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # pick.sh: what Rex prefix+w/n/a need outside init.lua.
 #   pick.sh --refresh                 sync ~/jira into zoxide + ~/external/sesh-created.toml and save prefix+w's rows (--rows prints them)
-#   pick.sh --dismiss KIND NAME PATH [MENU]  prefix+w ^d: kill a live session, hide a saved/ssh/zoxide row
+#   pick.sh --dismiss KIND NAME PATH [MENU]  prefix+w ^d: close a live session / hide a row, and ask whether to forget it too
+#   pick.sh --forget KIND NAME PATH   take it out of zoxide and the sesh TOMLs (the folder itself is never touched)
 #   pick.sh --sync-jira               add every ~/jira/* folder to zoxide and ~/external/sesh-created.toml (idempotent)
 #   pick.sh --open CLIENT NAME PATH [CMD]   show the session NAME, creating it in PATH (running CMD) if not live
 #   pick.sh --newprompt CLIENT        prefix+n popup (init.lua new_session): fzf as a line editor (readline keys) with zsh-like autocomplete
@@ -127,6 +128,7 @@ sync_jira() {
     shopt -s nullglob
     for d in "$base"/*/; do
         d=${d%/}; name=${d##*/}
+        grep -qxF -e "dir	$d" -e "open	$name" "$DISMISSED" 2>/dev/null && continue # forgotten with ^d
         [[ $known == skip || $known == *$'\n'"$d"$'\n'* ]] || zoxide add "$d" 2>/dev/null || true
         if [ -z "${have_path["$d"]+x}" ] && [ -z "${have_name["$name"]+x}" ]; then
             tilde_path="${d/#"$HOME"/$TILDE}"
@@ -150,56 +152,104 @@ undismiss() {
     awk -F'\t' -v n="$name" -v p="$norm" '$2 != n && $2 != p' "$DISMISSED" >"$DISMISSED.$$" && mv -f "$DISMISSED.$$" "$DISMISSED"
 }
 
-# dismiss KIND NAME PATH [MENU]: ctrl+d in prefix+w — kills live session or removes/hides saved/ssh/zoxide entry
-dismiss_entry() {
-    local kind=${1:-} name=${2:-} path=${3:-} menu=${4:-}
-    local created="$HOME/external/sesh-created.toml"
-    [ -n "$kind" ] || return 0
+# norm_path PATH: ~ expanded, no trailing /
+norm_path() { local p=${1/#\~/$HOME}; while [[ $p == ?*/ ]]; do p=${p%/}; done; printf '%s\n' "$p"; }
+
+SESH_TOMLS=("${SESH_TOML:-${self%/*}/../sesh/sesh.toml}" "$HOME/external/sesh.toml" "$HOME/external/sesh-created.toml")
+
+# toml_without FILE NAME: FILE minus the [[session]] called NAME (comments after it stay); exit 1 if it has none
+toml_without() {
+    awk -v want="$2" '
+        function flush(   i, last) {
+            if (hit) { found = 1; last = 0
+                for (i = 1; i <= n; i++) if (buf[i] !~ /^[[:space:]]*(#.*)?$/) last = i
+                for (i = last + 1; i <= n; i++) print buf[i]
+            } else for (i = 1; i <= n; i++) print buf[i]
+            n = 0; hit = 0; insess = 0 }
+        /^[[:space:]]*\[/ { flush(); insess = ($0 ~ /^[[:space:]]*\[\[session\]\]/) }
+        { buf[++n] = $0 }
+        insess && /^[[:space:]]*name[[:space:]]*=/ { v = $0; sub(/^[^"]*"/, "", v); sub(/".*$/, "", v); if (v == want) hit = 1 }
+        END { flush(); exit !found }' "$1"
+}
+
+# saved_path KIND NAME PATH: the folder behind a row (a live row carries a session id instead, so look its name up)
+saved_path() {
+    if [ "$1" != live ]; then norm_path "$3"; return; fi
+    local p
+    p=$(awk -F'\t' -v n="$2" '$2 == n && $3 != "" && $1 != "ssh" { print $3; exit }' "$ROWS" 2>/dev/null)
+    [ -n "$p" ] || { p="$(jira_base)/$2"; [ -d "$p" ] || p=""; }
+    norm_path "$p"
+}
+
+# zoxide_under PATH: zoxide's entries for that row. Subfolders only when they fold into it (~/src/<repo>…), so ~/src never takes every repo along
+zoxide_under() {
+    local p=$1 deep=0
+    [ -n "$p" ] && [ "$p" != / ] && [ "$p" != "$HOME" ] || return 0
+    [ "$(printf '%s/x\n' "$p" | fold_roots)" = "$p" ] && deep=1
+    zoxide query -la 2>/dev/null | awk -v n="$p" -v deep=$deep '$0 == n || (deep && index($0, n "/") == 1)'
+}
+
+# hide KEY…: "KIND<tab>NAME or PATH" lines prefix+w leaves out (and sync_jira does not add again); prefix+n on it undoes that
+hide() {
+    local k
     mkdir -p "${DISMISSED%/*}"
-    case "$kind" in
-        live)
-            [ -n "$path" ] && rex session kill "$path" >/dev/null 2>&1 || true
-            say "dismiss live: $name ($path)"
-            ;;
-        dir)
-            local norm=${path/#\~/$HOME}; while [[ $norm == ?*/ ]]; do norm=${norm%/}; done
-            # also remove zoxide entries under the folder, or they fold back into the list
-            if [ -n "$norm" ]; then
-                local z
-                while IFS= read -r z; do zoxide remove "$z" >/dev/null 2>&1 || true; done < <(zoxide query -l 2>/dev/null | awk -v n="$norm" '$0 == n || index($0, n "/") == 1')
-            fi
-            [ -n "$path" ] && zoxide remove "$path" >/dev/null 2>&1 || true
-            if [ -n "$norm" ] && ! grep -qxF -- "dir	$norm" "$DISMISSED" 2>/dev/null; then
-                printf 'dir\t%s\n' "$norm" >>"$DISMISSED"
-            fi
-            say "dismiss dir: $path"
-            ;;
-        open)
-            if [ -f "$created" ] && [ -n "$name" ]; then
-                awk -v target="name = \"$name\"" '
-                    BEGIN { RS=""; ORS="\n\n" }
-                    index($0, target) { next }
-                    { print }
-                ' "$created" >"$created.$$" && mv -f "$created.$$" "$created"
-            fi
-            if [ -n "$name" ] && ! grep -qxF -- "open	$name" "$DISMISSED" 2>/dev/null; then
-                printf 'open\t%s\n' "$name" >>"$DISMISSED"
-            fi
-            say "dismiss open: $name"
-            ;;
-        ssh)
-            if [ -n "$name" ] && ! grep -qxF -- "ssh	$name" "$DISMISSED" 2>/dev/null; then
-                printf 'ssh\t%s\n' "$name" >>"$DISMISSED"
-            fi
-            say "dismiss ssh: $name"
-            ;;
-    esac
-    if [ -f "$ROWS" ]; then
-        awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$ROWS" >"$ROWS.$$" && mv -f "$ROWS.$$" "$ROWS"
+    for k; do grep -qxF -- "$k" "$DISMISSED" 2>/dev/null || printf '%s\n' "$k" >>"$DISMISSED"; done
+}
+
+# forget KIND NAME PATH: out of zoxide and the sesh TOMLs, and kept out. Never deletes a folder.
+forget() {
+    local name=$2 path f z tmp
+    path=$(saved_path "$@")
+    while IFS= read -r z; do [ -n "$z" ] && zoxide remove "$z" >/dev/null 2>&1; done < <(zoxide_under "$path")
+    if [ "$1" != dir ]; then
+        tmp=$(mktemp)
+        for f in "${SESH_TOMLS[@]}"; do   # cat, not mv: sesh.toml is a symlink
+            [ -f "$f" ] && toml_without "$f" "$name" >"$tmp" && cat "$tmp" >"$f"
+        done
+        rm -f "$tmp"
+        hide "open	$name"
     fi
-    if [ -n "$menu" ] && [ -f "$menu" ]; then
-        awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$menu" >"$menu.$$" && mv -f "$menu.$$" "$menu"
+    [ -n "$path" ] && [ "$path" != "$HOME" ] && hide "dir	$path"
+    say "forget $1: $name ($path)"
+}
+
+# ask_forget KIND NAME PATH: exit 0 = forget it too. Lists what would go; nothing saved = no question. esc = no.
+ask_forget() {
+    local kind=$1 name=$2 path f what="" no="No, only hide it here"
+    [ "$kind" != ssh ] || return 1
+    path=$(saved_path "$@")
+    [ -n "$(zoxide_under "$path")" ] && what="zoxide"
+    if [ "$kind" != dir ]; then
+        for f in "${SESH_TOMLS[@]}"; do
+            [ -f "$f" ] && toml_without "$f" "$name" >/dev/null && what+="${what:+ + }${f##*/}"
+        done
     fi
+    [ -n "$what" ] || return 1
+    [ "$kind" = live ] && no="No, just close the session"
+    [ "$(printf 'y\tYes, remove from %s\nn\t%s\n' "$what" "$no" | FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE=/dev/null fzf --layout=reverse \
+        --delimiter=$'\t' --with-nth=2 --prompt='forget it too? ' --border-label=" $name " \
+        --header="${path/#"$HOME"/$TILDE}  (the folder stays)" --bind 'ctrl-n:down,ctrl-p:up' | cut -f1)" = y ]
+}
+
+# dismiss KIND NAME PATH [MENU]: ctrl+d in prefix+w. The session closes last: the popup may be living in it.
+dismiss_entry() {
+    local kind=${1:-} name=${2:-} path=${3:-} menu=${4:-} f
+    [ -n "$kind" ] || return 0
+    if ask_forget "$kind" "$name" "$path"; then
+        forget "$kind" "$name" "$path"
+    else
+        case "$kind" in
+            dir) hide "dir	$(norm_path "$path")" ;;
+            open|ssh) hide "$kind	$name" ;;
+        esac
+    fi
+    for f in "$ROWS" "$menu"; do
+        [ -n "$f" ] && [ -f "$f" ] || continue
+        awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$f" >"$f.$$" && mv -f "$f.$$" "$f"
+    done
+    say "dismiss $kind: $name ($path)"
+    [ "$kind" = live ] && [ -n "$path" ] && rex session kill "$path" >/dev/null 2>&1
+    return 0
 }
 
 # is_path INPUT: true if INPUT is a file path (contains / or is ~ / . / ..) rather than a plain session name
@@ -468,6 +518,7 @@ case "${1:-}" in
     --agent-rows) agent_rows; exit ;;
     --refresh) refresh; exit ;;
     --dismiss) shift; dismiss_entry "$@"; exit ;;
+    --forget) shift; forget "$@"; exit ;;
     --rows) rows; exit ;;
     --sync-jira) sync_jira; exit ;;
     --open) shift; open_entry "$@"; exit ;;
@@ -480,6 +531,6 @@ case "${1:-}" in
     --header) new_header "${2:-}"; exit ;;
     --footer) new_footer; exit ;;
     --wt-flip) if "$WT" --state | grep -q '^on'; then "$WT" --set false; else "$WT" --set true; fi; exit ;;
-    -h|--help) sed -n '2,17p' "$self"; exit ;;
+    -h|--help) sed -n '2,18p' "$self"; exit ;;
 esac
 fail "unknown argument: ${1:-none} (--help)"

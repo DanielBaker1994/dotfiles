@@ -54,7 +54,7 @@ Tabs: numbered along the top for the active session (rex/tabs.lua); a pane runni
 
 | Keys (prefix = ctrl+b) | Does |
 |---|---|
-| `w` / `n` | session picker, fzf (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; ^d closes a live session / hides a row; sessions you used today on top, otherwise a fixed order, never by most recent, `← here` = current; typing ranks best match first) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
+| `w` / `n` | session picker, fzf (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; ^d closes a live session / hides a row and asks whether to remove it from zoxide + the sesh TOML too (never the folder); sessions you used today on top, otherwise a fixed order, never by most recent, `← here` = current; typing ranks best match first) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
 | `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session |
 | `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session (`rex/history.lua`: only places you pressed a key in count, agents never do) |
 | `,` `.` `$` | rename tab / pane / session |
