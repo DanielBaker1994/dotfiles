@@ -1,6 +1,7 @@
 -- agents.lua: prefix+a rows, every session in one call, newest update first. Usage: rex do ~/.dotfiles/rex/agents.lua --json
--- row: agent<TAB>session<TAB>block<TAB>window<TAB>shown (state, app, session · tab)
-local out = {}
+-- row: agent<TAB>session<TAB>block<TAB>window<TAB>shown (session, state, app, tab)
+local out, width = {}, 0
+local function len(t) return #(t:gsub("[\128-\191]", "")) end -- characters, not bytes (Rex has no utf8 library)
 for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
   local sid, tabs = s.session_id, nil
   rex.call("session.attach", { session_id = sid }) -- a script can only read sessions it is attached to
@@ -15,11 +16,14 @@ for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
           tabs[w.window_id] = w.label
         end
       end
-      out[#out + 1] = { at = p.updated_at or "", row = string.format("agent\t%s\t%s\t%s\t  %-8s %s  \27[2m%s · %s\27[0m", sid, b.block_id, b.window_id,
-        p.state, p.effective_app or p.app, s.label, tabs[b.window_id] or "") }
+      width = math.max(width, len(s.label or ""))
+      out[#out + 1] = { at = p.updated_at or "", ids = string.format("agent\t%s\t%s\t%s", sid, b.block_id, b.window_id),
+        session = s.label or "", rest = string.format("%-8s %-12s \27[2m%s\27[0m", p.state, p.effective_app or p.app, tabs[b.window_id] or "") }
     end
   end
 end
 table.sort(out, function(a, b) return a.at > b.at end)
-for i, e in ipairs(out) do out[i] = e.row end
+for i, e in ipairs(out) do
+  out[i] = e.ids .. "\t  \27[1m" .. e.session .. "\27[0m" .. string.rep(" ", width - len(e.session) + 2) .. e.rest
+end
 return table.concat(out, "\n")
