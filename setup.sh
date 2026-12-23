@@ -608,6 +608,9 @@ REX_THEME="$DOT/rex/themes/tokyonight-night"
 REX_SSH_HOSTS="$HOME/external/rex/ssh-hosts.toml"
 STATUSLINE_CMD='$HOME/.dotfiles/rex/claude-status.sh'
 statusline_ok() { ! command -v claude >/dev/null || [ "$(jq -r '.statusLine.command // ""' "$HOME/.claude/settings.json" 2>/dev/null)" = "$STATUSLINE_CMD" ]; }
+# Claude Code mod: a Rex pane per running subagent (turned off by hand in /plugin still counts as set up)
+PANES_MOD=subagent-panes@claude-subagent-panes
+panes_ok() { ! command -v claude >/dev/null || jq -e --arg m "$PANES_MOD" '.enabledPlugins | has($m)' "$HOME/.claude/settings.json" >/dev/null 2>&1; }
 # prints selected | imported ID | missing for the theme file's name; usage: rex_theme_state
 rex_theme_state() {
     defaults export "$REX_DOMAIN" - 2>/dev/null | python3 -I -c 'import json,plistlib,sys
@@ -673,6 +676,7 @@ rex_gaps() {
     [ "$(rex_theme_state)" = selected ] || g+=("theme ${REX_THEME##*/} not selected")
     [ -f "$REX_SSH_HOSTS" ] || g+=("$(tl "$REX_SSH_HOSTS") missing")
     statusline_ok || g+=("Claude statusLine is not rex/claude-status.sh")
+    panes_ok || g+=("Claude mod subagent-panes not installed")
     (IFS=','; echo "${g[*]}")
 }
 rex_check() {
@@ -696,6 +700,7 @@ fix_rex() {
     if [ ! -f "$REX_SSH_HOSTS" ]; then run mkdir -p "${REX_SSH_HOSTS%/*}" && run cp "$DOT/rex/ssh-hosts.example.toml" "$REX_SSH_HOSTS"; fi
     statusline_ok || { run mkdir -p "$HOME/.claude"
         run python3 -c 'import json,os,sys; p,c=sys.argv[1],sys.argv[2]; d=json.load(open(p)) if os.path.exists(p) else {}; d["statusLine"]={"type":"command","command":c}; open(p+".tmp","w").write(json.dumps(d,indent=2)+"\n"); os.replace(p+".tmp",p)' "$HOME/.claude/settings.json" "$STATUSLINE_CMD"; }
+    panes_ok || run claude plugin install "${PANES_MOD%@*}" --marketplace neelrocketbots/claude-subagent-panes --config detail=full
     return 0
 }
 # herdr is retired (Rex replaced it): leftovers on this Mac, removed only after the menu's question.

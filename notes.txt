@@ -52,6 +52,10 @@ rexclaude ID   # Rex session "<repo> · <title>" in the conversation's folder, `
 Tabs: numbered along the top for the active session (rex/tabs.lua); a pane running Claude adds its context tokens + model + effort, `1 .dotfiles (507k opus high)`
 (Claude statusLine = rex/claude-status.sh, set by setup.sh). herdr is retired: `./setup.sh` item `herdr` removes its leftovers.
 
+Subagents: each one Claude starts gets its own pane (mod `subagent-panes`, also tmux/iTerm2; closes 20s after it finishes; type in it to message the agent).
+Off for one session: `SUBAGENT_PANES=off claude`; for good: `claude plugin disable subagent-panes@claude-subagent-panes`.
+No pane? The reason is in `~/.cache/claude-subagent-panes/<session id>/why.txt`.
+
 | Keys (prefix = ctrl+b) | Does |
 |---|---|
 | `w` / `n` | session picker, fzf (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; ^d closes a live session / hides a row and asks whether to remove it from zoxide + the sesh TOML too (never the folder); sessions you used today on top, otherwise a fixed order, never by most recent, `← here` = current; typing ranks best match first) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
