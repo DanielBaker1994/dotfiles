@@ -435,6 +435,8 @@ source_init() {
     source "$cache"
 }
 
+# never record ~/Library in zoxide ($HOME = its default exclusion)
+export _ZO_EXCLUDE_DIRS="$HOME:$HOME/Library:$HOME/Library/*"
 source_init zoxide init zsh
 source_init fzf --zsh
 # atuin AFTER fzf: it takes Ctrl-R (full-screen search: per-directory filter, exit code, duration). Up-arrow stays your prefix search.

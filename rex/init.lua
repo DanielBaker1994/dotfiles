@@ -1,5 +1,5 @@
 -- ~/.config/rex/init.lua  (tracked at ~/.dotfiles/rex/init.lua; ./setup.sh links it)
--- Leader is ctrl+b. prefix+w = session picker (warm wide fzf popup, fixed order, tab counts, ^d close/dismiss),
+-- Leader is ctrl+b. prefix+w = session picker (warm wide fzf popup, used today first, else fixed order, tab counts, ^d close/dismiss),
 -- prefix+n = new session popup (rex/pick.sh --newprompt: readline keys, suggestions, ~/jira/<date> default, Twigly worktrees), prefix+, / . / $ = rename tab / pane / session.
 
 -- ============================================================ basics
@@ -64,15 +64,22 @@ rex.bind("ctrl+b>o", "pane.focus_next")
 -- ============================================================ splits
 -- Bound below next to the warm shell pool (prefix+- / " stacked, prefix+| / % side by side).
 
--- ============================================================ visits (prefix+l / prefix+L)
+-- ============================================================ visits (prefix+l / prefix+L, "used today" in prefix+w)
 -- Every key/palette action first notes the session + tab it was pressed in; `rex do` / `rex focus` by an agent never counts.
 -- Rex's own focus_history is not used: it is per user, so agents' focus changes end up in it.
 local H = dofile(os.getenv("HOME") .. "/.dotfiles/rex/history.lua")
-local VISITS = os.getenv("HOME") .. "/Library/Caches/dotfiles/session-visits.txt"   -- survives a config reload
+local VISITS = os.getenv("HOME") .. "/Library/Caches/dotfiles/session-visits.txt"   -- "id<TAB>day last used", survives a config reload
 local session_visits, tab_visits = {}, {}   -- tab_visits per session
+local visit_day = {}   -- session id -> H.today() of the last visit
 do
   local f = io.open(VISITS)
-  if f then for id in f:lines() do session_visits[#session_visits + 1] = id end f:close() end
+  if f then
+    for line in f:lines() do
+      local id, day = line:match("^([^\t]+)\t?(.*)$")
+      if id then session_visits[#session_visits + 1] = id; visit_day[id] = day end
+    end
+    f:close()
+  end
 end
 
 local function current_window_id(ctx)
@@ -90,15 +97,19 @@ local function live_sessions()
 end
 
 local function note_session(sid)
-  if not H.note(session_visits, sid) then return end
+  local today = H.today()
+  if not H.note(session_visits, sid) and visit_day[sid] == today then return end
+  visit_day[sid] = today
   local f = io.open(VISITS, "w")
-  if f then f:write(table.concat(session_visits, "\n"), "\n"); f:close() end
+  if not f then return end
+  for _, id in ipairs(session_visits) do f:write(id, "\t", visit_day[id] or "", "\n") end
+  f:close()
 end
 
 local function note_visit(ctx)
   local sid = ctx.session_id
   if not sid or ctx.origin == "api" or ctx.origin == "cli" or ctx.origin == "script" then return end
-  if session_visits[1] ~= sid and live_sessions()[sid] then note_session(sid) end
+  if (session_visits[1] ~= sid or visit_day[sid] ~= H.today()) and live_sessions()[sid] then note_session(sid) end
   tab_visits[sid] = tab_visits[sid] or {}
   H.note(tab_visits[sid], ctx.block_id and current_window_id(ctx))
 end
@@ -278,7 +289,7 @@ end
 
 -- prefix+w: pre-warmed wide (84%) fzf session picker. Lua writes the pre-formatted TSV (<5ms),
 -- then attaches a warm detached fzf pane and reloads it over Unix socket (~2ms, zero shell/fzf cold start).
--- The order is fixed, never by use: live sessions as in Rex's sidebar, sesh.toml order, ssh hosts, folders A-Z. ^d closes live sessions or removes/dismisses saved/ssh/zoxide rows.
+-- Order: live sessions you used today, then the other live ones (both as in Rex's sidebar, never by how recent), sesh.toml order, ssh hosts, folders A-Z. ^d closes live sessions or removes/dismisses saved/ssh/zoxide rows.
 local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
 local MENU = HOME .. "/Library/Caches/dotfiles/sessions-menu.tsv"
 local DISMISSED = HOME .. "/Library/Caches/dotfiles/pick-dismissed.txt"
@@ -306,6 +317,8 @@ local function write_session_menu(cur_sid)
       sessions[#sessions + 1] = s
     end
   end
+  local today = H.today()
+  sessions = H.today_first(sessions, function(s) return visit_day[s.session_id] == today end)
   live["quick-terminal"] = true
   for _, s in ipairs(sessions) do
     live[s.label] = true

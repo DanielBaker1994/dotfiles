@@ -160,6 +160,8 @@ source_init() {
 
 # interactive only (skips nvim's `bash -lc` prefetches)
 if [[ $- == *i* ]]; then
+    # never record ~/Library in zoxide ($HOME = its default exclusion)
+    export _ZO_EXCLUDE_DIRS="$HOME:$HOME/Library:$HOME/Library/*"
     source_init zoxide init bash
     source_init fzf --bash
 fi

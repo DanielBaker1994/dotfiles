@@ -13,7 +13,7 @@
 - When asked how to run something, answer with the command first. Comments: one line + usage.
 - **Rex hidden detached panes (`session.new_block` / `session.detach_block`):** When adding slow-starting Rex popups, TUIs, or shell workflows, consider keeping them warm as detached blocks (`attach_floating` in `rex/init.lua`) so opening is instant, invisible to `hjkl`/`1`-`9`, and doesn't pollute `prefix+l`/`prefix+L` focus history. Be resource-aware: cap background processes (at most 1 per session; lazy-warm heavy runtimes like `hunk`/Bun, `nvim`, or `claude` on first use rather than eagerly across every session), clean up stale/orphaned detached blocks via `session.list_blocks`, fingerprint dynamic state so warm panes never show stale data, and prefer native `rex.ui.pick` (0 RAM, no PTY) for simple pickers.
 - **Machine-local `~/jira/*` workspaces & `~/external` sesh TOMLs:** Never write personal or `~/jira/*` session entries into tracked `sesh/sesh.toml`; they belong ONLY in `~/external/sesh-created.toml` (or `~/external/sesh.toml`). `rex/pick.sh --sync-jira` (invoked automatically by `pick.sh --refresh` on `prefix+w`, and manually via `sync-jira` in zsh) syncs all `~/jira/*` folders into zoxide and `~/external/sesh-created.toml`, and `prefix+w` displays saved `~/jira/*` workspaces by name only (omitting the repetitive `~/jira/<name>` path).
-- **prefix+w order is fixed:** no recency sorting (MRU, zoxide rank, agent activity); recency is only for `prefix+L`. New actions in `rex/init.lua` use `action{…}`, not `rex.action{…}` (notes the visit).
+- **prefix+w order:** live sessions the owner used today (own key presses, `rex/history.lua`; day starts 4am) above the other live ones, sidebar order inside both groups. No other recency sorting (MRU, zoxide rank, agent activity); recency is only for `prefix+L`. New actions in `rex/init.lua` use `action{…}`, not `rex.action{…}` (notes the visit).
 - **prefix+w / prefix+n / prefix+a stay on fzf:** never move them to `rex.ui.pick` / `rex.ui.input`. Tried 2026-12-20
   (commits 9aa0dfc, b159182), reverted at the owner's request: the built-in prompt has no custom keys (no ctrl+d
   dismiss/remove), search may match titles only (not paths or ticket summaries), no live suggestions, path completion,
@@ -54,7 +54,7 @@ Tabs: numbered along the top for the active session (rex/tabs.lua); a pane runni
 
 | Keys (prefix = ctrl+b) | Does |
 |---|---|
-| `w` / `n` | session picker, fzf (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; ^d closes a live session / hides a row; the order is fixed, never by use, `← here` = current; typing ranks best match first) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
+| `w` / `n` | session picker, fzf (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; ^d closes a live session / hides a row; sessions you used today on top, otherwise a fixed order, never by most recent, `← here` = current; typing ranks best match first) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
 | `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session |
 | `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session (`rex/history.lua`: only places you pressed a key in count, agents never do) |
 | `,` `.` `$` | rename tab / pane / session |

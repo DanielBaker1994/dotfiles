@@ -54,11 +54,11 @@ open_entry() {
     show "$client" "$id"
 }
 
-# fold_roots: stdin paths -> stdout, each folded to its top folder (~/.dotfiles, ~/src/<repo>, <jira_base>/<name>), first hit wins
+# fold_roots: stdin paths -> stdout, each folded to its top folder (~/.dotfiles, ~/src/<repo>, <jira_base>/<name>), first hit wins; ~/Library is dropped
 fold_roots() {
     awk -v H="$HOME" -v B="$(jira_base)" '
         function root(p, pre,   r) { r = substr(p, length(pre) + 2); sub(/\/.*/, "", r); return r == "" ? "" : pre "/" r }
-        { p = $0; sub(/\/+$/, "", p); if (p == "") next; r = p
+        { p = $0; sub(/\/+$/, "", p); if (p == "" || p == H "/Library" || index(p, H "/Library/") == 1) next; r = p
           if (p == H "/.dotfiles" || index(p, H "/.dotfiles/") == 1) r = H "/.dotfiles"
           else if (index(p, H "/src/") == 1) r = root(p, H "/src")
           else if (index(p, B "/") == 1) r = root(p, B)

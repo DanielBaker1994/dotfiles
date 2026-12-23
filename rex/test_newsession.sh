@@ -113,9 +113,10 @@ fi
 if command -v zoxide >/dev/null; then
     d() { "$PICK" --rows | awk -F'\t' '$1 == "dir" { print $3 }'; }
     cnt() { grep -cxF -- "$2" <<<"$1" || true; }
-    mkdir -p "$HOME/.dotfiles/rex" "$HOME/src/app/sub/dir" "$HOME/work/proj-a/sub" "$HOME/alt/T-9/repo/x" "$HOME/jira/PAY-1/subrepo"
-    for z in "$HOME/.dotfiles/rex" "$HOME/src/app/sub/dir" "$HOME/src" "$HOME/work/proj-a/sub" "$HOME/jira/PAY-1/subrepo" "$HOME/alt/T-9/repo/x"; do zoxide add "$z"; done
+    mkdir -p "$HOME/.dotfiles/rex" "$HOME/src/app/sub/dir" "$HOME/work/proj-a/sub" "$HOME/alt/T-9/repo/x" "$HOME/jira/PAY-1/subrepo" "$HOME/Library/Fonts"
+    for z in "$HOME/.dotfiles/rex" "$HOME/src/app/sub/dir" "$HOME/src" "$HOME/work/proj-a/sub" "$HOME/jira/PAY-1/subrepo" "$HOME/alt/T-9/repo/x" "$HOME/Library/Fonts"; do zoxide add "$z"; done
     out=$(d)
+    lacks "~/Library never listed" "$out" "$HOME/Library"
     has "fold ~/.dotfiles/rex" "$out" "$HOME/.dotfiles"; lacks "no ~/.dotfiles/rex" "$out" "$HOME/.dotfiles/rex"
     eq "~/src/app once" "$(cnt "$out" "$HOME/src/app")" 1
     lacks "no ~/src/app/sub" "$out" "$HOME/src/app/sub"
