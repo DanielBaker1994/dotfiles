@@ -443,6 +443,9 @@ check() {
     hd "Rex (~/.config/rex/init.lua)"
     rex_check || bad "Rex needs fixing" "$DOT/setup.sh  (item rex)"
 
+    hd "What opens code files (Nvim.app, rex/open-file.sh)"
+    local o; o="$(st_openers)"; [[ $o == ok* ]] && ok "${o#*|}" || bad "${o#*|}" "$DOT/setup.sh  (item openers)"
+
     hd "Worktree on new space"
     if [ -f "$tt" ]; then
         n=$(grep -c '^\[\[repos\]\]' "$tt")
@@ -473,7 +476,7 @@ EOF
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
 # st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
-ITEMS="sudo deps node links settings shell tickets rex herdr bansho twigly murmur lens macos"
+ITEMS="sudo deps node links settings shell tickets rex herdr bansho twigly murmur lens macos openers"
 
 st_deps() {
     local d w m=()
@@ -759,9 +762,65 @@ fix_macos() {
     # "Displays have separate Spaces" off (needs logout/login)
     run defaults write com.apple.spaces spans-displays -bool true
 }
+# ---- what opens text/code files on a double-click: Nvim.app -> rex/open-file.sh -> nvim in a Rex tab (never VS Code) ----
+OPENER="$HOME/Applications/Nvim.app"
+OPENER_ID=local.dotfiles.nvim
+OPENER_EXTS="ascx asp aspx bash bash_login bash_logout bash_profile bashrc bat bowerrc c c++ cc cfg cjs clj cljs cljx clojure cls cmake cmd coffee config containerfile cpp cs cshtml csproj csx ctp cxx dart diff dockerfile dot dtd editorconfig edn erb eyaml eyml fs fsi fsscript fsx gemspec gitattributes gitconfig gitignore go gradle groovy h h++ handlebars hbs hh hpp hxx ini ipynb jade jav java jscsrc jshintrc jshtm json jsp jsx less lock lua m makefile markdown md mdoc mdown mdtext mdtxt mdwn mk mkd mkdn ml mli mm php phtml pl6 plist pm6 pod pp profile properties ps1 psd1 psgi psm1 pug r rb rhistory rprofile rs rst rt sass scss sql swift t tex toml ts tsx vb vue wxi wxl wxs xaml yaml yml zlogin zlogout zprofile zshenv zshrc conf env kt vim csv tsv"
+opener_src() { printf 'on open fs\nset a to ""\nrepeat with f in fs\nset a to a & " " & quoted form of POSIX path of f\nend repeat\ndo shell script "%s/rex/open-file.sh" & a & " >/dev/null 2>&1 &"\nend open\n' "$DOT"; }
+# openers_js get: the extensions another app still opens;  openers_js set EXT...: ask macOS to give those to Nvim.app (a dialog each)
+openers_js() {
+    local verb=$1; shift; [ $# -gt 0 ] || set -- $OPENER_EXTS
+    osascript -l JavaScript - "$verb" "$OPENER_ID" "$OPENER" "$@" <<'JS'
+ObjC.import('AppKit');
+function run(a) {
+  $.NSBundle.bundleWithPath('/System/Library/Frameworks/UniformTypeIdentifiers.framework').load;
+  const UTType = $.NSClassFromString('UTType');
+  const left = [], ws = $.NSWorkspace.sharedWorkspace;
+  for (const e of a.slice(3)) {
+    const t = UTType.typeWithFilenameExtension(e);
+    if (t.isNil()) continue;
+    if (a[0] === 'set') { ws.setDefaultApplicationAtURLToOpenContentTypeCompletionHandler($.NSURL.fileURLWithPath(a[2]), t, $()); continue; }
+    const u = ws.URLForApplicationToOpenContentType(t);
+    const id = u.isNil() ? '' : ObjC.unwrap($.NSBundle.bundleWithURL(u).bundleIdentifier);
+    if (id !== a[1]) left.push(e);
+  }
+  if (a[0] === 'set') $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(2));
+  return left.join(' ');
+}
+JS
+}
+# rank Owner: wins over editors that only claim a type, without macOS asking
+opener_types() { jq -nc --arg e "$OPENER_EXTS" '[{CFBundleTypeName:"Text and code",CFBundleTypeRole:"Editor",LSHandlerRank:"Owner",CFBundleTypeExtensions:($e/" ")}]'; }
+opener_built() { [ -d "$OPENER" ] && [ "$(cat "$OPENER/Contents/Resources/source.txt" 2>/dev/null)" = "$(opener_src; echo "$OPENER_EXTS")" ]; }
+st_openers() {
+    local l; opener_built || { echo "bad|Nvim.app (opens code files in Rex) not built"; return; }
+    l="$(openers_js get 2>/dev/null)" || { echo "bad|could not ask macOS what opens them"; return; }
+    [ -z "$l" ] && echo "ok|$(wc -w <<<"$OPENER_EXTS" | tr -d ' ') file types open in nvim (Rex)" || echo "bad|other apps still open: $l"
+}
+fix_openers() {
+    local p="$OPENER/Contents/Info.plist" l src
+    if ! opener_built; then
+        src="$(mktemp -d)/nvim.applescript"; opener_src >"$src"; { opener_src; echo "$OPENER_EXTS"; } >"$src.txt"
+        run mkdir -p "$HOME/Applications"; [ ! -e "$OPENER" ] || run rm -rf "$OPENER"
+        run osacompile -o "$OPENER" "$src" || return 1
+        run cp "$src.txt" "$OPENER/Contents/Resources/source.txt"
+        run plutil -replace CFBundleIdentifier -string "$OPENER_ID" "$p"
+        run plutil -replace LSUIElement -bool true "$p"
+        run plutil -replace CFBundleDocumentTypes -json "$(opener_types)" "$p"
+        run codesign --force --sign - "$OPENER" || return 1
+        run /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$OPENER"
+    fi
+    dry && return 0
+    l="$(openers_js get)" || return 1; [ -z "$l" ] && return 0
+    # an app chosen by hand keeps a type until macOS asks: one dialog per type, so never without a yes
+    warn "still opened by other apps: $l"
+    [ "${YES_ALL:-0}" = 1 ] && return 0   # -y never means a stack of dialogs
+    ask "macOS shows one 'Use Nvim' dialog per type for these ($(wc -w <<<"$l" | tr -d ' ')). Show them now?" || return 0
+    show openers_js set $l; openers_js set $l >/dev/null
+}
 title() { case $1 in deps) echo "Dependencies" ;; node) echo "mdgen node helpers" ;; links) echo "Symlinks + ~/external files" ;;
     settings) echo "Settings (~/external/dotfiles.toml)" ;; tickets) echo "Ticket .envrc (direnv)" ;; rex) echo "Rex terminal" ;; herdr) echo "herdr leftovers (retired)" ;;
-    sudo) echo "sudo cache" ;; macos) echo "macOS settings" ;; *) echo "$1 (app)" ;; esac; }
+    sudo) echo "sudo cache" ;; macos) echo "macOS settings" ;; openers) echo "Code files open in nvim (Rex)" ;; *) echo "$1 (app)" ;; esac; }
 
 # run_items NAME...: each fix under a heading; a failure is reported and the rest still run
 run_items() {
@@ -776,9 +835,9 @@ install() {
     local todo; read -ra todo <<<"${ITEMS/herdr /}"   # herdr removal deletes apps: only from the menu, after its question
     dry || sudo_keepalive || exit 1   # one password prompt for the whole run
     if ! dry && [ ! -t 0 ]; then   # the apps need a person for the privacy panes
-        todo=(deps node links settings rex sudo macos); echo "Non-interactive: skipping the apps. Run: $DOT/setup.sh apps"
+        todo=(deps node links settings rex sudo macos openers); echo "Non-interactive: skipping the apps. Run: $DOT/setup.sh apps"
     elif ! ask "Install/update all four apps (bansho, twigly, murmur, lens) too? Your ~/external settings are kept. One only: setup.sh apps NAME."; then
-        todo=(deps node links settings rex sudo macos)
+        todo=(deps node links settings rex sudo macos openers)
     fi
     run_items "${todo[@]}" || true
     dry && { echo; echo "Plan only: nothing was changed. Run it: $DOT/setup.sh install"; return 0; }

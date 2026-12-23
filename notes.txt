@@ -82,6 +82,16 @@ hyper+space                       # popup over any app: polish the email/field/s
 
 Settings + own actions: `~/external/lens.toml`. Details: `~/src/lens/README.md`.
 
+## Double-click opens nvim (never VS Code)
+
+```bash
+open some/file.toml         # ~/Applications/Nvim.app -> rex/open-file.sh -> nvim tab in the Rex session you used last
+./setup.sh                  # item openers: builds Nvim.app (file types: OPENER_EXTS); log ~/Library/Logs/dotfiles/open-file.log
+```
+
+macOS shows one dialog per type when a default is changed by API: let Nvim.app's Info.plist claim types, never bulk-set them.
+fzf `ctrl-y` copies through `bash/copy.sh` (pbcopy + "Copied: …" toast): use it for any new copy binding.
+
 ## Neovim
 
 | Keys | Does |

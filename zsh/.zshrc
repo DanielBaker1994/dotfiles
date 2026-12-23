@@ -102,7 +102,7 @@ f() {
         --header='⏎ nvim · ^y copy abs path · ^n/^p ^j/^k move' \
         --preview '~/.dotfiles/bash/preview.sh {}' \
         --preview-window=right:55% \
-        --bind 'ctrl-y:execute-silent(p={}; p=${p#./}; case "$p" in /*) ;; *) p="$PWD/$p" ;; esac; printf %s "$p" | /usr/bin/pbcopy)') || return
+        --bind 'ctrl-y:execute-silent(~/.dotfiles/bash/copy.sh --path {})') || return
     nvim "$PWD/${sel#./}"
 }
 

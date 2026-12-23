@@ -10,6 +10,7 @@
                                           marks it and pastes all marks shell-quoted on one line; Esc cancels)
   copy-path.py copy-output SESSION BLOCK  prefix+y: copy the last command's full unwrapped output
   copy-path.py grab SESSION BLOCK         prefix+F: fzf scrollback grabber (paths, tokens, lines)
+  copy-path.py toast TEXT                 only the "Copied: TEXT" toast (bash/copy.sh: ctrl-y in fzf)
 
 Everything is decided locally from the pane's text and metadata (prompt shape,
 PS1 dir, terminal title, recent scrollback pwd/cd), so it works identically
@@ -1682,6 +1683,9 @@ def main():
             copy_output()
         elif arg[:1] == ["grab"]:
             return grab_scrollback()
+        elif arg[:1] == ["toast"]:
+            t = " ".join(arg[1:]).replace("\n", " ")
+            toast("Copied: " + (t if len(t) <= 72 else "…" + t[-71:]))
         elif arg[:1] == ["overlay"]:
             overlay()
         else:

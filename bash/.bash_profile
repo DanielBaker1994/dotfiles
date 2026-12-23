@@ -32,10 +32,9 @@ export FZF_DEFAULT_OPTS="--height=40% --layout=reverse --info=inline --border --
 # Ctrl-Y copies the highlighted history entry to the clipboard and closes.
 # The history line is "number<TAB>command", so the leading number is stripped.
 # NOTE: use execute (sync), NOT execute-silent — silent is async and +abort
-# kills the copy before pbcopy finishes. `command pbcopy` sidesteps any
-# pbcopy alias. Add more bindings by extending the --bind list, e.g.
+# kills the copy before pbcopy finishes. Add more bindings by extending the --bind list, e.g.
 #   --bind "ctrl-y:...,ctrl-l:execute(...)"
-export FZF_CTRL_R_OPTS='--bind "ctrl-y:execute(printf %s {} | sed -E '\''s/^[0-9]+[[:space:]]+//'\'' | command pbcopy)+abort"'
+export FZF_CTRL_R_OPTS='--bind "ctrl-y:execute(printf %s {} | sed -E '\''s/^[0-9]+[[:space:]]+//'\'' | ~/.dotfiles/bash/copy.sh -)+abort"'
 # What fzf lists: ripgrep so .gitignore / .ignore / .rgignore are respected.
 # Runs in the current directory on every invocation, so it's dynamic.
 export FZF_DEFAULT_COMMAND='rg --files --hidden --follow --glob "!.git"'
