@@ -41,6 +41,9 @@ on-window-detected = [
   # Bitwarden popup (Chrome extension window): float at its own small size, never tiled. Must stay first.
   { if = "test %{app-bundle-id} = com.google.Chrome && test %{window-title} ~= '^Bitwarden( - Google Chrome.*)?$'", run = ['layout floating'] },
 
+  # DBeaver dialogs (any title but the main window's "DBeaver 25.1 - ..."): float at their own size on 3. Must stay above the stacking rule.
+  { if = "test %{app-bundle-id} = org.jkiss.dbeaver.core.product && test %{window-title} ~= '^(?!DBeaver).+'", run = ['layout floating', 'move-node-to-workspace 3'] },
+
   # Every new window stacks (accordion; alt-/ toggles side by side). Per-app rules below pick a workspace.
   { run = ['layout tiling', 'layout v_accordion'], check-further-callbacks = true },
 
