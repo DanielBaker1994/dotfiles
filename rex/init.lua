@@ -32,11 +32,14 @@ local function editor_owns_pane()
   return name:find("vim", 1, true) ~= nil
 end
 
+local note_visit -- set below (visits)
+
 local function vim_nav(dir)
-  return function()
+  return function(ctx)
     if editor_owns_pane() then
       return false -- not handled: let ctrl+h/j/k/l reach the editor
     end
+    pcall(note_visit, ctx)
     rex.session.focus_direction{ direction = dir, wrap = false }
     return true -- handled: pane focus moved, key consumed
   end
@@ -55,21 +58,23 @@ rex.bind("shift+ctrl+w", function()
 end)
 
 -- ============================================================ pane focus (prefix+hjkl)
-rex.bind("ctrl+b>h", "pane.focus", { direction = "left",  wrap = false })
-rex.bind("ctrl+b>j", "pane.focus", { direction = "down",  wrap = false })
-rex.bind("ctrl+b>k", "pane.focus", { direction = "up",    wrap = false })
--- prefix+l is "last tab" below (ctrl+l navigates right)
-rex.bind("ctrl+b>o", "pane.focus_next")
+-- bound below, after action{} (prefix+l is "last tab", ctrl+l navigates right)
 
 -- ============================================================ splits
 -- Bound below next to the warm shell pool (prefix+- / " stacked, prefix+| / % side by side).
 
--- ============================================================ visits (prefix+l / prefix+L, "used today" in prefix+w)
--- Every key/palette action first notes the session + tab it was pressed in; `rex do` / `rex focus` by an agent never counts.
+-- ============================================================ visits (prefix+l / prefix+L / prefix+A, "used today" in prefix+w)
+-- Every key/palette action first notes the session + tab + pane it was pressed in; `rex do` / `rex focus` by an agent never counts.
 -- Rex's own focus_history is not used: it is per user, so agents' focus changes end up in it.
 local H = dofile(os.getenv("HOME") .. "/.dotfiles/rex/history.lua")
 local VISITS = os.getenv("HOME") .. "/Library/Caches/dotfiles/session-visits.txt"   -- "id<TAB>day last used", survives a config reload
 local session_visits, tab_visits = {}, {}   -- tab_visits per session
+local PANE_VISITS = os.getenv("HOME") .. "/Library/Caches/dotfiles/pane-visits.txt"   -- block ids, newest first (prefix+A)
+local pane_visits = {}
+do
+  local f = io.open(PANE_VISITS)
+  if f then for id in f:lines() do pane_visits[#pane_visits + 1] = id end f:close() end
+end
 local visit_day = {}   -- session id -> H.today() of the last visit
 do
   local f = io.open(VISITS)
@@ -106,10 +111,17 @@ local function note_session(sid)
   f:close()
 end
 
-local function note_visit(ctx)
+local function note_pane(id)
+  if not H.note(pane_visits, id) then return end
+  local f = io.open(PANE_VISITS, "w")
+  if f then f:write(table.concat(pane_visits, "\n"), "\n") f:close() end
+end
+
+function note_visit(ctx)
   local sid = ctx.session_id
   if not sid or ctx.origin == "api" or ctx.origin == "cli" or ctx.origin == "script" then return end
   if (session_visits[1] ~= sid or visit_day[sid] ~= H.today()) and live_sessions()[sid] then note_session(sid) end
+  note_pane(ctx.block_id)
   tab_visits[sid] = tab_visits[sid] or {}
   H.note(tab_visits[sid], ctx.block_id and current_window_id(ctx))
 end
@@ -119,6 +131,15 @@ local function action(def)
   local run = def.run
   def.run = function(ctx, ...) pcall(note_visit, ctx); return run(ctx, ...) end
   return rex.action(def)
+end
+
+for key, def in pairs({ h = { "left" }, j = { "down" }, k = { "up" }, o = { "next" } }) do
+  local dir = def[1]
+  action{ name = "focus_" .. dir, title = "Focus Pane " .. dir .. " (noted for prefix+A)", run = function()
+    if dir == "next" then rex.client.queue("pane.focus_next")
+    else rex.client.queue("pane.focus", { direction = dir, wrap = false }) end
+  end }
+  rex.bind("ctrl+b>" .. key, "focus_" .. dir)
 end
 
 -- ============================================================ tabs / windows
@@ -181,8 +202,37 @@ action{
   end,
 }
 
+-- prefix+A: the agent pane you were in last, any session; again flips back. None visited yet: one in this session, else any.
+local agent_records = dofile(os.getenv("HOME") .. "/.dotfiles/rex/agent_pane.lua")
+action{
+  name  = "last_agent",
+  title = "Last Agent Pane",
+  run   = function(ctx)
+    local where, order = {}, {}   -- block id -> { session, window }
+    for sid in pairs(live_sessions()) do
+      rex.call("session.attach", { session_id = sid }) -- else panes of other sessions can't be read
+      for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
+        if b.placement == "placed" then
+          where[b.block_id] = { sid, b.window_id }
+          table.insert(order, sid == ctx.session_id and 1 or #order + 1, b.block_id)
+        end
+      end
+    end
+    local alive = setmetatable({}, { __index = function(_, id)   -- asked newest first, so usually one or two panes are looked at
+      return where[id] and agent_records(where[id][1], id) ~= nil
+    end })
+    local to = H.last(pane_visits, ctx.block_id, alive) or H.last(order, ctx.block_id, alive)
+    if not to then return end
+    note_session(where[to][1])
+    note_pane(to)
+    rex.client.queue("session.select", { session_id = where[to][1], window_id = where[to][2] })
+    rex.call("session.focus_block", { session_id = where[to][1], block_id = to })
+  end,
+}
+
 rex.bind("ctrl+b>l", "last_tab")
 rex.bind("ctrl+b>shift+l", "last_workspace")
+rex.bind("ctrl+b>shift+a", "last_agent")
 
 -- ============================================================ panes
 rex.bind("ctrl+b>z", "pane.zoom")

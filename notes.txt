@@ -59,7 +59,7 @@ No pane? The reason is in `~/.cache/claude-subagent-panes/<session id>/why.txt`.
 | Keys (prefix = ctrl+b) | Does |
 |---|---|
 | `w` / `n` | session picker, fzf (live + sesh.toml + ssh hosts + zoxide: top folders only for ~/.dotfiles, ~/src/<repo>, ~/jira/<name>; ^d closes a live session / hides a row and asks whether to remove it from zoxide + the sesh TOML too (never the folder); sessions you used today on top, otherwise a fixed order, never by most recent, `← here` = current; typing ranks best match first) / new session popup (readline keys, suggestions, default `~/jira/<date>`, worktrees) |
-| `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session (yellow working, cyan running = its turn is over but a subagent/background task still runs, listed after ⏳, red blocked, green done) |
+| `s` / `a` | ssh host picker (rexssh) / agent panes (Claude…) in every session (yellow working, cyan running = its turn is over but a subagent/background task still runs, listed after ⏳, red blocked, green done); `A` = the agent pane you were in last, again flips back |
 | `t` `c` / `1`-`9` / `l` `L` | new tab / tab N (tabs are numbered by rex/tabs.lua) / flip last tab / last session (`rex/history.lua`: only places you pressed a key in count, agents never do) |
 | `,` `.` `$` | rename tab / pane / session |
 | `f` `y` `F` `e` | hint+copy paths, space: multi-select (rex/copy-path.py) / copy last output / fzf scrollback grab / scrollback in nvim |
