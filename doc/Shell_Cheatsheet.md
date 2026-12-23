@@ -69,15 +69,6 @@ direnv allow                     # a repo's OWN .envrc runs only after this (nev
 - **Suffix aliases (`alias -s`)**: type a path and press Enter to open it directly
   - Code/text (`md`, `txt`, `lua`, `yml`, `yaml`, `toml`, `json`, `sh`, `zsh`, `py`, `rs`, `go`, `ts`, `js`, `css`, `sql`) → `nvim`
   - Media/docs (`pdf`, `html`, `png`, `jpg`, `jpeg`, `webp`) → `open`
-- **Global pipe aliases** (usable anywhere on a line, e.g. `git diff G foo B` or `cmd NE C`):
-  - `C` → `| pbcopy`
-  - `J` → `| jq`
-  - `L` → `| less`
-  - `G` → `| rg`
-  - `B` → `| bat --style=plain`
-  - `H` → `| head`
-  - `T` → `| tail`
-  - `NE` → `2>/dev/null`
 - **Shell `lazygit` wrapper**: typing `lazygit` with no args in a multi-repo parent folder (`~/src`, `~/jira/<folder>`) opens the `fzf` repo picker instead of asking to `git init`.
 - **`HIST_VERIFY`**: `!!` or `!$` expands onto the command line for review before executing.
 

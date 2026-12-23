@@ -189,15 +189,6 @@ alias ga='git add -u'
 alias ll='eza -la --git --icons=auto'
 alias lt='eza -T -L2 --git-ignore --icons=auto'
 alias gs='git status'
-# Zsh global pipe aliases (usable anywhere on a command line, e.g. `git diff C`, `cmd G foo B`)
-alias -g C='| pbcopy'
-alias -g J='| jq'
-alias -g L='| less'
-alias -g G='| rg'
-alias -g B='| bat --style=plain'
-alias -g H='| head'
-alias -g T='| tail'
-alias -g NE='2>/dev/null'
 
 # Zsh suffix aliases: type a file path and hit Enter to open it directly.
 # Executable scripts with a path (./foo.sh, /path/foo.py) or on $PATH still execute; bare filenames or non-executable scripts open in nvim.
