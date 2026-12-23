@@ -476,7 +476,7 @@ if [[ -n ${REX_BLOCK-} ]]; then
     # Interactive programs are skipped: they'd spin for as long as they're open.
     zmodload zsh/datetime
     : ${REX_STATUS_MIN:=10}
-    _rex_status_skip=(nvim vim vi lazygit less more man htop btop top ssh fzf tig claude codex opencode)
+    _rex_status_skip=(nvim vim vi lazygit less more man htop btop top ssh fzf f ff tig claude codex opencode agy)
     _rex_last_cmd_ran=0 _rex_cmd="" _rex_cmd_start=0
     _rex_precmd() {
         local rc=$?
