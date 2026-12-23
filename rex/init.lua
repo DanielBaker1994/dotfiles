@@ -424,7 +424,7 @@ pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null "$fzf" --ansi --tiebrea
   --delimiter='	' --with-nth=5 --prompt='❯ ' --border-label=' sessions ' \
   --header='⏎ open · ^d close/dismiss · ^n/^p move · esc close' \
   --bind 'ctrl-n:down,ctrl-p:up,change:first' \
-  --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')" < "$menu") || exit 0
+  --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss-ask {1} {2} {3} '$menu')+reload(cat '$menu')" < "$menu") || exit 0
 IFS='	' read -r kind name path cmd _ <<EOF
 $pick
 EOF

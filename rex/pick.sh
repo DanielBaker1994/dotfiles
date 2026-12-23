@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pick.sh: what Rex prefix+w/n/a need outside init.lua.
 #   pick.sh --refresh                 sync ~/jira into zoxide + ~/external/sesh-created.toml and save prefix+w's rows (--rows prints them)
-#   pick.sh --dismiss KIND NAME PATH [MENU]  prefix+w ^d: close a live session / hide a row, and ask whether to forget it too
+#   pick.sh --dismiss-ask KIND NAME PATH [MENU]  prefix+w ^d: close a live session / hide a row, and ask whether to forget it too (--dismiss: no question)
 #   pick.sh --forget KIND NAME PATH   take it out of zoxide and the sesh TOMLs (the folder itself is never touched)
 #   pick.sh --sync-jira               add every ~/jira/* folder to zoxide and ~/external/sesh-created.toml (idempotent)
 #   pick.sh --open CLIENT NAME PATH [CMD]   show the session NAME, creating it in PATH (running CMD) if not live
@@ -235,7 +235,7 @@ ask_forget() {
 dismiss_entry() {
     local kind=${1:-} name=${2:-} path=${3:-} menu=${4:-} f
     [ -n "$kind" ] || return 0
-    if ask_forget "$kind" "$name" "$path"; then
+    if [ -n "${ASK:-}" ] && ask_forget "$kind" "$name" "$path"; then
         forget "$kind" "$name" "$path"
     else
         case "$kind" in
@@ -518,6 +518,7 @@ case "${1:-}" in
     --agent-rows) agent_rows; exit ;;
     --refresh) refresh; exit ;;
     --dismiss) shift; dismiss_entry "$@"; exit ;;
+    --dismiss-ask) shift; ASK=1 dismiss_entry "$@"; exit ;;
     --forget) shift; forget "$@"; exit ;;
     --rows) rows; exit ;;
     --sync-jira) sync_jira; exit ;;
