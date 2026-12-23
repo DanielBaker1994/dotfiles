@@ -90,6 +90,7 @@ open some/file.toml         # ~/Applications/Nvim.app -> rex/open-file.sh -> nvi
 ```
 
 macOS shows one dialog per type when a default is changed by API: let Nvim.app's Info.plist claim types, never bulk-set them.
+Setup reruns skip every ✔ item (no password, no pop-ups); a refused file type is remembered in `~/.local/state/dotfiles/openers-asked`.
 fzf `ctrl-y` copies through `bash/copy.sh` (pbcopy + "Copied: …" toast): use it for any new copy binding.
 
 ## Neovim

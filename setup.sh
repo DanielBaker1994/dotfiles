@@ -789,16 +789,20 @@ function run(a) {
 }
 JS
 }
+# types macOS has already asked you about once (or you said no to): whatever you chose stays, they are never asked again
+OPENER_ASKED="$HOME/.local/state/dotfiles/openers-asked"
+# openers_left: extensions another app opens and you were never asked about (fails when macOS can't be asked)
+openers_left() { local l e o=(); l="$(openers_js get)" || return 1; for e in $l; do grep -qsxF -- "$e" "$OPENER_ASKED" || o+=("$e"); done; echo "${o[*]-}"; }
 # rank Owner: wins over editors that only claim a type, without macOS asking
 opener_types() { jq -nc --arg e "$OPENER_EXTS" '[{CFBundleTypeName:"Text and code",CFBundleTypeRole:"Editor",LSHandlerRank:"Owner",CFBundleTypeExtensions:($e/" ")}]'; }
 opener_built() { [ -d "$OPENER" ] && [ "$(cat "$OPENER/Contents/Resources/source.txt" 2>/dev/null)" = "$(opener_src; echo "$OPENER_EXTS")" ]; }
 st_openers() {
     local l; opener_built || { echo "bad|Nvim.app (opens code files in Rex) not built"; return; }
-    l="$(openers_js get 2>/dev/null)" || { echo "bad|could not ask macOS what opens them"; return; }
-    [ -z "$l" ] && echo "ok|$(wc -w <<<"$OPENER_EXTS" | tr -d ' ') file types open in nvim (Rex)" || echo "bad|other apps still open: $l"
+    l="$(openers_left 2>/dev/null)" || { echo "bad|could not ask macOS what opens them"; return; }
+    [ -z "$l" ] && echo "ok|$(wc -w <<<"$OPENER_EXTS" | tr -d ' ') file types: nvim (Rex), or the app you chose" || echo "bad|other apps still open: $l"
 }
 fix_openers() {
-    local p="$OPENER/Contents/Info.plist" l src
+    local p="$OPENER/Contents/Info.plist" l src a=0
     if ! opener_built; then
         src="$(mktemp -d)/nvim.applescript"; opener_src >"$src"; { opener_src; echo "$OPENER_EXTS"; } >"$src.txt"
         run mkdir -p "$HOME/Applications"; [ ! -e "$OPENER" ] || run rm -rf "$OPENER"
@@ -811,12 +815,13 @@ fix_openers() {
         run /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$OPENER"
     fi
     dry && return 0
-    l="$(openers_js get)" || return 1; [ -z "$l" ] && return 0
+    l="$(openers_left)" || return 1; [ -z "$l" ] && return 0
     # an app chosen by hand keeps a type until macOS asks: one dialog per type, so never without a yes
     warn "still opened by other apps: $l"
     [ "${YES_ALL:-0}" = 1 ] && return 0   # -y never means a stack of dialogs
-    ask "macOS shows one 'Use Nvim' dialog per type for these ($(wc -w <<<"$l" | tr -d ' ')). Show them now?" || return 0
-    show openers_js set $l; openers_js set $l >/dev/null
+    ask "macOS shows one 'Use Nvim' dialog per type for these ($(wc -w <<<"$l" | tr -d ' ')). Show them now? Asked only this once." && a=1
+    mkdir -p "${OPENER_ASKED%/*}"; printf '%s\n' $l >>"$OPENER_ASKED"
+    [ "$a" = 0 ] || { show openers_js set $l; openers_js set $l >/dev/null; }
 }
 title() { case $1 in deps) echo "Dependencies" ;; node) echo "mdgen node helpers" ;; links) echo "Symlinks + ~/external files" ;;
     settings) echo "Settings (~/external/dotfiles.toml)" ;; tickets) echo "Ticket .envrc (direnv)" ;; rex) echo "Rex terminal" ;; herdr) echo "herdr leftovers (retired)" ;;
@@ -829,16 +834,23 @@ run_items() {
     ((${#f[@]} == 0))
 }
 
-# ---- install: every item, no questions (the apps ask once unless -y) ----
+# needs_sudo ITEM...: true if one of these asks for the password (deps and apps ask by themselves, only when they must)
+needs_sudo() { local i; for i in "$@"; do case $i in sudo | macos | shell) return 0 ;; esac; done; return 1; }
+
+# ---- install: every item that is not ✔ yet, no questions (the apps ask once unless -y); nothing to do = no password, no pop-ups ----
 
 install() {
-    local todo; read -ra todo <<<"${ITEMS/herdr /}"   # herdr removal deletes apps: only from the menu, after its question
-    dry || sudo_keepalive || exit 1   # one password prompt for the whole run
-    if ! dry && [ ! -t 0 ]; then   # the apps need a person for the privacy panes
-        todo=(deps node links settings rex sudo macos openers); echo "Non-interactive: skipping the apps. Run: $DOT/setup.sh apps"
-    elif ! ask "Install/update all four apps (bansho, twigly, murmur, lens) too? Your ~/external settings are kept. One only: setup.sh apps NAME."; then
-        todo=(deps node links settings rex sudo macos openers)
+    local i st todo=() apps=()
+    for i in ${ITEMS/herdr /}; do   # herdr removal deletes apps: only from the menu, after its question
+        IFS='|' read -r st _ <<<"$("st_$i")"; [ "$st" = ok ] && continue
+        case $i in bansho | twigly | murmur | lens) apps+=("$i") ;; *) todo+=("$i") ;; esac
+    done
+    if ((${#apps[@]})); then
+        if ! dry && [ ! -t 0 ]; then echo "Non-interactive: skipping the apps (${apps[*]}). Run: $DOT/setup.sh apps"   # they need a person for the privacy panes
+        elif ask "Install/update these apps too: ${apps[*]}? Your ~/external settings are kept."; then todo+=("${apps[@]}"); fi
     fi
+    ((${#todo[@]})) || { ok "nothing to do: every item is ✔"; return 0; }
+    if ! dry && needs_sudo "${todo[@]}"; then sudo_keepalive || exit 1; fi
     run_items "${todo[@]}" || true
     dry && { echo; echo "Plan only: nothing was changed. Run it: $DOT/setup.sh install"; return 0; }
     echo; echo "Done. Backups (if any) are under: $BACKUP_PREFIX-*   Re-check: $DOT/setup.sh check"
@@ -871,7 +883,7 @@ menu() {
     (export DRY=1; run_items "${pick[@]}") || true
     echo
     ask "Run these commands?" || { echo "Nothing changed."; return 0; }
-    sudo_keepalive || exit 1
+    if needs_sudo "${pick[@]}"; then sudo_keepalive || exit 1; fi
     run_items "${pick[@]}" && ok "done: ${pick[*]}" || warn "some items failed (above); ./setup.sh check for details"
 }
 
