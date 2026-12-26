@@ -339,7 +339,7 @@ end
 
 -- prefix+w: pre-warmed wide (84%) fzf session picker. Lua writes the pre-formatted TSV (<5ms),
 -- then attaches a warm detached fzf pane and reloads it over Unix socket (~2ms, zero shell/fzf cold start).
--- Order: live sessions you used today, then the other live ones (both as in Rex's sidebar, never by how recent), sesh.toml order, ssh hosts, folders A-Z. ^d closes a live session / hides a row, then asks whether to drop it from zoxide + the sesh TOML too.
+-- Order: live sessions you used today, then the other live ones (both as in Rex's sidebar, never by how recent), saved ones in sesh.toml order, then visited ~/src and ~/jira folders A-Z. No ssh hosts (prefix+s has those). ^d closes a live session / hides a row, then asks whether to drop it from zoxide + the sesh TOML too.
 local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
 local MENU = HOME .. "/Library/Caches/dotfiles/sessions-menu.tsv"
 local DISMISSED = HOME .. "/Library/Caches/dotfiles/pick-dismissed.txt"
@@ -355,70 +355,67 @@ local function dismissed_read()
   return set
 end
 
-local function write_session_menu(cur_sid)
-  local dismissed = dismissed_read()
-  local live, lines = {}, {}
-  local max_cols = 52 -- fit header ("⏎ open · ^d close/dismiss · ^n/^p move · esc close")
-  local G, Y, C, D, N = "\27[32m", "\27[33m", "\27[36m", "\27[2m", "\27[0m"
-  local raw_sessions = (rex.call("session.list") or {}).sessions or {}
-  local sessions = {}
-  for _, s in ipairs(raw_sessions) do
-    if s.label ~= "quick-terminal" then
-      sessions[#sessions + 1] = s
+-- ~/src/<repo>/sub -> ~/src/<repo> (same for ~/.dotfiles, ~/jira/<name>), home shown as ~
+local function short_folder(p)
+  if p == HOME then return "~" end
+  if p:sub(1, #HOME + 1) == HOME .. "/" then p = "~" .. p:sub(#HOME + 1) end
+  if p:sub(1, 12) == "~/.dotfiles/" then return "~/.dotfiles" end
+  return p:match("^~/src/[^/]+") or p:match("^~/jira/[^/]+") or p
+end
+
+-- where a live session without a saved row is: its active tab's focused pane
+local function live_folder(sid)
+  local view = rex.call("session.view", { session_id = sid })
+  for _, w in ipairs(view and view.windows or {}) do
+    if w.window_id == view.active_window_id and w.focused_block_id then
+      local ok, r = pcall(rex.call, "block.method", { session_id = sid, block_id = w.focused_block_id, method = "process", args = {} })
+      r = ok and r and (r.result or r)
+      local cwd = r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd))
+      return cwd and short_folder((cwd:gsub("(.)/+$", "%1"))) or ""
     end
   end
-  local today = H.today()
-  sessions = H.today_first(sessions, function(s) return visit_day[s.session_id] == today end)
-  live["quick-terminal"] = true
-  for _, s in ipairs(sessions) do
-    live[s.label] = true
-    local v = rex.call("session.view", { session_id = s.session_id })
-    local n = v and v.windows and #v.windows or 0
-    local cnt = n > 0 and (" " .. D .. "(" .. n .. ")" .. N) or ""
-    local here = s.session_id == cur_sid and (" " .. Y .. "← here" .. N) or ""
-    local len = 2 + #s.label + (n > 0 and (3 + #tostring(n)) or 0) + (here ~= "" and 7 or 0)
-    if len > max_cols then max_cols = len end
-    lines[#lines + 1] = "live\t" .. s.label .. "\t" .. s.session_id .. "\t\t" .. G .. "●" .. N .. " " .. s.label .. cnt .. here
-  end
+  return ""
+end
+
+-- every row reads the same: "● name  folder" (● = open now, blank = not open)
+local function write_session_menu(cur_sid)
+  local dismissed = dismissed_read()
+  local G, Y, D, N = "\27[32m", "\27[33m", "\27[2m", "\27[0m"
+  local saved, folder_of = {}, {}
   local f = io.open(ROWS)
   if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
   if f then
-    local saved, rest = {}, {}
     for line in f:lines() do
-      local kind, name, path, cmd, detail = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$")
-      if kind and kind ~= "" and not live[name] then
-        local dkey = name
-        if kind == "dir" then
-          dkey = path:gsub("^~", HOME):gsub("/+$", "")
-          if dkey == "" then dkey = "/" end
-        end
-        if not dismissed[kind .. "\t" .. dkey] then
-          local row = { kind = kind, name = name, path = path, cmd = cmd, detail = detail }
-          if kind == "open" then saved[#saved + 1] = row else rest[#rest + 1] = row end
-        end
+      local kind, name, path, cmd, folder = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$")
+      if kind == "open" or kind == "dir" then
+        saved[#saved + 1] = { kind = kind, name = name, path = path, cmd = cmd, folder = folder }
+        folder_of[name] = folder_of[name] or folder
       end
     end
     f:close()
-    for _, list in ipairs({ saved, rest }) do
-      for _, r in ipairs(list) do
-        local disp, len
-        if r.kind == "dir" then
-          disp = D .. "▸" .. N .. " " .. r.detail
-          len = 2 + #r.detail
-        elseif r.kind == "ssh" then
-          disp = C .. "⇄" .. N .. " " .. r.name .. "  " .. D .. "ssh" .. N
-          len = 2 + #r.name + 5
-        elseif r.detail ~= "" then
-          disp = Y .. "★" .. N .. " " .. r.name .. "  " .. D .. r.detail .. N
-          len = 2 + #r.name + 2 + #r.detail
-        else
-          disp = Y .. "★" .. N .. " " .. r.name
-          len = 2 + #r.name
-        end
-        if len > max_cols then max_cols = len end
-        lines[#lines + 1] = r.kind .. "\t" .. r.name .. "\t" .. r.path .. "\t" .. r.cmd .. "\t" .. disp
-      end
-    end
+  end
+  local sessions = {}
+  for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
+    if s.label ~= "quick-terminal" then sessions[#sessions + 1] = s end
+  end
+  local today = H.today()
+  sessions = H.today_first(sessions, function(s) return visit_day[s.session_id] == today end)
+  local rows, live = {}, { ["quick-terminal"] = true }
+  for _, s in ipairs(sessions) do
+    live[s.label] = true
+    rows[#rows + 1] = { kind = "live", name = s.label, path = s.session_id, cmd = "", here = s.session_id == cur_sid,
+      folder = folder_of[s.label] or live_folder(s.session_id) }
+  end
+  for _, r in ipairs(saved) do
+    if not live[r.name] and not dismissed[r.kind .. "\t" .. (r.kind == "dir" and r.path or r.name)] then rows[#rows + 1] = r end
+  end
+  local name_w, max_cols, lines = 0, 52, {} -- 52 fits the header ("⏎ open · ^d close/dismiss · ^n/^p move · esc close")
+  for _, r in ipairs(rows) do name_w = math.max(name_w, #r.name) end
+  for _, r in ipairs(rows) do
+    max_cols = math.max(max_cols, 2 + name_w + 2 + #r.folder + (r.here and 7 or 0))
+    lines[#lines + 1] = table.concat({ r.kind, r.name, r.path, r.cmd,
+      (r.kind == "live" and G .. "●" .. N or " ") .. " " .. r.name .. (" "):rep(name_w - #r.name + 2) .. D .. r.folder .. N
+        .. (r.here and " " .. Y .. "← here" .. N or "") }, "\t")
   end
   local tmp = MENU .. ".tmp"
   local out = io.open(tmp, "w")
@@ -457,9 +454,9 @@ end
 
 -- POSIX /bin/sh runner for prefix+w: runs fzf on the pre-built TSV (warmed with --listen-unsafe),
 -- supports ^d close/dismiss + live reload, and switches/opens. Empty query: list order; typing: best match first, cursor on it.
--- args: $1=fzf $2=menu_tsv $3=client $4=bash $5=pick_sh $6=rexssh $7=rex_dir $8=sock
+-- args: $1=fzf $2=menu_tsv $3=client $4=bash $5=pick_sh $6=rex_dir $7=sock
 local PICK_SESSION_SH = [[
-fzf="$1"; menu="$2"; client="$3"; bash="$4"; pick_sh="$5"; rexssh="$6"; rex_dir="$7"; sock="${8:-}"
+fzf="$1"; menu="$2"; client="$3"; bash="$4"; pick_sh="$5"; rex_dir="$6"; sock="${7:-}"
 PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$rex_dir"
 if [ -n "$sock" ]; then
   mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
@@ -480,7 +477,6 @@ $pick
 EOF
 case "$kind" in
   live) rex ${client:+-C "$client"} do session.select session_id="$path" >/dev/null 2>&1 ;;
-  ssh)  "$rexssh" "$name" --client "$client" ;;
   *)    "$bash" "$pick_sh" --open "$client" "$name" "$path" "$cmd" ;;
 esac
 ]]
@@ -496,7 +492,7 @@ action{
     warm_fzf_popup(ctx, "sessions", "sessions", fit_width_bounds(ctx, max_cols),
       function(sock)
         return { "/bin/sh", "-c", PICK_SESSION_SH, "sh",
-          FZF, MENU, client, BASH, PICK, DOT .. "/rex/rexssh.py", REX_DIR, sock }
+          FZF, MENU, client, BASH, PICK, REX_DIR, sock }
       end,
       "reload(cat '" .. MENU .. "')")
   end,

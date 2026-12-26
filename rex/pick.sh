@@ -11,7 +11,6 @@
 #   pick.sh --new CLIENT NAME [REPO…] existing/new path as-is, or ~/jira/NAME (Twigly worktrees with REPOs), open it
 #   pick.sh --suggest QUERY | --default-name | --resolve KEY QUERY KIND VALUE SHOWN | --expand-path INPUT   (rex/test_newsession.sh)
 #   pick.sh --agents CLIENT           prefix+a: panes reporting a program status (Claude…) in every session; enter jumps there
-# prefix+w also lists the ssh hosts of ~/external/rex/ssh-hosts.toml (rex/rexssh.py).
 # Showing a session = `rex -C CLIENT do session.select` (Rex Settings > General > Remote Control on; setup.sh checks it).
 # prefix+n settings (~/external/dotfiles.toml): worktree_on_create, new-session-default (strftime pattern, default %Y_%m_%d + _{a-z}).
 # Bansho tickets: any *jira*/*ticket*/*issue* *.json under ~/.config/bansho (or $BANSHO_DIR) holding objects with a Jira "key" + "summary".
@@ -69,40 +68,28 @@ fold_roots() {
 ROWS="$HOME/Library/Caches/dotfiles/pick-rows.tsv"
 DISMISSED="$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
 
-# rows: what prefix+w lists besides live sessions, "KIND<tab>NAME<tab>PATH<tab>CMD<tab>DETAIL" (init.lua drops the live names)
-# zoxide dirs are folded to their top folder: ~/.dotfiles, ~/src/<repo>, <jira_base>/<name> (other paths unchanged); dismissed rows left out
-# dirs are A-Z, not zoxide's order: every cd (an agent's too) changes that one
+# rows: what prefix+w lists besides live sessions, "KIND<tab>NAME<tab>PATH<tab>CMD<tab>FOLDER" (init.lua drops the live names)
+# open = saved in a sesh TOML, except ssh shortcuts and entries without a folder of their own (none, or ~)
+# dir = a visited ~/src/<repo> or <jira_base>/<name> no saved session has, A-Z (not zoxide's order: every cd changes that); dismissed rows left out
 rows() {
     local tmp base
     base=$(jira_base)
     tmp=$(mktemp -d)
-    sesh list -c --json 2>/dev/null | jq -r --arg H "$HOME" --arg B "$base" '(. // [])[] |
-        (.Path | sub("^~"; $H) | sub("/+$"; "")) as $norm |
-        (if .StartupCommand != "" then .StartupCommand
-         elif ($norm | startswith($B + "/")) then ""
-         else (.Path | sub("^" + $H; "~")) end) as $detail |
-        "open\t\(.Name)\t\(.Path)\t\(.StartupCommand)\t\($detail)"' >"$tmp/sesh" &
-    "${self%/*}/rexssh.py" --list 2>/dev/null | awk 'length { printf "ssh\t%s\t\t\tssh\n", $0 }' >"$tmp/ssh" &
-    zoxide query -l 2>/dev/null | head -200 | fold_roots | while IFS= read -r p; do
-        [[ -d "$p" ]] || continue
-        n=${p##*/}; s=${p/#"$HOME"/$TILDE}
-        printf 'dir\t%s\t%s\t\t%s\n' "$n" "$p" "$s"
+    sesh list -c --json 2>/dev/null | jq -r --arg H "$HOME" '(. // [])[] |
+        (.Path | sub("^~(?=/|$)"; $H) | sub("/+$"; "")) as $p |
+        select($p != "" and $p != $H and (.StartupCommand | test("^\\s*ssh\\s") | not)) |
+        (if $p | startswith($H + "/") then "~" + $p[($H | length):] else $p end) as $folder |
+        "open\t\(.Name)\t\($p)\t\(.StartupCommand)\t\($folder)"' >"$tmp/sesh" &
+    zoxide query -l 2>/dev/null | fold_roots | while IFS= read -r p; do
+        [[ $p == "$HOME/src/"* || $p == "$base/"* ]] && [[ -d "$p" ]] || continue
+        printf 'dir\t%s\t%s\t\t%s\n' "${p##*/}" "$p" "${p/#"$HOME"/$TILDE}"
     done | sort -f >"$tmp/dirs" &
     wait
-    # Deduplicate by normalized path (expand ~, drop trailing /): sesh entries come first and win over zoxide dirs
-    cat "$tmp/sesh" "$tmp/ssh" "$tmp/dirs" 2>/dev/null | awk -F'\t' -v H="$HOME" -v D="$DISMISSED" '
-    BEGIN { while ((getline l < D) > 0) gone[l] = 1 } {
-        p = $3
-        if (p != "") {
-            if (p == "~") p = H
-            else if (substr(p, 1, 2) == "~/") p = H substr(p, 2)
-            sub(/\/+$/, "", p)
-            if (p == "") p = "/"
-            if (seen[p]++) next
-        }
-        if (gone[$1 "\t" ($1 == "dir" ? p : $2)]) next
-        print
-    }'
+    cat "$tmp/sesh" "$tmp/dirs" 2>/dev/null | awk -F'\t' -v D="$DISMISSED" '
+        BEGIN { while ((getline l < D) > 0) gone[l] = 1 }
+        $1 == "dir" && seen[$3] { next }
+        { seen[$3] = 1 }
+        !gone[$1 "\t" ($1 == "dir" ? $3 : $2)]'
     rm -rf "$tmp"
 }
 
@@ -176,7 +163,7 @@ toml_without() {
 saved_path() {
     if [ "$1" != live ]; then norm_path "$3"; return; fi
     local p
-    p=$(awk -F'\t' -v n="$2" '$2 == n && $3 != "" && $1 != "ssh" { print $3; exit }' "$ROWS" 2>/dev/null)
+    p=$(awk -F'\t' -v n="$2" '$2 == n && $3 != "" { print $3; exit }' "$ROWS" 2>/dev/null)
     [ -n "$p" ] || { p="$(jira_base)/$2"; [ -d "$p" ] || p=""; }
     norm_path "$p"
 }
@@ -216,7 +203,6 @@ forget() {
 # ask_forget KIND NAME PATH: exit 0 = forget it too. Lists what would go; nothing saved = no question. esc = no.
 ask_forget() {
     local kind=$1 name=$2 path f what="" no="No, only hide it here"
-    [ "$kind" != ssh ] || return 1
     path=$(saved_path "$@")
     [ -n "$(zoxide_under "$path")" ] && what="zoxide"
     if [ "$kind" != dir ]; then
@@ -240,7 +226,7 @@ dismiss_entry() {
     else
         case "$kind" in
             dir) hide "dir	$(norm_path "$path")" ;;
-            open|ssh) hide "$kind	$name" ;;
+            open) hide "open	$name" ;;
         esac
     fi
     for f in "$ROWS" "$menu"; do

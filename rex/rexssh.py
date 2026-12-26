@@ -4,7 +4,7 @@
   rexssh UAT1R                 Rex session UAT1R running `ssh <ssh>`; after login types each `send` line, then shows it
   rexssh UAT1R --no-show       same, without switching the Rex window (tests, scripts)
   rexssh UAT1R --print         print the ssh command it would run (one line, shell-quoted), connect nothing
-  rexssh --list                host names (Rex prefix+w lists them as ssh rows)
+  rexssh --list                host names (Rex prefix+s)
 
 Config: ~/external/rex/ssh-hosts.toml (machine-local; this file is only the logic), one table per host:
   [UAT1R]

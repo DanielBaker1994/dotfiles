@@ -1,4 +1,4 @@
-# ~/external/rex/ssh-hosts.toml: this Mac's ssh hosts for rexssh (Rex prefix+s, prefix+w rows, `rexssh NAME`).
+# ~/external/rex/ssh-hosts.toml: this Mac's ssh hosts for rexssh (Rex prefix+s, `rexssh NAME`).
 # One table per host; the logic is ~/.dotfiles/rex/rexssh.py. Try it: rexssh UAT1R
 #
 # [UAT1R]

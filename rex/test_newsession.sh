@@ -90,17 +90,20 @@ after_lines=$(wc -l <"$HOME/external/sesh-created.toml")
 eq "sync-jira is idempotent" "$after_lines" "$before_lines"
 command -v zoxide >/dev/null && has "sync-jira adds PAY-1 to zoxide" "$(zoxide query -l)" "$HOME/jira/PAY-1"
 
-# prefix+w rows: saved ~/jira/* workspaces omit the repetitive ~/jira/... detail,
+# prefix+w rows: field 5 is always the folder; ssh shortcuts and entries in ~ are left out,
 # TOML entries come before zoxide, duplicate zoxide paths are dropped, subdirs fold to their root
 mkdir -p "$HOME/.config/sesh" "$HOME/jira/PAY-1/subrepo"
 command -v zoxide >/dev/null && zoxide add "$HOME/jira/PAY-1/subrepo"
 printf 'import = ["~/external/sesh.toml", "~/external/sesh-created.toml"]\n' >"$HOME/.config/sesh/sesh.toml"
+printf '[[session]]\nname = "x"\npath = "~/work/proj-b"\nstartup_command = "nvim ."\n[[session]]\nname = "x2"\npath = "~/work/proj-b"\n[[session]]\nname = "box"\npath = "~/work/other"\nstartup_command = "ssh box"\n[[session]]\nname = "nofolder"\n[[session]]\nname = "homey"\npath = "~"\n' >"$HOME/external/sesh.toml"
 if command -v sesh >/dev/null; then
     rows_out=$(XDG_CONFIG_HOME="$HOME/.config" "$PICK" --rows)
     pay_row=$(grep -m1 $'^open\tPAY-1\t' <<<"$rows_out" || true)
-    eq "prefix+w hides ~/jira path detail" "$(cut -f5 <<<"$pay_row")" ""
+    eq "prefix+w shows the ~/jira folder" "$(cut -f5 <<<"$pay_row")" "~/jira/PAY-1"
     x_row=$(grep -m1 $'^open\tx\t' <<<"$rows_out" || true)
-    eq "prefix+w keeps non-jira path detail" "$(cut -f5 <<<"$x_row")" "~/work/proj-b"
+    eq "prefix+w shows the folder, not the startup command" "$(cut -f5 <<<"$x_row")" "~/work/proj-b"
+    has "prefix+w: two saved sessions in one folder both show" "$rows_out" $'open\tx2\t'
+    for n in box nofolder homey; do lacks "prefix+w leaves out $n" "$rows_out" $'open\t'"$n"$'\t'; done
     eq "prefix+w TOML comes first" "$(head -1 <<<"$rows_out" | cut -f1)" "open"
     lacks "prefix+w drops zoxide dup of TOML" "$rows_out" $'dir\tPAY-1\t'
     lacks "prefix+w folds ~/jira/PAY-1/subrepo" "$rows_out" $'dir\tsubrepo\t'
@@ -109,7 +112,7 @@ if command -v sesh >/dev/null; then
     rm -f "$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
 fi
 
-# prefix+w zoxide folding: ~/.dotfiles, ~/src/<repo>, <jira_base>/<name> fold to their root; others unchanged
+# prefix+w zoxide folding: ~/.dotfiles, ~/src/<repo>, <jira_base>/<name> fold to their root; only ~/src and <jira_base> folders are listed
 if command -v zoxide >/dev/null; then
     d() { "$PICK" --rows | awk -F'\t' '$1 == "dir" { print $3 }'; }
     cnt() { grep -cxF -- "$2" <<<"$1" || true; }
@@ -117,14 +120,13 @@ if command -v zoxide >/dev/null; then
     for z in "$HOME/.dotfiles/rex" "$HOME/src/app/sub/dir" "$HOME/src" "$HOME/work/proj-a/sub" "$HOME/jira/PAY-1/subrepo" "$HOME/alt/T-9/repo/x" "$HOME/Library/Fonts"; do zoxide add "$z"; done
     out=$(d)
     lacks "~/Library never listed" "$out" "$HOME/Library"
-    has "fold ~/.dotfiles/rex" "$out" "$HOME/.dotfiles"; lacks "no ~/.dotfiles/rex" "$out" "$HOME/.dotfiles/rex"
+    lacks "no ~/.dotfiles/rex" "$out" "$HOME/.dotfiles/rex"
     eq "~/src/app once" "$(cnt "$out" "$HOME/src/app")" 1
     lacks "no ~/src/app/sub" "$out" "$HOME/src/app/sub"
-    eq "~/src itself kept" "$(cnt "$out" "$HOME/src")" 1
-    has "unrelated subfolder kept" "$out" "$HOME/work/proj-a/sub"
+    eq "~/src itself left out" "$(cnt "$out" "$HOME/src")" 0
+    lacks "unrelated folder left out" "$out" "$HOME/work/proj-a/sub"
     [[ $(cnt "$out" "$HOME/jira/PAY-1") -le 1 ]] && echo "ok   ~/jira/PAY-1 at most once (sesh row may own it)" || { echo "FAIL ~/jira/PAY-1 listed twice"; fail=1; }
-    lacks "alt base untouched by default" "$out" "$HOME/alt/T-9/repo"$'\n'
-    has "default base leaves alt/T-9/repo/x" "$out" "$HOME/alt/T-9/repo/x"
+    lacks "other base left out by default" "$out" "$HOME/alt/"
     out=$(NEW_BASE="$HOME/alt" d)
     eq "NEW_BASE folds to alt/T-9" "$(cnt "$out" "$HOME/alt/T-9")" 1
     lacks "NEW_BASE no nested" "$out" "$HOME/alt/T-9/repo"
