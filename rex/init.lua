@@ -828,7 +828,7 @@ local function tiled_rect(view, block_id)
 end
 
 -- prefix+/: this tab's scratch terminal: a real pane across the bottom (the others shrink), lighter background, the pane's folder.
--- Again hides it: the pane is detached, so it keeps running with nothing on screen, labelled with its tab until it is brought back.
+-- Again hides it, whichever pane has focus: the pane is detached, so it keeps running with nothing on screen, labelled with its tab until it is brought back.
 local SCRATCH_BG = "#292e42" -- theme background is #1a1b26
 local came_from = {} -- window_id -> the pane to focus again on hide
 local SCRATCH_HEIGHT = HOME .. "/Library/Caches/dotfiles/scratch-height.txt" -- share of the tab's height when last hidden, one for every tab
@@ -865,7 +865,8 @@ action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
   for _, layer in ipairs(w.layers or {}) do
     for _, b in ipairs(layer.blocks or {}) do
       if b.label == "scratch" then
-        if w.focused_block_id ~= b.block_id then
+        local zoomed = w.tiled_zoomed_block_id
+        if zoomed and zoomed ~= b.block_id then -- covered by a zoomed pane: show it
           came_from[w.window_id] = w.focused_block_id
           call("session.focus_block", { block_id = b.block_id })
         elseif layer.kind == "floating" or #layer.blocks > 1 then -- the tab's only pane stays: hiding it would close the tab
@@ -876,7 +877,8 @@ action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
           end
           call("session.set_block_label", { block_id = b.block_id, label = "scratch@" .. w.window_id })
           call("session.detach_block", { block_id = b.block_id })
-          if came_from[w.window_id] then rex.call("session.focus_block", { session_id = sid, block_id = came_from[w.window_id] }) end
+          local back = w.focused_block_id == b.block_id and came_from[w.window_id] or w.focused_block_id -- hidden from another pane: stay there
+          if back ~= b.block_id then rex.call("session.focus_block", { session_id = sid, block_id = back }) end
         end
         return
       end
