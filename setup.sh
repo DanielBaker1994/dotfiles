@@ -974,7 +974,7 @@ configs_check() {
 APPS="
 bansho|DanielBaker1994/bansho|bansho.zip|bansho
 twigly|DanielBaker1994/twigly|Twigly.zip|Twigly
-dbVoiceAnywhere|DanielBaker1994/murmur-youtube|dbVoiceAnywhere.zip|dbVoiceAnywhere
+dbVoiceAnywhere|DanielBaker1994/dbVoiceAnywhere|dbVoiceAnywhere.zip|dbVoiceAnywhere
 lens|DanielBaker1994/lens|Lens.zip|Lens
 "
 AGENTS="$HOME/Library/LaunchAgents"
