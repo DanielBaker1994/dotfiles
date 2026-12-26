@@ -62,6 +62,9 @@ eq "tab keeps the ~/jira/ you typed" "$(s "~/jira/zz" | head -1 | cut -f4)" "~/j
 eq "~/P: offers ~/jira and /tmp as well" "$(folders "~/Pq")" "~/jira/Pq"$'\n'"/tmp/${d8}-Pq"$'\n'"~/Pq"
 eq "~/P: what exists goes first" "$(first "~/wor")" "~/work"
 lacks "one letter only matches the start of a name" "$(folders "r")" "~/work"
+long="APPLE-1732-aVeryLongTaskNameThatWouldNeverFitOnOneLineOfThePopupAtAll"
+eq "tags line up, long names too" "$(s "$long" | cut -f3 | sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=en_US.UTF-8 awk '{ print index($0, "  new") }' | sort -u | wc -l | tr -d ' ')" 1
+eq "a long name is cut only on screen" "$(first "$long")" "~/jira/$long"
 eq "tmp/P is /tmp/P" "$(first "tmp/Pq")" "/tmp/Pq"
 has "path substring completion" "$(folders "~/work/oj-a")" "~/work/proj-a"
 has "path symlink completion" "$(folders "~/work/link")" "~/work/link-dir"

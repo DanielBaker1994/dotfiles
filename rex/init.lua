@@ -386,6 +386,12 @@ local function live_folder(sid)
   return ""
 end
 
+-- characters shown: no colours, UTF-8 counted once, ⏳ is two wide
+local function shown_width(t)
+  t = t:gsub("\27%[[%d;]*m", ""):gsub("⏳", "xx")
+  return #(t:gsub("[\128-\191]", ""))
+end
+
 -- every row reads the same: "● name  (tabs)  folder" (● = open now, blank = not open; not open = (0))
 local function session_rows(cur_sid)
   local dismissed = dismissed_read()
@@ -423,11 +429,11 @@ local function session_rows(cur_sid)
   local name_w, tabs_w, lines = 0, 0, {}
   for _, r in ipairs(rows) do
     r.tabs = "(" .. (r.tabs or 0) .. ")"
-    name_w, tabs_w = math.max(name_w, #r.name), math.max(tabs_w, #r.tabs)
+    name_w, tabs_w = math.max(name_w, shown_width(r.name)), math.max(tabs_w, #r.tabs)
   end
   for _, r in ipairs(rows) do
     lines[#lines + 1] = table.concat({ r.kind, r.name, r.path, r.cmd,
-      (r.kind == "live" and G .. "●" .. N or " ") .. " " .. r.name .. (" "):rep(name_w - #r.name + 2 + tabs_w - #r.tabs) .. D .. r.tabs .. "  " .. r.folder .. N
+      (r.kind == "live" and G .. "●" .. N or " ") .. " " .. r.name .. (" "):rep(name_w - shown_width(r.name) + 2 + tabs_w - #r.tabs) .. D .. r.tabs .. "  " .. r.folder .. N
         .. (r.here and " " .. Y .. "← here" .. N or "") }, "\t")
   end
   return lines
@@ -464,12 +470,6 @@ local function fit_bounds(ctx, cols, rows)
   local hf = math.min((rows + 5) / win_rows, 0.84) -- fzf's title, prompt, count and header lines, frame
   local left = (1 - wf) / 2 - sidebar_width() / 2 / (win_cols * col_pt)
   return { math.max(left, 0), (1 - hf) / 2, wf, hf }
-end
-
--- characters shown: no colours, UTF-8 counted once, ⏳ is two wide
-local function shown_width(t)
-  t = t:gsub("\27%[[%d;]*m", ""):gsub("⏳", "xx")
-  return #(t:gsub("[\128-\191]", ""))
 end
 
 -- The one list popup behind prefix+w and prefix+a: same keys, look, place and size rule. A new list = a call to menu_popup.

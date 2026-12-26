@@ -1,8 +1,9 @@
 -- agents.lua: prefix+a rows, every session in one call, newest update first (init.lua pick_agent). Usage: rex do ~/.dotfiles/rex/agents.lua --json
 -- rows end in \30; each is agent<TAB>session<TAB>block<TAB>window<TAB>two lines, always:
 --   ● the agent's own one-line summary (its terminal title); ● in the state's colour
---     session · state · tab N · tokens model effort (what runs in the background)
-local out = {}
+--     session  state  tab N  tokens  model effort  what runs in the background   (columns, lined up over all agents)
+local out, wide = {}, {}
+local function len(t) return #(t:gsub("[\128-\191]", "")) end -- characters, not bytes (Rex has no utf8 library)
 local COLOR = { working = "\27[1;33m", running = "\27[1;36m", done = "\27[1;32m", idle = "\27[90m" } -- yellow, cyan, green, grey; anything else (blocked…) red
 local agent_records = dofile(os.getenv("HOME") .. "/.dotfiles/rex/agent_pane.lua")
 -- A pane has one record for the agent itself (no id) and one per subagent / background task (id + title).
@@ -41,14 +42,25 @@ for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
       if t == "Claude Code" or t == s.label then t = "" end -- nothing said yet
       local label, color = tabs[b.window_id] or "", COLOR[state] or "\27[1;31m"
       local app = p.effective_app or p.app
-      local info = { s.label or "", color .. state .. "\27[0;2m", "tab " .. (label:match("^%d+") or "?"), label:match("%(([^()]*)%)$") } -- "1 repo (354k opus med)", rex/tabs.lua
-      if app ~= "claude-code" then info[#info + 1] = app end
-      if #titles > 0 then info[#info + 1] = "⏳ " .. table.concat(titles, ", ") end
-      out[#out + 1] = { at = p.updated_at or "", row = string.format("agent\t%s\t%s\t%s\t%s●\27[0m %s\n  \27[2m%s\27[0m", sid, b.block_id, b.window_id,
-        color, t ~= "" and "\27[1m" .. t .. "\27[0m" or "\27[2mno summary yet\27[0m", table.concat(info, " · ")) }
+      local tokens, model = (label:match("%(([^()]*)%)$") or ""):match("^(%S+)%s*(.*)$") -- "1 repo (354k opus med)", rex/tabs.lua
+      local more = table.concat(titles, ", ")
+      if #more > 40 then more = more:sub(1, 39):gsub("[\192-\255]?[\128-\191]*$", "") .. "…" end
+      local cols = { s.label or "", state, "tab " .. (label:match("^%d+") or "?"), tokens or "", model or "",
+        (app ~= "claude-code" and app .. "  " or "") .. (more ~= "" and "⏳ " .. more or "") }
+      for i, c in ipairs(cols) do wide[i] = math.max(wide[i] or 0, len(c)) end
+      out[#out + 1] = { at = p.updated_at or "", cols = cols, color = color, head = string.format("agent\t%s\t%s\t%s\t%s●\27[0m %s", sid, b.block_id, b.window_id,
+        color, t ~= "" and "\27[1m" .. t .. "\27[0m" or "\27[2mno summary yet\27[0m") }
     end
   end
 end
 table.sort(out, function(a, b) return a.at > b.at end)
-for i, e in ipairs(out) do out[i] = e.row end
+for i, e in ipairs(out) do
+  local line = {}
+  for c, text in ipairs(e.cols) do
+    local pad = (" "):rep(wide[c] - len(text))
+    if c == 2 then text = e.color .. text .. "\27[0;2m" end
+    line[c] = c == 4 and pad .. text or text .. pad -- token counts to the right
+  end
+  out[i] = e.head .. "\n  \27[2m" .. table.concat(line, "  "):gsub("%s+$", "") .. "\27[0m"
+end
 return table.concat(out, "\30")

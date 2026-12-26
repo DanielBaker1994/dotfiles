@@ -386,9 +386,11 @@ near() {
 # KIND = new | exists. A name: ~/jira/NAME, /tmp/<date>-NAME, tickets, then folders you have. A path: itself and what completes it.
 suggest() {
     local q=$1
-    suggest_rows "$q" | awk -F'\t' -v q="$q" -v D="$D" -v N="$N" '
-        { k = $2; sub(/\/+$/, "", k); if (seen[k]++) next; n++; kind[n] = $1; val[n] = $2; tag[n] = $3; comp[n] = $4; if (length($2) > w) w = length($2) }
-        END { if (w > 60) w = 60; for (i = 1; i <= n; i++) printf "%s\t%s\t  %-" w "s  %s%s%s\t%s\t%s\n", kind[i], val[i], val[i], D, tag[i], N, comp[i], q }'
+    suggest_rows "$q" | LC_ALL=en_US.UTF-8 awk -F'\t' -v q="$q" -v D="$D" -v N="$N" '
+        { k = $2; sub(/\/+$/, "", k); if (seen[k]++) next; n++; kind[n] = $1; val[n] = $2; tag[n] = $3; comp[n] = $4
+          show[n] = length($2) > 52 ? substr($2, 1, 16) "…" substr($2, length($2) - 34) : $2; if (length(show[n]) > w) w = length(show[n]) }   # long: middle cut, so the tags stay lined up
+        END { for (i = 1; i <= n; i++) { pad = ""; while (length(show[i] pad) < w) pad = pad " "
+              printf "%s\t%s\t  %s  %s%s%s\t%s\t%s\n", kind[i], val[i], show[i] pad, D, tag[i], N, comp[i], q } }'
 }
 
 suggest_rows() {
