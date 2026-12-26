@@ -224,7 +224,7 @@ ask_dismiss() {
         rows+="dismiss	Dismiss           ${D}hide it; prefix+n brings it back${N}"$'\n'
         [ -n "$in" ] && rows+="remove	Remove            ${D}delete from $in${N}"$'\n'
     fi
-    rows+="	Cancel            ${D}esc${N}"
+    rows+="	Cancel"
     fzfq --delimiter=$'\t' --with-nth=2 --wrap --prompt="$name ❯ " --header="${path:+${path/#"$HOME"/$TILDE} · }the folder is never deleted" \
         --bind 'ctrl-n:down,ctrl-p:up' <<<"$rows" | cut -f1
 }
@@ -489,7 +489,7 @@ new_header() {
         if [ -d "$target" ]; then wt="${D}not used: this folder exists${N}"
         elif [ "${target%/*}" != "$base" ]; then wt="${D}not used outside ${base/#"$HOME"/$TILDE}${N}"; fi
     fi
-    printf '^t  worktrees %s\n⇥   complete  %sempty = sessions · esc close%s' "$wt" "$D" "$N"
+    printf '^t  worktrees %s\n⇥   complete  %sempty = sessions%s' "$wt" "$D" "$N"
 }
 
 # new_size: "COLS ROWS" prefix+n needs for its empty-box list and header, saved for the next open (init.lua reads it)
@@ -505,6 +505,14 @@ new_size() {
 }
 
 fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
+
+# pick_repos NAME: which repos get a worktree, all ticked; space ticks/unticks, enter prints the ticked ones (none = plain folder), esc = exit 130
+pick_repos() {
+    sed -n 's/^path = "\(.*\)"/\1/p' "$HOME/external/twigly.toml" | fzfq --multi --marker='✓ ' --no-input \
+        --header="worktrees for $1"$'\n'"space on/off · ⏎ create" \
+        --bind 'load:select-all,space:toggle,tab:ignore,btab:ignore,ctrl-n:down,ctrl-p:up' \
+        --bind 'enter:transform:[ "$FZF_SELECT_COUNT" = 0 ] && echo "become(true)" || echo accept'   # plain enter with none ticked would print the highlighted one
+}
 
 # newprompt CLIENT [SOCK] [NEXT PREV]: tab on an empty box = action NEXT (else complete), shift+tab = PREV; name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
 newprompt() {
@@ -549,9 +557,7 @@ newprompt() {
         "$WT" --set "$yes"; state=$([ "$yes" = true ] && echo on || echo off)
     fi
     if [[ $state == on* ]] && grep -qs '^path = ' "$HOME/external/twigly.toml"; then
-        out=$(sed -n 's/^path = "\(.*\)"/\1/p' "$HOME/external/twigly.toml" | fzfq --multi --marker='✓ ' \
-            --prompt="repos for ${input##*/} > " --border-label=' worktrees ' --header='all selected · space/tab untick · ^a none/all · ⏎ create · esc' \
-            --bind 'load:select-all,space:toggle+down,tab:toggle+down,ctrl-a:toggle-all,ctrl-n:down,ctrl-p:up') || exit 0
+        out=$(pick_repos "${input##*/}") || exit 0
         while IFS= read -r r; do [ -n "$r" ] && repos+=("$r"); done <<<"$out"
     fi
     keep_popup
@@ -571,6 +577,7 @@ case "${1:-}" in
     --default-name) default_name; exit ;;
     --resolve) shift; resolve "$@"; exit ;;
     --expand-path) expand_path "${2:-}"; exit ;;
+    --pick-repos) pick_repos "${2:-}"; exit ;;
     --new-size) new_size; exit ;;
     --header) new_header "${2:-}"; exit ;;
     --wt-flip) if "$WT" --state | grep -q '^on'; then "$WT" --set false; else "$WT" --set true; fi; exit ;;

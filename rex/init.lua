@@ -534,7 +534,7 @@ action{
   run = function(ctx, args)
     local lines = session_rows(ctx.session_id)
     rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
-    menu_popup(ctx, args, { kind = "sessions", lines = lines, header = "⏎ open · ⇥ agents · ^d close/remove · esc", action = "pick_session", dismiss = true })
+    menu_popup(ctx, args, { kind = "sessions", lines = lines, header = "⏎ open · ⇥ agents · ^d close/remove", action = "pick_session", dismiss = true })
   end,
 }
 
@@ -987,7 +987,7 @@ action{ name = "pick_agent", title = "Pick Agent Pane",
   run = function(ctx, args)
     local lines = {}
     for l in dofile(DOT .. "/rex/agents.lua"):gmatch("[^\n]+") do lines[#lines + 1] = l end
-    menu_popup(ctx, args, { kind = "agents", lines = lines, header = "⏎ jump · ⇥ new session · esc", action = "pick_agent" })
+    menu_popup(ctx, args, { kind = "agents", lines = lines, header = "⏎ jump · ⇥ new session", action = "pick_agent" })
   end }
 rex.bind("ctrl+b>a", "pick_agent")
 
