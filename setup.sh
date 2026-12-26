@@ -9,12 +9,13 @@
 #   ./setup.sh theme         import + select the Rex Tokyo Night theme; output also copied to the clipboard
 #   ./setup.sh fix           repair symlinks, create missing ~/external files (dotfiles.toml, rex/ssh-hosts.toml), Rex settings
 #   ./setup.sh node          npm install the markdown node helpers (log: ~/.local/share/markdown_generator/npm-install.log)
-#   ./setup.sh apps lens     install/update ONE app: bansho | twigly | murmur | lens (several: apps lens twigly)
+#   ./setup.sh apps lens     install/update ONE app: bansho | twigly | dbVoiceAnywhere | lens (several: apps lens twigly)
 #   ./setup.sh apps          all four.  The browser downloads the zip to ~/Downloads; ~/external settings are kept
 #   ./setup.sh apps ~/Downloads/Lens.zip   install a zip you already have
 #   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
 #   ./setup.sh sudo-cache    one sudo password lasts 60 min in every terminal (off: sudo rm /etc/sudoers.d/dotfiles)
-#   ./setup.sh logs [NAME]   every log file (dotfiles, mdgen, bansho, twigly, murmur, lens); NAME: its last 40 lines
+#   ./setup.sh configs [NAME] where every config + log lives (configs.toml), what is missing; --raw: for scripts
+#   ./setup.sh logs [NAME]   every log file (dotfiles, bansho, twigly, dbVoiceAnywhere, lens); NAME: its last 40 lines
 #   ./setup.sh test          regression checks: mdgen.py test (--update records a new baseline) + rex/test_copy_path.py + rex/test_newsession.sh + rex/test_history.lua
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -432,6 +433,9 @@ check() {
     hd "Apps (each app's own setup.sh check)"
     apps_check
 
+    hd "Configs + logs (configs.toml)"
+    configs_check && ok "every config and log is listed: $DOT/setup.sh configs"
+
     hd "One setup script"
     local rogue; rogue=$(rogue_scripts)
     [ -z "$rogue" ] && ok "setup.sh is the only setup/install script" || bad "other setup scripts (fold into setup.sh): $(echo $rogue)"
@@ -476,7 +480,7 @@ EOF
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
 # st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
-ITEMS="sudo deps node links settings shell tickets rex herdr bansho twigly murmur lens macos openers"
+ITEMS="sudo deps node links settings shell tickets rex herdr bansho twigly dbVoiceAnywhere lens macos openers"
 
 st_deps() {
     local d w m=()
@@ -735,11 +739,11 @@ st_app() {
 }
 st_bansho() { st_app bansho; }
 st_twigly() { st_app twigly; }
-st_murmur() { st_app murmur; }
+st_dbVoiceAnywhere() { st_app dbVoiceAnywhere; }
 st_lens() { st_app lens; }
 fix_bansho() { apps bansho; }
 fix_twigly() { apps twigly; }
-fix_murmur() { apps murmur; }
+fix_dbVoiceAnywhere() { apps dbVoiceAnywhere; }
 fix_lens() { apps lens; }
 st_sudo() {
     [ "$(setting sudo_cache)" = false ] && { echo "ok|off (sudo_cache = false)"; return; }
@@ -848,7 +852,7 @@ install() {
     local i st todo=() apps=()
     for i in ${ITEMS/herdr /}; do   # herdr removal deletes apps: only from the menu, after its question
         IFS='|' read -r st _ <<<"$("st_$i")"; [ "$st" = ok ] && continue
-        case $i in bansho | twigly | murmur | lens) apps+=("$i") ;; *) todo+=("$i") ;; esac
+        case $i in bansho | twigly | dbVoiceAnywhere | lens) apps+=("$i") ;; *) todo+=("$i") ;; esac
     done
     if ((${#apps[@]})); then
         if ! dry && [ ! -t 0 ]; then echo "Non-interactive: skipping the apps (${apps[*]}). Run: $DOT/setup.sh apps"   # they need a person for the privacy panes
@@ -868,11 +872,11 @@ menu() {
     hd "dotfiles: this Mac   (./setup.sh check = full report, plan = every install command)"
     for i in $ITEMS; do
         n=$((n + 1)); all+=("$i"); IFS='|' read -r st d <<<"$("st_$i")"
-        if [ "$st" = ok ]; then printf '  %2d \033[32m✔\033[0m %-9s \033[2m%s\033[0m\n' "$n" "$i" "$d"
-        else printf '  %2d \033[31m✘\033[0m %-9s %s\n' "$n" "$i" "$d"; bads+=("$i"); fi
+        if [ "$st" = ok ]; then printf '  %2d \033[32m✔\033[0m %-16s \033[2m%s\033[0m\n' "$n" "$i" "$d"
+        else printf '  %2d \033[31m✘\033[0m %-16s %s\n' "$n" "$i" "$d"; bads+=("$i"); fi
     done
     printf '   e   edit ~/external/dotfiles.toml (settings)    l   logs    q   quit\n'
-    printf '\033[2m   one app only: %s apps lens   (bansho | twigly | murmur | lens; keeps ~/external)\033[0m\n' "$(tl "$DOT/setup.sh")"
+    printf '\033[2m   one app only: %s apps lens   (bansho | twigly | dbVoiceAnywhere | lens; keeps ~/external)\033[0m\n' "$(tl "$DOT/setup.sh")"
     if [ "${YES_ALL:-0}" = 1 ]; then a=""; else
         read -rp "Fix which? [enter = every ✘ (${#bads[@]}), numbers like 1 7, a = all] " a || a=q; fi
     case "$a" in
@@ -892,30 +896,75 @@ menu() {
     run_items "${pick[@]}" && ok "done: ${pick[*]}" || warn "some items failed (above); ./setup.sh check for details"
 }
 
-# ---- logs: every log the dotfiles and the apps write ----
+# ---- configs + logs: configs.toml says where everything lives ----
 
-# logs [NAME]: list them; with NAME (dotfiles, mdgen, bansho, twigly, murmur, lens), the last 40 lines of each
-logs_cmd() {
-    local name app h f
-    {
-        printf 'dotfiles|%s\n' "$HOME/Library/Logs/dotfiles/worktree.log"
-        printf 'mdgen|%s\n' "$HOME/.local/share/markdown_generator/npm-install.log"
-        while IFS='|' read -r name _ _ app; do
-            h="/Applications/$app.app/Contents/Resources/setup.sh"
-            [ -n "$name" ] && [ -x "$h" ] && "$h" logs 2>/dev/null | sed "s|^|$name\||"
-        done <<<"$APPS"
-    } | while IFS='|' read -r name f; do
-        [ -n "${1:-}" ] && [ "$name" != "$1" ] && continue
-        if [ -z "${1:-}" ]; then
-            [ -e "$f" ] && printf '  %-9s %s  \033[2m%s, %s\033[0m\n' "$name" "$(tl "$f")" "$(du -h "$f" | cut -f1 | tr -d ' ')" "$(stat -f '%Sm' -t '%F %R' "$f")" ||
-                printf '  %-9s %s  \033[2m(not written yet)\033[0m\n' "$name" "$(tl "$f")"
-        elif [ -f "$f" ]; then
-            hd "$(tl "$f")"; show tail -n 40 "$f"; tail -n 40 "$f"
-        fi
-    done
+# configs_list: configs.toml as "NAME|KIND|PATTERN" (~ expanded; KIND = app | config | optional | secret | logs)
+configs_list() {
+    awk -v H="$HOME" '
+        /^[[:space:]]*#/ { next }
+        /^\[/ { name = $0; gsub(/[][]/, "", name); next }
+        /^[a-z]+[[:space:]]*=/ { kind = $1 }
+        { s = $0; while (match(s, /"[^"]*"/)) { v = substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH); sub(/^~/, H, v); print name "|" kind "|" v } }' "$DOT/configs.toml"
 }
 
-# ---- apps: bansho, twigly, murmur, lens from the one GitHub release each repo's `make release` publishes ----
+# configs_files: "NAME|KIND|PATH|yes/no (exists)" for installed apps; a pattern gives its matches in the newest folder (bansho: today's)
+configs_files() {
+    local name kind pat app="" skip="" got
+    while IFS='|' read -r name kind pat; do
+        [ "$name" = "$app" ] || { app=$name; skip=""; }
+        if [ "$kind" = app ]; then [ -e "/Applications/$pat.app" ] || skip=1; continue; fi
+        [ -z "$skip" ] || continue
+        got="$(compgen -G "$pat" | sort)"
+        if [ -z "$got" ]; then echo "$name|$kind|$pat|no"
+        else awk -v pre="$name|$kind|" '{ d = $0; sub(/\/[^\/]*$/, "", d); if (d != last) n = 0; last = d; f[++n] = $0 } END { for (i = 1; i <= n; i++) print pre f[i] "|yes" }' <<<"$got"; fi
+    done < <(configs_list) | awk -F'|' '!seen[$3]++'   # listed as secret first = not a log too
+}
+
+# configs [NAME | --raw]
+configs_cmd() {
+    local name kind f there last=""
+    if [ "${1:-}" = --raw ]; then configs_files | awk -F'|' '$4 == "yes" { print $1 "|" $2 "|" $3 }'; return; fi
+    while IFS='|' read -r name kind f there; do
+        [ -n "${1:-}" ] && [ "$name" != "$1" ] && continue
+        [ "$name" = "$last" ] || { hd "$name"; last=$name; }
+        if [ "$there" = yes ]; then printf '  %-9s %s  \033[2m%s, %s\033[0m\n' "$kind" "$(tl "$f")" "$(du -hL "$f" | cut -f1 | tr -d ' ')" "$(stat -L -f '%Sm' -t '%F %R' "$f")"
+        elif [ "$kind" = config ]; then printf '  %-9s \033[31m%s  missing\033[0m\n' "$kind" "$(tl "$f")"
+        else printf '  \033[2m%-9s %s  (not there)\033[0m\n' "$kind" "$(tl "$f")"; fi
+    done < <(configs_files)
+    [ -n "$last" ] || { echo "nothing listed for ${1:-} in $(tl "$DOT/configs.toml")"; return 1; }
+}
+
+# logs [NAME]: list them; with NAME, the last 40 lines of each
+logs_cmd() {
+    local name kind f there
+    if [ -z "${1:-}" ]; then configs_files | grep '|logs|' | while IFS='|' read -r name kind f there; do
+        [ "$there" = yes ] && printf '  %-16s %s  \033[2m%s, %s\033[0m\n' "$name" "$(tl "$f")" "$(du -h "$f" | cut -f1 | tr -d ' ')" "$(stat -f '%Sm' -t '%F %R' "$f")" ||
+            printf '  %-16s %s  \033[2m(not written yet)\033[0m\n' "$name" "$(tl "$f")"
+    done; return; fi
+    configs_files | grep "^$1|logs|.*|yes\$" | while IFS='|' read -r name kind f there; do hd "$(tl "$f")"; show tail -n 40 "$f"; tail -n 40 "$f"; done
+}
+
+# configs_check: a listed config is missing, a file in the usual places is not listed, or an app logs somewhere else than configs.toml says
+configs_check() {
+    local e=0 pats name kind pat f app h where="add it to $DOT/configs.toml"
+    pats="$(configs_list | awk -F'|' '$2 != "app" { print $3 }')"
+    listed() { local p; while IFS= read -r p; do [[ $1 == $p ]] && return 0; done <<<"$pats"; return 1; }
+    while IFS='|' read -r name kind f _; do bad "$name: $(tl "$f") missing" "moved? update $DOT/configs.toml"; e=1; done < <(configs_files | grep '|config|.*|no$')
+    while IFS= read -r f; do listed "$f" || { bad "not listed: $(tl "$f")" "$where"; e=1; }; done < <(
+        { echo "$HOME/external"; sed 's|/[^/]*$||' <<<"$pats" | grep "^$HOME/external/"; } | sort -u | while IFS= read -r pat; do
+            find "$pat" -maxdepth 1 \( -type f -o -type l \) ! -name '*.bak' ! -name '*.old' ! -name '*.lock' ! -name '*.pre-*' ! -name '*.sw?' ! -name .DS_Store 2>/dev/null; done
+        configs_list | awk -F'|' '$2 == "logs" && $3 ~ /\/Library\/Logs\// { sub(/\/[^\/]*$/, "", $3); print $3 }' | sort -u | while IFS= read -r pat; do compgen -G "$pat/*.log"; done)
+    while IFS='|' read -r name _ _ app; do
+        h="/Applications/$app.app/Contents/Resources/setup.sh"
+        [ -n "$name" ] || continue
+        grep -q "^\[$name\]" "$DOT/configs.toml" || { bad "$name has no section in configs.toml" "$where"; e=1; }
+        [ -x "$h" ] || continue
+        while IFS= read -r f; do [ -z "$f" ] || listed "$f" || { bad "$name also logs to $(tl "$f")" "$where"; e=1; }; done < <("$h" logs 2>/dev/null)
+    done <<<"$APPS"
+    return $e
+}
+
+# ---- apps: bansho, twigly, dbVoiceAnywhere, lens from the one GitHub release each repo's `make release` publishes ----
 # Per app: browser download to ~/Downloads (`open`; curl is unreliable at work) → unzip → xattr -cr → stop it → swap /Applications/X.app (sudo only if not writable) → the app's own
 # Contents/Resources/setup.sh install. Everything app-specific (login items, old names, privacy panes)
 # lives in that hook (CONVENTIONS.md); this file only knows where each release is. On a signature change
@@ -925,7 +974,7 @@ logs_cmd() {
 APPS="
 bansho|DanielBaker1994/bansho|bansho.zip|bansho
 twigly|DanielBaker1994/twigly|Twigly.zip|Twigly
-murmur|DanielBaker1994/murmur-youtube|dbVoiceAnywhere.zip|dbVoiceAnywhere
+dbVoiceAnywhere|DanielBaker1994/murmur-youtube|dbVoiceAnywhere.zip|dbVoiceAnywhere
 lens|DanielBaker1994/lens|Lens.zip|Lens
 "
 AGENTS="$HOME/Library/LaunchAgents"
@@ -996,7 +1045,7 @@ stop_app() {
     try pkill -9 -f "$pat"; sleep 0.3
 }
 
-# apps [bansho|twigly|murmur|lens|FILE.zip ...]: none = all of them, latest release
+# apps [bansho|twigly|dbVoiceAnywhere|lens|FILE.zip ...]: none = all of them, latest release
 apps() (
     set -euo pipefail
     export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -1056,18 +1105,18 @@ apps() (
 
     for a in "$@"; do
         case "$a" in
-        bansho|twigly|murmur|lens) WANT+=("$a|") ;;
+        bansho|twigly|dbVoiceAnywhere|lens) WANT+=("$a|") ;;
         *.zip)
             [ -f "$a" ] || die "no such file: $a"
             case "$(basename "$a")" in   # browsers may add " (1)"
                 bansho*) WANT+=("bansho|$a") ;; Twigly*) WANT+=("twigly|$a") ;;
-                dbVoiceAnywhere*) WANT+=("murmur|$a") ;; Lens*) WANT+=("lens|$a") ;;
+                dbVoiceAnywhere*) WANT+=("dbVoiceAnywhere|$a") ;; Lens*) WANT+=("lens|$a") ;;
                 *) die "$a is not bansho.zip, Twigly.zip, dbVoiceAnywhere.zip or Lens.zip" ;;
             esac ;;
-        *) die "unknown argument: $a (bansho | twigly | murmur | lens | FILE.zip)" ;;
+        *) die "unknown argument: $a (bansho | twigly | dbVoiceAnywhere | lens | FILE.zip)" ;;
         esac
     done
-    [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "murmur|" "lens|")
+    [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "dbVoiceAnywhere|" "lens|")
     [ "$(id -u)" != 0 ] || die "run as yourself — it asks for the password itself"
 
     for w in "${WANT[@]}"; do
@@ -1129,6 +1178,7 @@ case "${1:-}" in
     theme) theme_cmd 2>&1 | tee >(pbcopy) ;;
     fix) links_fix; settings_fix; history_import; fix_rex ;;
     logs) shift; logs_cmd "$@" ;;
+    configs) shift; configs_cmd "$@" ;;
     deps) deps_fix ;;
     sudo-cache) sudo_cache_fix && { [ "$(setting sudo_cache)" != false ] || setting_set sudo_cache true; } ;;
     apps) shift; apps "$@" ;;

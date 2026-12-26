@@ -1,0 +1,46 @@
+# Where every config and log of the dotfiles and their apps lives. Read by `./setup.sh configs`, `logs`, `check` and the DanielConfigs session.
+# Paths only, never contents. Moved or added one? Change it here in the same commit; `./setup.sh check` fails on a missing or unlisted file.
+#   app = /Applications/<app>.app    config = must exist    optional = may exist    secret = may exist, contents never shown on their own    logs = * allowed
+
+[dotfiles]
+config = [
+    "~/external/dotfiles.toml",
+    "~/external/rex/ssh-hosts.toml",
+    "~/external/sesh.toml",
+    "~/external/sesh-created.toml",
+    "~/.dotfiles/sesh/sesh.toml",
+    "~/.dotfiles/rex/init.lua",
+    "~/.dotfiles/zsh/.zshrc",
+]
+optional = ["~/external/rex/copy-path.toml"]
+secret = ["~/external/.zshrc", "~/external/.bashrc"]
+logs = ["~/Library/Logs/dotfiles/*.log", "~/.local/share/markdown_generator/npm-install.log"]
+
+[bansho]
+app = "bansho"
+optional = ["~/external/bansho/commands.toml", "~/external/bansho/files-favorites.json", "~/external/bansho/jira/team.json"]
+secret = ["~/external/bansho/jira/config.json", "~/external/bansho/jira/config", "~/external/bansho/confluence/*.json",
+    "~/Library/Logs/bansho/*/jira-curl.log"] # the curl log holds the Jira login
+logs = ["~/Library/Logs/bansho/*/*.log"]
+
+[twigly]
+app = "Twigly"
+config = ["~/external/twigly.toml"]
+logs = ["~/Library/Logs/twigly/twigly.log"]
+
+[dbVoiceAnywhere]
+app = "dbVoiceAnywhere"
+config = ["~/external/dbVoiceAnywhere.toml"]
+optional = ["~/Library/Application Support/dbVoiceAnywhere/dictionary.txt"]
+logs = ["~/Library/Logs/dbVoiceAnywhere/dbVoiceAnywhere.log"]
+
+[lens]
+app = "Lens"
+optional = [
+    "~/external/lens.toml",
+    "~/external/lens/ssh.ini",
+    "~/external/lens/ssh_config",
+    "~/external/lens/dictionary.txt",
+    "~/external/lens/grammar-prompt.md",
+]
+logs = ["~/Library/Logs/lens/*.log"]

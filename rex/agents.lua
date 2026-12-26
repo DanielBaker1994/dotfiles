@@ -1,8 +1,9 @@
 -- agents.lua: prefix+a rows, every session in one call, newest update first (init.lua pick_agent). Usage: rex do ~/.dotfiles/rex/agents.lua --json
--- row: agent<TAB>session<TAB>block<TAB>window<TAB>shown (● in the state's colour, session, state, app, tab, what runs in the background)
-local out, width = {}, 0
+-- rows end in \30; each is agent<TAB>session<TAB>block<TAB>window<TAB>two lines, always:
+--   ● the agent's own one-line summary (its terminal title); ● in the state's colour
+--     session · state · tab N · tokens model effort (what runs in the background)
+local out = {}
 local COLOR = { working = "\27[1;33m", running = "\27[1;36m", done = "\27[1;32m", idle = "\27[90m" } -- yellow, cyan, green, grey; anything else (blocked…) red
-local function len(t) return #(t:gsub("[\128-\191]", "")) end -- characters, not bytes (Rex has no utf8 library)
 local agent_records = dofile(os.getenv("HOME") .. "/.dotfiles/rex/agent_pane.lua")
 -- A pane has one record for the agent itself (no id) and one per subagent / background task (id + title).
 -- Its own turn over but one of those still going = "running", not "done"; one waiting for you = "blocked".
@@ -35,14 +36,19 @@ for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
           tabs[w.window_id] = w.label
         end
       end
-      width = math.max(width, len(s.label or ""))
-      out[#out + 1] = { at = p.updated_at or "", ids = string.format("agent\t%s\t%s\t%s", sid, b.block_id, b.window_id),
-        session = s.label or "", color = COLOR[state] or "\27[1;31m", rest = string.format("%s%-8s\27[0m %-12s \27[2m%s\27[0m", COLOR[state] or "\27[1;31m", state, p.effective_app or p.app, (tabs[b.window_id] or "") .. (#titles > 0 and "  ⏳ " .. table.concat(titles, ", ") or "")) }
+      local t = rex.call("block.method", { session_id = sid, block_id = b.block_id, method = "title", args = {} })
+      t = ((t and t.title) or ""):gsub("%c", " "):gsub("^[^%w/\"'(]+", "") -- no spinner in front
+      if t == "Claude Code" or t == s.label then t = "" end -- nothing said yet
+      local label, color = tabs[b.window_id] or "", COLOR[state] or "\27[1;31m"
+      local app = p.effective_app or p.app
+      local info = { s.label or "", color .. state .. "\27[0;2m", "tab " .. (label:match("^%d+") or "?"), label:match("%(([^()]*)%)$") } -- "1 repo (354k opus med)", rex/tabs.lua
+      if app ~= "claude-code" then info[#info + 1] = app end
+      if #titles > 0 then info[#info + 1] = "⏳ " .. table.concat(titles, ", ") end
+      out[#out + 1] = { at = p.updated_at or "", row = string.format("agent\t%s\t%s\t%s\t%s●\27[0m %s\n  \27[2m%s\27[0m", sid, b.block_id, b.window_id,
+        color, t ~= "" and "\27[1m" .. t .. "\27[0m" or "\27[2mno summary yet\27[0m", table.concat(info, " · ")) }
     end
   end
 end
 table.sort(out, function(a, b) return a.at > b.at end)
-for i, e in ipairs(out) do
-  out[i] = e.ids .. "\t" .. e.color .. "●\27[0m " .. e.session .. string.rep(" ", width - len(e.session) + 2) .. e.rest
-end
-return table.concat(out, "\n")
+for i, e in ipairs(out) do out[i] = e.row end
+return table.concat(out, "\30")

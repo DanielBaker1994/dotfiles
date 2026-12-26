@@ -8,10 +8,8 @@ name = "dotfiles"
 path = "~/.dotfiles"
 startup_command = "nvim ~/.dotfiles"
 
-
-
-# three panes, one file each: dotfiles.toml over twigly.toml (left), sesh.toml (right) (Rex prefix+w; `rex split` runs inside the new session's first pane)
+# every config + log of the dotfiles and their apps (configs.toml): tab 1 the list, then a tab per app (config over live log)
 [[session]]
-name = "sesh-sessions"
+name = "DanielConfigs"
 path = "~/external"
-startup_command = "rex split -b \"$REX_BLOCK\" --focus=false -- nvim ~/.dotfiles/sesh/sesh.toml; rex split -b \"$REX_BLOCK\" --split=below --focus=false -- nvim ~/external/twigly.toml; nvim ~/external/dotfiles.toml"
+startup_command = "~/.dotfiles/rex/configs.sh"

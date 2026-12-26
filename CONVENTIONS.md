@@ -1,4 +1,4 @@
-# Conventions: dotfiles, bansho, twigly, murmur, lens
+# Conventions: dotfiles, bansho, twigly, dbVoiceAnywhere, lens
 
 One set of rules for the repos `~/.dotfiles/setup.sh` installs. Each repo's `CLAUDE.md` imports this
 file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not met yet = **Known gaps**.
@@ -19,6 +19,8 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 | Cache | `~/Library/Caches/<app>/`: safe to delete any time |
 | Installed app | `/Applications/<App>.app`, from the repo's one GitHub release |
 
+- Every config and log is listed in `~/.dotfiles/configs.toml` (paths only). A change in any of these repos that adds, moves or renames
+  one updates that file at the same time; `~/.dotfiles/setup.sh check` fails on a missing or unlisted one.
 - Code never reads another repo's checkout. An installed app works on a Mac with no clones (the work Mac).
 - Every path a program reads or writes outside its repo is listed in that repo's README under "Paths".
 
@@ -62,7 +64,7 @@ file (`@~/.dotfiles/CONVENTIONS.md`). Change a rule here, never per repo. Not me
 
 ## Known gaps (fix when touching the code; delete the line when done)
 
-- bansho, twigly, murmur: hook `permissions` still prints "Turn ON … in Privacy & Security (drag it in)" and opens a
+- bansho, twigly, dbVoiceAnywhere: hook `permissions` still prints "Turn ON … in Privacy & Security (drag it in)" and opens a
   pane; make the app raise its own prompt (Permissions rule) and bring the window forward.
 
 - dotfiles: `bash/worktree.sh` still reads an old `export WORKTREE_ON_CREATE=` line from `~/external/.bashrc`;

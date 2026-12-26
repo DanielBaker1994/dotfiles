@@ -8,7 +8,7 @@
   `./setup.sh` offers to brew install it. Add the line in the same change that starts using the tool.
 - Anything else a machine needs (symlink, build, `~/external` file, setting) must be checked by `./setup.sh check`
   and offered as a question by `./setup.sh` (interactive), so the user never has to remember steps.
-- Human version of these rules: `README.md`. Rules shared with bansho/twigly/murmur/lens (repos in `~/src/<repo>`,
+- Human version of these rules: `README.md`. Rules shared with bansho/twigly/dbVoiceAnywhere/lens (repos in `~/src/<repo>`,
   `run`, paths, logs): @CONVENTIONS.md
 - When asked how to run something, answer with the command first. Comments: one line + usage.
 - **Rex hidden detached panes (`session.new_block` / `session.detach_block`):** When adding slow-starting Rex popups, TUIs, or shell workflows, consider keeping them warm as detached blocks (`attach_floating` in `rex/init.lua`) so opening is instant, invisible to `hjkl`/`1`-`9`, and doesn't pollute `prefix+l`/`prefix+L` focus history. Be resource-aware: cap background processes (at most 1 per session; lazy-warm heavy runtimes like `hunk`/Bun, `nvim`, or `claude` on first use rather than eagerly across every session), clean up stale/orphaned detached blocks via `session.list_blocks`, fingerprint dynamic state so warm panes never show stale data, and prefer native `rex.ui.pick` (0 RAM, no PTY) for simple pickers.
@@ -27,6 +27,14 @@
 ./setup.sh          # interactive: checks everything, asks before each fix
 ./setup.sh check    # read-only report
 ```
+
+## Configs + logs in one place
+
+```bash
+./setup.sh configs [NAME]   # every config + log path (configs.toml), what is missing; same thing as a session: prefix+w → DanielConfigs
+```
+
+`configs.toml` is the only list: change it in the same commit that adds, moves or renames a config or log (any app). `./setup.sh check` catches a miss.
 
 ## Worktrees
 
