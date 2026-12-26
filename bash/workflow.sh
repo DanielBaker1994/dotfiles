@@ -51,7 +51,7 @@ fs() {
         [[ $fn == _* || $fn == */* ]] && continue
         read -r _ line file < <(declare -F "$fn")
         # only our files (off for now: fs lists every function)
-        # le in # only ours: skip library functions (fzf, zoxide, ...)
+        # case $file in
         #     "$HOME"/.bashrc | "$HOME"/.bash_profile | "$HOME"/.dotfiles/* | "$HOME"/external/* | "$HOME"/home_server/*) ;;
         #     *) continue ;;
         # esac
