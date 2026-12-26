@@ -297,9 +297,16 @@ end
 local FZF_SOCK_DIR = HOME .. "/Library/Caches/dotfiles/fzf"
 local fzf_seq = 0
 
+-- checksum of a popup's command: a warm pane from an older config or another client is closed, not shown
+local function argv_print(argv_fn)
+  local h = 7
+  for c in table.concat(argv_fn(""), "\n"):gmatch(".") do h = (h * 31 + c:byte()) % 1000000007 end
+  return string.format("%d", h)
+end
+
 local function warm_fzf_spawn(sid, kind, argv_fn)
   fzf_seq = fzf_seq + 1
-  local tag = tostring(os.time()) .. "-" .. tostring(fzf_seq)
+  local tag = argv_print(argv_fn) .. "-" .. tostring(os.time()) .. "-" .. tostring(fzf_seq)
   local sock = FZF_SOCK_DIR .. "/" .. kind .. "-" .. tag .. ".sock"
   rex.call("session.new_block", {
     session_id = sid, flavor = TERM_SHELL, label = kind .. "@" .. tag,
@@ -311,11 +318,11 @@ local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
   local sid, w = ctx.session_id, window_of(ctx)
   if not w then return end
   local warm_id, warm_tag = nil, nil
-  local pat = "^" .. kind .. "@(.+)$"
+  local pat, print = "^" .. kind .. "@(.+)$", argv_print(argv_fn) .. "-"
   for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
     local tag = b.placement == "detached" and (b.label or ""):match(pat)
     if tag then
-      if not warm_id then warm_id, warm_tag = b.block_id, tag
+      if not warm_id and tag:sub(1, #print) == print then warm_id, warm_tag = b.block_id, tag
       else rex.call("block.close", { session_id = sid, block_id = b.block_id }) end
     end
   end
@@ -341,7 +348,6 @@ end
 -- then attaches a warm detached fzf pane and reloads it over Unix socket (~2ms, zero shell/fzf cold start).
 -- Order: live sessions you used today, then the other live ones (both as in Rex's sidebar, never by how recent), saved ones in sesh.toml order, then visited ~/src and ~/jira folders A-Z. No ssh hosts (prefix+s has those). ^d closes a live session / hides a row, then asks whether to drop it from zoxide + the sesh TOML too.
 local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
-local MENU = HOME .. "/Library/Caches/dotfiles/sessions-menu.tsv"
 local DISMISSED = HOME .. "/Library/Caches/dotfiles/pick-dismissed.txt"
 
 local function dismissed_read()
@@ -365,6 +371,7 @@ end
 
 -- where a live session without a saved row is: its active tab's focused pane
 local function live_folder(sid)
+  rex.call("session.attach", { session_id = sid }) -- else its panes can't be read
   local view = rex.call("session.view", { session_id = sid })
   for _, w in ipairs(view and view.windows or {}) do
     if w.window_id == view.active_window_id and w.focused_block_id then
@@ -378,7 +385,7 @@ local function live_folder(sid)
 end
 
 -- every row reads the same: "● name  folder" (● = open now, blank = not open)
-local function write_session_menu(cur_sid)
+local function session_rows(cur_sid)
   local dismissed = dismissed_read()
   local G, Y, D, N = "\27[32m", "\27[33m", "\27[2m", "\27[0m"
   local saved, folder_of = {}, {}
@@ -409,93 +416,114 @@ local function write_session_menu(cur_sid)
   for _, r in ipairs(saved) do
     if not live[r.name] and not dismissed[r.kind .. "\t" .. (r.kind == "dir" and r.path or r.name)] then rows[#rows + 1] = r end
   end
-  local name_w, max_cols, lines = 0, 52, {} -- 52 fits the header ("⏎ open · ^d close/dismiss · ^n/^p move · esc close")
+  local name_w, lines = 0, {}
   for _, r in ipairs(rows) do name_w = math.max(name_w, #r.name) end
   for _, r in ipairs(rows) do
-    max_cols = math.max(max_cols, 2 + name_w + 2 + #r.folder + (r.here and 7 or 0))
     lines[#lines + 1] = table.concat({ r.kind, r.name, r.path, r.cmd,
       (r.kind == "live" and G .. "●" .. N or " ") .. " " .. r.name .. (" "):rep(name_w - #r.name + 2) .. D .. r.folder .. N
         .. (r.here and " " .. Y .. "← here" .. N or "") }, "\t")
   end
-  local tmp = MENU .. ".tmp"
-  local out = io.open(tmp, "w")
-  if out then
-    out:write(table.concat(lines, "\n") .. "\n")
-    out:close()
-    os.rename(tmp, MENU)
-  end
-  return max_cols, #lines
+  return lines
 end
 
--- the pane's share of its window: width, height (0-1)
-local function block_share(w, block_id)
+-- the window in characters, worked out from one tiled pane (the one in use, unless that is a popup)
+local function window_size(ctx)
+  local id, rect
   local function walk(n)
-    if not n then return nil end
-    if n.block_id == block_id then return n.rect end
-    if n.split then return walk(n.split.before) or walk(n.split.after) end
+    if not n then return end
+    if n.block_id and n.rect and (not id or n.block_id == ctx.block_id) then id, rect = n.block_id, n.rect end
+    if n.split then walk(n.split.before); walk(n.split.after) end
   end
-  for _, layer in ipairs(w and w.layers or {}) do
-    local r = walk(layer.layout)
-    if r and r[3] > 0 and r[4] > 0 then return r[3], r[4] end
-  end
-  return 1, 1
+  for _, layer in ipairs((window_of(ctx) or {}).layers or {}) do if layer.kind == "tiled" then walk(layer.layout) end end
+  local sz = id and rex.call("block.method", { session_id = ctx.session_id, block_id = id, method = "size", args = {} })
+  sz = sz and (sz.result or sz) or {}
+  if (sz.columns or 0) <= 0 or (sz.rows or 0) <= 0 or rect[3] <= 0 or rect[4] <= 0 then return 180, 50, 8 end
+  local px = sz.cell_width_px or 8
+  return sz.columns / rect[3], sz.rows / rect[4], px > 10 and px / 2 or px -- points per column: a Retina screen reports double
 end
 
--- popup just big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls
+-- width in points of the tab sidebar on the left (0 = none or hidden): Rex centres popups beside it, not in the whole window
+local function sidebar_width()
+  local _, d = sh({ "/usr/bin/defaults", "read", "com.superlogical.rex" })
+  local function v(key) return d:match('"Workspace%.' .. key .. '" = "?([%w.]+)') end
+  if v("tabStyle") ~= "vertical" or v("sidebarPosition") == "right" or v("sidebarCollapsed") == "1" then return 0 end
+  return tonumber(v("sidebarWidth")) or 0
+end
+
+-- popup in the middle of the app window, just big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls
 local function fit_bounds(ctx, cols, rows)
-  local rw, rh = block_share(window_of(ctx), ctx.block_id)
-  local sz = rex.call("block.method", { session_id = ctx.session_id, block_id = ctx.block_id, method = "size", args = {} })
-  sz = sz and (sz.result or sz) or {}
-  local win_cols = (sz.columns or 0) > 0 and sz.columns / rw or 180
-  local win_rows = (sz.rows or 0) > 0 and sz.rows / rh or 50
+  local win_cols, win_rows, col_pt = window_size(ctx)
   local wf = math.min((cols + 6) / win_cols, 0.90) -- fzf's pointer + scrollbar columns, frame
   local hf = math.min((rows + 4) / win_rows, 0.84) -- fzf's prompt, count and header lines, frame
-  return { (1 - wf) / 2, 0.08, wf, hf }
+  local left = (1 - wf) / 2 - sidebar_width() / 2 / (win_cols * col_pt)
+  return { math.max(left, 0), (1 - hf) / 2, wf, hf }
 end
 
--- POSIX /bin/sh runner for prefix+w: runs fzf on the pre-built TSV (warmed with --listen-unsafe),
--- supports ^d close/dismiss + live reload, and switches/opens. Empty query: list order; typing: best match first, cursor on it.
--- args: $1=fzf $2=menu_tsv $3=client $4=bash $5=pick_sh $6=rex_dir $7=sock
-local PICK_SESSION_SH = [[
-fzf="$1"; menu="$2"; client="$3"; bash="$4"; pick_sh="$5"; rex_dir="$6"; sock="${7:-}"
+-- characters shown: no colours, UTF-8 counted once, ⏳ is two wide
+local function shown_width(t)
+  t = t:gsub("\27%[[%d;]*m", ""):gsub("⏳", "xx")
+  return #(t:gsub("[\128-\191]", ""))
+end
+
+-- The one list popup behind prefix+w and prefix+a: same keys, look, place and size rule. A new list = a call to menu_popup.
+-- Rows are "KIND<tab>A<tab>B<tab>C<tab>SHOWN"; what ⏎ does per KIND is the `case` below. Empty query: list order; typing: best match first.
+-- tab opens the other list in its place (its action, told the client and which popup to close); popups.lua closes it when it loses focus.
+-- args: $1=fzf $2=menu_tsv $3=client $4=bash $5=pick_sh $6=rex_dir $7=header $8=1 when ^d dismisses $9=action for tab $10=sock
+local MENU_SH = [[
+fzf="$1"; menu="$2"; client="$3"; bash="$4"; pick_sh="$5"; rex_dir="$6"; header="$7"; dismiss="$8"; other="$9"; sock="${10:-}"
 PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$rex_dir"
+export client other
+# HUP ignored: this popup is closed while the switch is still running
+set -- --bind "tab,btab:execute-silent((trap '' HUP; exec rex do \"\$other\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)"
+[ -z "$dismiss" ] || set -- "$@" --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss-ask {1} {2} {3} '$menu')+reload(cat '$menu')"
 if [ -n "$sock" ]; then
   mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
   rm -f "$sock"
   trap 'rm -f "$sock"' EXIT
-  set -- --listen-unsafe="$sock"
-else
-  set --
+  set -- "$@" --listen-unsafe="$sock"
 fi
 [ -f "$menu" ] || : >"$menu"
 pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null "$fzf" --ansi --tiebreak=index --layout=reverse "$@" \
-  --delimiter='	' --with-nth=5 --prompt='❯ ' --border-label=' sessions ' \
-  --header='⏎ open · ^d close/dismiss · ^n/^p move · esc close' \
-  --bind 'ctrl-n:down,ctrl-p:up,change:first' \
-  --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss-ask {1} {2} {3} '$menu')+reload(cat '$menu')" < "$menu") || exit 0
-IFS='	' read -r kind name path cmd _ <<EOF
-$pick
-EOF
+  --delimiter='	' --with-nth=5 --prompt='❯ ' --header="$header" \
+  --bind 'ctrl-n:down,ctrl-p:up,change:first' < "$menu") || exit 0
+# cut, not read: read merges two tabs, so an empty field would swallow the next one
+col() { printf '%s\n' "$pick" | cut -f"$1"; }
+kind=$(col 1); a=$(col 2); b=$(col 3); c=$(col 4)
 case "$kind" in
-  live) rex ${client:+-C "$client"} do session.select session_id="$path" >/dev/null 2>&1 ;;
-  *)    "$bash" "$pick_sh" --open "$client" "$name" "$path" "$cmd" ;;
-esac
+  live)  rex ${client:+-C "$client"} do session.select session_id="$b" >/dev/null ;;
+  agent) rex ${client:+-C "$client"} do session.select session_id="$a" window_id="$c" >/dev/null && rex focus -s "$a" "$b" >/dev/null ;;
+  *)     "$bash" "$pick_sh" --open "$client" "$a" "$b" "$c" ;;
+esac || { printf '\nCould not open that row (any key closes)'; "$bash" -c 'read -rsn1'; }
 ]]
 
+-- menu_popup(ctx, args, {kind, lines, header, other = action for tab, dismiss}): saves the rows, sizes the popup to them, shows it (warm pane when there is one)
+local function menu_popup(ctx, args, o)
+  local kind, lines, header, client = o.kind, o.lines, o.header, args and args.client or ctx.client_id or ""
+  local menu = HOME .. "/Library/Caches/dotfiles/" .. kind .. "-menu.tsv"
+  local out = io.open(menu .. ".tmp", "w")
+  if out then
+    out:write(#lines > 0 and table.concat(lines, "\n") .. "\n" or "")
+    out:close()
+    os.rename(menu .. ".tmp", menu)
+  end
+  local cols = shown_width(header)
+  for _, l in ipairs(lines) do cols = math.max(cols, shown_width(l:match("[^\t]*$"))) end
+  warm_fzf_popup(ctx, kind, kind, fit_bounds(ctx, cols, #lines),
+    function(sock)
+      return { "/bin/sh", "-c", MENU_SH, "sh", FZF, menu, client, BASH, PICK, REX_DIR, header,
+        o.dismiss and "1" or "", o.other, sock }
+    end,
+    "reload(cat '" .. menu .. "')")
+  if args and args.from then rex.call("block.close", { session_id = ctx.session_id, block_id = args.from }) end
+end
 
 action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
-  run = function(ctx)
-    local cols, rows = write_session_menu(ctx.session_id)
+  run = function(ctx, args)
+    local lines = session_rows(ctx.session_id)
     rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
-    local client = ctx.client_id or ""
-    warm_fzf_popup(ctx, "sessions", "sessions", fit_bounds(ctx, cols, rows),
-      function(sock)
-        return { "/bin/sh", "-c", PICK_SESSION_SH, "sh",
-          FZF, MENU, client, BASH, PICK, REX_DIR, sock }
-      end,
-      "reload(cat '" .. MENU .. "')")
+    menu_popup(ctx, args, { kind = "sessions", lines = lines, header = "⏎ open · ⇥ agents · ^d close/dismiss · esc", other = "pick_agent", dismiss = true })
   end,
 }
 
@@ -783,14 +811,44 @@ rex.bind("ctrl+b>shift+\\", "split_right") -- |
 rex.bind("ctrl+b>shift+5", "split_right")  -- %
 rex.bind("ctrl+b>shift+'", "split_down")   -- "
 
--- prefix+/: this tab's scratch terminal (bottom 40%, the pane's folder). Again hides it: the pane is detached, so
--- it keeps running with nothing on screen, labelled with its tab until it is brought back.
-local SCRATCH_BOUNDS = { 0, 0.6, 1, 0.4 }
-local came_from = {} -- window_id -> the pane to focus again on hide
+-- the pane's window and [x, y, w, h] (fractions of the tab) where it is shown (tiled layer, or whole tab when zoomed)
+local function tiled_rect(view, block_id)
+  local function walk(n)
+    if n.block_id then return n.block_id == block_id and n.rect or nil end
+    local sp = n.split
+    return sp and (walk(sp.before or {}) or walk(sp.after or {})) or nil
+  end
+  for _, w in ipairs(view.windows or {}) do
+    for _, layer in ipairs(w.layers or {}) do
+      local rect = layer.kind == "tiled" and layer.layout and walk(layer.layout)
+      -- a zoomed pane fills the window although its layout rect is unchanged
+      if rect then return w.window_id, w.tiled_zoomed_block_id == block_id and { 0, 0, 1, 1 } or rect end
+    end
+  end
+end
 
-local function has_block(layer, id)
-  for _, b in ipairs(layer.blocks or {}) do if b.block_id == id then return true end end
-  return false
+-- prefix+/: this tab's scratch terminal: a real pane across the bottom (the others shrink), lighter background, the pane's folder.
+-- Again hides it: the pane is detached, so it keeps running with nothing on screen, labelled with its tab until it is brought back.
+local SCRATCH_BG = "#292e42" -- theme background is #1a1b26
+local came_from = {} -- window_id -> the pane to focus again on hide
+local scratch_height = {} -- window_id -> its share of the tab when last hidden (default 0.3)
+
+-- put a detached block across the whole bottom of the tab, under every other pane
+local function dock_bottom(sid, w, block_id, height)
+  local root
+  for _, layer in ipairs(w.layers or {}) do if layer.kind == "tiled" then root = layer.layout end end
+  local anchor = root.block_id
+  if root.split then -- a detached block can only go beside a block, so make a slot under the whole layout and swap it in
+    local new = assert(rex.session.new_split{ session_id = sid, anchor_id = root.split.split_id, direction = "vertical", side = "after", ratio = 1 - height, focus = false,
+      layout = rex.layout.block{ flavor = TERM_SHELL, label = "slot",
+        options = { command = { "/bin/sleep", "10" }, shell = "none", exit = { on_completion = true } } } })
+    anchor = new.block_ids[1]
+  end
+  assert(rex.call("session.move_block", { session_id = sid, block_id = block_id, anchor_block_id = anchor, direction = "vertical", side = "after",
+    ratio = root.split and 0.5 or 1 - height }))
+  if root.split then rex.call("block.close", { session_id = sid, block_id = anchor }) end
+  rex.call("session.set_block_label", { session_id = sid, block_id = block_id, label = "scratch" })
+  rex.call("session.focus_block", { session_id = sid, block_id = block_id })
 end
 
 action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
@@ -798,12 +856,14 @@ action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
   if not w then return end
   local function call(method, args) args.session_id = sid; return assert(rex.call(method, args)) end
   for _, layer in ipairs(w.layers or {}) do
-    for _, b in ipairs(layer.kind == "floating" and layer.blocks or {}) do
+    for _, b in ipairs(layer.blocks or {}) do
       if b.label == "scratch" then
-        if layer.state == "minimized" or not has_block(layer, w.focused_block_id) then
+        if w.focused_block_id ~= b.block_id then
           came_from[w.window_id] = w.focused_block_id
-          call("session.set_layer_state", { layer_id = layer.layer_id, state = "normal", focus = true })
-        else
+          call("session.focus_block", { block_id = b.block_id })
+        elseif layer.kind == "floating" or #layer.blocks > 1 then -- the tab's only pane stays: hiding it would close the tab
+          local _, rect = tiled_rect({ windows = { w } }, b.block_id)
+          if rect and rect[4] < 1 then scratch_height[w.window_id] = rect[4] end
           call("session.set_block_label", { block_id = b.block_id, label = "scratch@" .. w.window_id })
           call("session.detach_block", { block_id = b.block_id })
           if came_from[w.window_id] then rex.call("session.focus_block", { session_id = sid, block_id = came_from[w.window_id] }) end
@@ -822,23 +882,17 @@ action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
     elseif tab and not tabs[tab] then rex.call("block.close", { session_id = sid, block_id = b.block_id }) end
   end
   came_from[w.window_id] = w.focused_block_id
+  local height = scratch_height[w.window_id] or 0.3
+  if hidden then return dock_bottom(sid, w, hidden, height) end
 
-  if hidden then
-    attach_floating(sid, w.window_id, hidden, SCRATCH_BOUNDS, "scratch")
-  else
-    local cwd = pane_cwd(ctx.block_id)
-    local warm = take_warm_shell(sid)
-    if warm then
-      attach_floating(sid, w.window_id, warm, SCRATCH_BOUNDS, "scratch")
-      cd_warm_shell(warm, cwd)
-    else
-      assert(rex.session.new_layer{
-        session_id = sid, window_id = w.window_id, bounds = SCRATCH_BOUNDS, focus = true,
-        layout = rex.layout.block{ flavor = TERM_SHELL, label = "scratch", options = { cwd = cwd, exit = { on_completion = true } } },
-      })
-      warm_shell(sid)
-    end
+  local cwd = pane_cwd(ctx.block_id)
+  local id = take_warm_shell(sid)
+  if not id then
+    id = call("session.new_block", { flavor = TERM_SHELL, label = "scratch", options = { exit = { on_completion = true } } }).block_id
+    warm_shell(sid)
   end
+  dock_bottom(sid, w, id, height)
+  rex.block.call(TERM, "write", { block_id = id, data = " cd -- " .. sh_quote(cwd or HOME) .. "; printf '\\033]11;" .. SCRATCH_BG .. "\\007'; clear\r" })
 end }
 rex.bind("ctrl+b>/", "scratch")
 
@@ -849,22 +903,6 @@ rex.bind("ctrl+b>/", "scratch")
 -- The stamp file's mtime is the key-press time: the overlay logs ms=<stamp -> first draw>.
 local COPY_CTX = HOME .. "/Library/Caches/dotfiles/copy-path.ctx.json"
 local COPY_STAMP = HOME .. "/Library/Caches/dotfiles/copy-path.stamp"
-
--- the pane's window and [x, y, w, h] (fractions of the tab) where it is shown (tiled layer, or whole tab when zoomed)
-local function tiled_rect(view, block_id)
-  local function walk(n)
-    if n.block_id then return n.block_id == block_id and n.rect or nil end
-    local sp = n.split
-    return sp and (walk(sp.before or {}) or walk(sp.after or {})) or nil
-  end
-  for _, w in ipairs(view.windows or {}) do
-    for _, layer in ipairs(w.layers or {}) do
-      local rect = layer.kind == "tiled" and layer.layout and walk(layer.layout)
-      -- a zoomed pane fills the window although its layout rect is unchanged
-      if rect then return w.window_id, w.tiled_zoomed_block_id == block_id and { 0, 0, 1, 1 } or rect end
-    end
-  end
-end
 
 action{ name = "copy_path", title = "Copy Path (hints)", run = function(ctx)
   local st = io.open(COPY_STAMP, "w"); if st then st:close() end
@@ -910,14 +948,12 @@ rex.bind("ctrl+b>y", "copy_output")
 rex.bind("ctrl+b>shift+f", "grab_scrollback")
 rex.bind("ctrl+b>e", "edit_scrollback")
 
--- prefix+a: agents (panes reporting a program status, e.g. Claude) across sessions, fzf; enter jumps there.
--- Kept warm as a detached block after first use and refreshed live via fzf --listen Unix socket on attach.
+-- prefix+a: agents (panes reporting a program status, e.g. Claude) across sessions; enter jumps there. Rows: rex/agents.lua
 action{ name = "pick_agent", title = "Pick Agent Pane",
-  run = function(ctx)
-    local client = ctx.client_id or ""
-    warm_fzf_popup(ctx, "agents", "agents", { 0.22, 0.2, 0.56, 0.6 },
-      function(sock) return { PICK, "--agents", client, sock } end,
-      "reload('" .. PICK .. "' --agent-rows)")
+  run = function(ctx, args)
+    local lines = {}
+    for l in dofile(DOT .. "/rex/agents.lua"):gmatch("[^\n]+") do lines[#lines + 1] = l end
+    menu_popup(ctx, args, { kind = "agents", lines = lines, header = "⏎ jump · ⇥ sessions · esc", other = "pick_session" })
   end }
 rex.bind("ctrl+b>a", "pick_agent")
 
@@ -1056,8 +1092,8 @@ rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-group.pi
 -- event scripts that listen to every session (rex.on only works under `rex do`, never in this file);
 -- each is restarted on every config load to pick up changes.
 -- pid file, not pkill -f: a pattern would also kill any shell whose command line mentions the script
---   tabs.lua: tab numbers + folder labels
-for _, name in ipairs({ "tabs" }) do
+--   tabs.lua: tab numbers + folder labels; popups.lua: prefix+w/a close when they lose focus
+for _, name in ipairs({ "tabs", "popups" }) do
   rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-$1.pid"; mkdir -p "${p%/*}"; '
     .. '[ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; echo $$ > "$p"; exec rex do --all "$2"', "sh", name, DOT .. "/rex/" .. name .. ".lua" },
     { detach = true, env = { PATH = ENV.env.PATH .. ":" .. HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS" } })

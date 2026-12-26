@@ -1,5 +1,5 @@
--- agents.lua: prefix+a rows, every session in one call, newest update first. Usage: rex do ~/.dotfiles/rex/agents.lua --json
--- row: agent<TAB>session<TAB>block<TAB>window<TAB>shown (session, state, app, tab, what runs in the background)
+-- agents.lua: prefix+a rows, every session in one call, newest update first (init.lua pick_agent). Usage: rex do ~/.dotfiles/rex/agents.lua --json
+-- row: agent<TAB>session<TAB>block<TAB>window<TAB>shown (● in the state's colour, session, state, app, tab, what runs in the background)
 local out, width = {}, 0
 local COLOR = { working = "\27[1;33m", running = "\27[1;36m", done = "\27[1;32m", idle = "\27[90m" } -- yellow, cyan, green, grey; anything else (blocked…) red
 local function len(t) return #(t:gsub("[\128-\191]", "")) end -- characters, not bytes (Rex has no utf8 library)
@@ -37,12 +37,12 @@ for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
       end
       width = math.max(width, len(s.label or ""))
       out[#out + 1] = { at = p.updated_at or "", ids = string.format("agent\t%s\t%s\t%s", sid, b.block_id, b.window_id),
-        session = s.label or "", rest = string.format("%s● %-8s\27[0m %-12s \27[2m%s\27[0m", COLOR[state] or "\27[1;31m", state, p.effective_app or p.app, (tabs[b.window_id] or "") .. (#titles > 0 and "  ⏳ " .. table.concat(titles, ", ") or "")) }
+        session = s.label or "", color = COLOR[state] or "\27[1;31m", rest = string.format("%s%-8s\27[0m %-12s \27[2m%s\27[0m", COLOR[state] or "\27[1;31m", state, p.effective_app or p.app, (tabs[b.window_id] or "") .. (#titles > 0 and "  ⏳ " .. table.concat(titles, ", ") or "")) }
     end
   end
 end
 table.sort(out, function(a, b) return a.at > b.at end)
 for i, e in ipairs(out) do
-  out[i] = e.ids .. "\t  \27[1m" .. e.session .. "\27[0m" .. string.rep(" ", width - len(e.session) + 2) .. e.rest
+  out[i] = e.ids .. "\t" .. e.color .. "●\27[0m " .. e.session .. string.rep(" ", width - len(e.session) + 2) .. e.rest
 end
 return table.concat(out, "\n")

@@ -110,7 +110,7 @@ direnv allow                     # a repo's OWN .envrc runs only after this (nev
 | `prefix+u` | **Undo close** (`client.undo_close`): reopen the most recently closed pane, tab, or session |
 | `prefix+Shift+P` | **Open Listening Port**: scans every Rex pane for listening TCP ports (dev servers) and opens `http://localhost:<port>` |
 | `prefix+w` | Session picker (`quick-terminal` is hidden) |
-| `prefix+/` | Per-tab scratch terminal (detaches on hide) |
+| `prefix+/` | Per-tab scratch terminal, a pane across the bottom (detaches on hide) |
 | `prefix+y` | Copy last command output (backed by OSC 133 semantic prompt marks in Zsh) |
 
 ---

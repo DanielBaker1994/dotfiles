@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pick.sh: what Rex prefix+w/n/a need outside init.lua.
+# pick.sh: what Rex prefix+w/n need outside init.lua.
 #   pick.sh --refresh                 sync ~/jira into zoxide + ~/external/sesh-created.toml and save prefix+w's rows (--rows prints them)
 #   pick.sh --dismiss-ask KIND NAME PATH [MENU]  prefix+w ^d: close a live session / hide a row, and ask whether to forget it too (--dismiss: no question)
 #   pick.sh --forget KIND NAME PATH   take it out of zoxide and the sesh TOMLs (the folder itself is never touched)
@@ -10,7 +10,6 @@
 #                                     then worktrees y/n + repos in the same popup, then --new
 #   pick.sh --new CLIENT NAME [REPO…] existing/new path as-is, or ~/jira/NAME (Twigly worktrees with REPOs), open it
 #   pick.sh --suggest QUERY | --default-name | --resolve KEY QUERY KIND VALUE SHOWN | --expand-path INPUT   (rex/test_newsession.sh)
-#   pick.sh --agents CLIENT           prefix+a: panes reporting a program status (Claude…) in every session; enter jumps there
 # Showing a session = `rex -C CLIENT do session.select` (Rex Settings > General > Remote Control on; setup.sh checks it).
 # prefix+n settings (~/external/dotfiles.toml): worktree_on_create, new-session-default (strftime pattern, default %Y_%m_%d + _{a-z}).
 # Bansho tickets: any *jira*/*ticket*/*issue* *.json under ~/.config/bansho (or $BANSHO_DIR) holding objects with a Jira "key" + "summary".
@@ -277,27 +276,6 @@ new_session() {
     open_entry "$client" "$name" "$path"
 }
 
-# agent rows (rex/agents.lua: one server-side script, not a rex call per pane)
-agent_rows() { rex do "${self%/*}/agents.lua" --json 2>>"$log" | jq -r '.'; }
-
-agents() {
-    local client=${1:-} sock=${2:-} pick fzf_extra=()
-    if [ -n "$sock" ]; then
-        mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
-        rm -f "$sock"
-        trap 'rm -f "$sock"' EXIT
-        fzf_extra+=(--listen-unsafe="$sock")
-    fi
-    pick="$(agent_rows | FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse \
-        "${fzf_extra[@]}" \
-        --delimiter=$'\t' --with-nth=5 --prompt='🤖 ' --border-label=' agents ' \
-        --header='enter jump · esc close · ^n/^p move' --bind 'ctrl-n:down,ctrl-p:up')" || exit 0
-    rex ${client:+-C "$client"} do session.select session_id="$(cut -f2 <<<"$pick")" window_id="$(cut -f4 <<<"$pick")" >/dev/null 2>&1 ||
-        fail "could not show that session"
-    rex focus -s "$(cut -f2 <<<"$pick")" "$(cut -f3 <<<"$pick")" >/dev/null 2>&1
-    say "agent $(cut -f3 <<<"$pick")"
-}
-
 # ============================================================ prefix+n: new session prompt
 WT="${self%/*}/../bash/worktree.sh"
 settings="$HOME/external/dotfiles.toml"
@@ -500,8 +478,6 @@ newprompt() {
 }
 
 case "${1:-}" in
-    --agents) shift; agents "$@"; exit ;;
-    --agent-rows) agent_rows; exit ;;
     --refresh) refresh; exit ;;
     --dismiss) shift; dismiss_entry "$@"; exit ;;
     --dismiss-ask) shift; ASK=1 dismiss_entry "$@"; exit ;;
@@ -518,6 +494,6 @@ case "${1:-}" in
     --header) new_header "${2:-}"; exit ;;
     --footer) new_footer; exit ;;
     --wt-flip) if "$WT" --state | grep -q '^on'; then "$WT" --set false; else "$WT" --set true; fi; exit ;;
-    -h|--help) sed -n '2,18p' "$self"; exit ;;
+    -h|--help) sed -n '2,16p' "$self"; exit ;;
 esac
 fail "unknown argument: ${1:-none} (--help)"
