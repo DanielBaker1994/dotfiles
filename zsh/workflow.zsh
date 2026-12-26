@@ -30,9 +30,9 @@ ff() {
     read -r line file < <(_wf_fn_loc "$fn" 2>/dev/null || true)
 
     if (( $+commands[bat] )); then
-        whence -f "$fn" | bat --no-pager --language bash --style=plain
+        whence -f -- "$fn" | bat --no-pager --language bash --style=plain
     else
-        whence -f "$fn"
+        whence -f -- "$fn"
     fi
     echo
     if [[ -n "$file" && -n "$line" ]]; then
@@ -58,7 +58,7 @@ fs() {
         # esac
         read -r line _ < <(_wf_fn_loc "$fn" 2>/dev/null || echo "1")
         {
-            whence -f "$fn"
+            whence -f -- "$fn"
             echo
             echo "vim +$line $file"
         } >"$dir/$fn"

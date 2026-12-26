@@ -10,7 +10,7 @@ ff() {
         echo "usage: ff <function-name>" >&2
         return 1
     fi
-    if ! declare -f "$fn" >/dev/null 2>&1; then
+    if ! declare -f -- "$fn" >/dev/null 2>&1; then
         echo "ff: '$fn' is not a shell function" >&2
         return 1
     fi
@@ -25,9 +25,9 @@ ff() {
     # bat for highlighted output when available (aliases don't expand inside
     # functions, and --no-pager keeps it inline); plain declare -f otherwise.
     if command -v bat >/dev/null 2>&1; then
-        declare -f "$fn" | bat --no-pager --language bash --style=plain
+        declare -f -- "$fn" | bat --no-pager --language bash --style=plain
     else
-        declare -f "$fn"
+        declare -f -- "$fn"
     fi
     echo
     if [[ -n "${file:-}" && -n "${line:-}" ]]; then
@@ -56,7 +56,7 @@ fs() {
         #     *) continue ;;
         # esac
         {
-            declare -f "$fn"
+            declare -f -- "$fn"
             echo
             echo "vim +$line $file"
         } >"$dir/$fn"
