@@ -348,9 +348,6 @@ zoxide_sesh() {
     } | awk -F'\t' '!seen[$1]++'
 }
 
-# folder_tag NAME BASE: how the prompt describes a ~/jira folder that is already there
-folder_tag() { if grep -qxF -e "open	$1" -e "dir	$2/$1" "$DISMISSED" 2>/dev/null; then echo "exists, hidden in prefix+w"; else echo "exists"; fi; }
-
 # camel WORDS [MAX]: "Fix the login page" -> fixTheLoginPage (first MAX words)
 camel() {
     local w out="" n=0 words
@@ -377,7 +374,14 @@ folder_name() {
     else printf '%s' "${q// /-}"; fi
 }
 
+# near PART: stdin paths whose last folder starts with PART, then (3+ letters only) those with PART inside it; any case
+near() {
+    awk -F'\t' -v q="$(lower "$1")" '{ v = tolower($1); sub(/\/+$/, "", v); sub(/.*\//, "", v); i = index(v, q)
+        if (q == "" || i == 1) print; else if (i && length(q) > 2) r[++n] = $0 } END { for (i = 1; i <= n; i++) print r[i] }'
+}
+
 # suggest QUERY: rows "KIND<tab>FOLDER<tab>SHOWN<tab>COMPLETION<tab>QUERY"; ⏎ uses FOLDER of the highlighted row, tab types COMPLETION.
+# Folders dismissed in prefix+w are left out unless typed in full. ~/jira/NAME = NAME without the /tmp row; ~/NAME = what completes it, then NAME.
 # KIND = new | exists. A name: ~/jira/NAME, /tmp/<date>-NAME, tickets, then folders you have. A path: itself and what completes it.
 suggest() {
     local q=$1
@@ -387,14 +391,17 @@ suggest() {
 }
 
 suggest_rows() {
-    local q=$1 base b name line title dir part fsdir disp target key H=$HOME
+    local q=$1 base b name line title dir part fsdir disp target key pre="" tmp=1 H=$HOME; local -A gone=()
     base=$(jira_base); b=${base/#"$H"/$TILDE}
     row() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"; }
-    old() { row exists "$b/$1" "$(folder_tag "$1" "$base")" "$1"; }
+    while IFS= read -r line; do gone[$line]=1; done < <(cat "$DISMISSED" 2>/dev/null)
+    hidden() { [ -n "${gone["dir	$1"]:-}" ] || { [ "${1%/*}" = "$base" ] && [ -n "${gone["open	${1##*/}"]:-}" ]; }; }   # full path
+    old() { hidden "$base/$1" || row exists "$b/$1" exists "$pre$1"; }
     has_folder() { [ -d "$base/$1" ] || compgen -G "$base/$1-*" >/dev/null; }
-    from_ticket() { local n; n=$1-$(camel "$2" 6); n=${n%-}; row new "$b/$n" "new, ticket: ${2:0:40}" "$n"; }
+    from_ticket() { local n; n=$1-$(camel "$2" 6); n=${n%-}; row new "$b/$n" "new, ticket: ${2:0:40}" "$pre$n"; }
     q=${q#"${q%%[![:space:]]*}"}
 
+    [[ $q == tmp/* && ! -d $H/tmp ]] && q=/$q
     if is_path "$q"; then
         case $q in "~"|.|..) q+=/ ;; esac
         target=$(expand_path "$q"); dir=${q%/*}/; part=${q##*/}
@@ -403,14 +410,24 @@ suggest_rows() {
             /*|./*|../*) fsdir=$dir; disp=$dir ;;
             *)           if [ -d "$PWD/$dir" ] && [ "$PWD" != "$H" ]; then fsdir=$PWD/$dir; disp=$dir; else fsdir=$H/$dir; disp="~/$dir"; fi ;;
         esac
+        if [ -n "$part" ] && [ "${target%/*}" = "$base" ]; then q=$part pre=$disp tmp=""; fi
+    fi
+    if is_path "$q"; then
         [ -d "$target" ] && row exists "$disp$part" exists "$disp$part${part:+/}"
-        # under ~/jira and /tmp you mostly make things: the new folder goes first there, elsewhere what exists does
-        [[ ! -e $target && ( ${target%/*} == "$base" || $target == /tmp/* ) ]] && row new "$disp$part" new "$disp$part"
+        # under ~/jira and /tmp you mostly make things: the new folder goes first there (~/jira: below), elsewhere what exists does
+        [[ ! -e $target && $target == /tmp/* ]] && row new "$disp$part" new "$disp$part"
         [ -d "$fsdir" ] && (
             shopt -s nullglob; [[ $part == .* ]] && shopt -s dotglob
             for line in "$fsdir"*/; do line=${line%/}; printf '%s\n' "${line##*/}"; done
-        ) | sort -f | filt "$part" | head -40 | while IFS= read -r line; do row exists "$disp$line" exists "$disp$line/"; done
-        zoxide_sesh "$disp$part" | while IFS=$'\t' read -r line _; do [ -d "${line/#\~/$H}" ] && row exists "${line%/}" exists "$line"; done
+        ) | sort -f | near "$part" | head -40 | while IFS= read -r line; do
+            hidden "$(norm_path "$fsdir")/$line" || row exists "$disp$line" exists "$disp$line/"; done
+        zoxide_sesh "$disp$part" | while IFS=$'\t' read -r line _; do
+            [ -d "${line/#\~/$H}" ] && ! hidden "$(norm_path "$line")" && row exists "${line%/}" exists "$line"; done
+        if [ "$fsdir" = "$H/" ] && [ -n "$part" ] && [ ! -e "$target" ]; then   # ~/NAME: maybe just NAME was meant
+            name=$(folder_name "$part"); line="/tmp/$(date +%Y_%m_%d)-$name"
+            if [ -d "$base/$name" ]; then row exists "$b/$name" exists "$b/$name"; else row new "$b/$name" new "$b/$name"; fi
+            [ -d "$line" ] || row new "$line" "new, temporary" "$line"
+        fi
         [ -e "$target" ] || row new "$disp$part" new "$disp$part"
         return 0
     fi
@@ -425,13 +442,14 @@ suggest_rows() {
         ls -1tp "$base" 2>/dev/null | sed -n 's#/$##p' | grep -E "^$name(-|\$)" | while IFS= read -r line; do old "$line"; done
         has_folder "$name" || tickets | awk -F'\t' -v k="$name" '$1 == k' | while IFS=$'\t' read -r key title; do from_ticket "$key" "$title"; done
     fi
-    if [ -d "$base/$name" ]; then old "$name"; else row new "$b/$name" new "$name"; fi
+    if [ -d "$base/$name" ]; then row exists "$b/$name" exists "$pre$name"; else row new "$b/$name" new "$pre$name"; fi
     line="/tmp/$(date +%Y_%m_%d)-$name"
-    if [ -d "$line" ]; then row exists "$line" "exists, temporary" "$line"; else row new "$line" "new, temporary" "$line"; fi
+    if [ -z "$tmp" ]; then :
+    elif [ -d "$line" ]; then row exists "$line" "exists, temporary" "$line"; else row new "$line" "new, temporary" "$line"; fi
     tickets | filt "$q" | while IFS=$'\t' read -r key title; do has_folder "$key" || from_ticket "$key" "$title"; done | head -15
-    ls -1tp "$base" 2>/dev/null | sed -n 's#/$##p' | filt "$q" | head -15 | while IFS= read -r line; do old "$line"; done
-    zoxide_sesh "$q" | while IFS=$'\t' read -r line _; do
-        [[ $line != "$b/"* && -d ${line/#\~/$H} ]] && row exists "${line%/}" exists "$line"; done
+    ls -1tp "$base" 2>/dev/null | sed -n 's#/$##p' | near "$q" | head -15 | while IFS= read -r line; do old "$line"; done
+    [ -n "$tmp" ] && zoxide_sesh "$q" | near "$q" | while IFS=$'\t' read -r line _; do
+        [[ $line != "$b/"* && -d ${line/#\~/$H} ]] && ! hidden "$(norm_path "$line")" && row exists "${line%/}" exists "$line"; done
     return 0
 }
 

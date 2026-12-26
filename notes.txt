@@ -36,7 +36,7 @@ worktree PAY-1234 ~/src/twigly        # no questions
 
 Script: `bash/worktree.sh` (needs Twigly.app; repo list from `~/external/twigly.toml`).
 Rex prefix+n opens a popup (`rex/pick.sh --newprompt`: fzf as a readline editor; the list shows the exact folders ⏎ can make or open, highlighted = what you get:
-`~/jira/NAME`, `/tmp/<date>-NAME` (throwaway, never saved), Jira tickets from Bansho as `KEY-titleInCamelCase`, then folders you have; "APPLE-1732 fix login" becomes `APPLE-1732-fixLogin`;
+`~/jira/NAME`, `/tmp/<date>-NAME` (throwaway, never saved), Jira tickets from Bansho as `KEY-titleInCamelCase`, then folders you have (dismissed ones left out); `~/jira/P` = the same without /tmp, `~/P` = what completes it, then as `P`; "APPLE-1732 fix login" becomes `APPLE-1732-fixLogin`;
 tab/^y completes (tab on an empty box goes on to prefix+w), empty ⏎ = `~/jira/YYYY_MM_DD_{a-z}`, pattern `new-session-default` in dotfiles.toml; `rex/test_newsession.sh`)
 that names the new session and says whether it makes worktrees too; unset it asks y/n once
 (saved as `worktree_on_create` in `~/external/dotfiles.toml`; env `WORKTREE_ON_CREATE` wins; palette
