@@ -1,5 +1,5 @@
--- popups.lua: prefix+w / prefix+a close when they lose focus (click another pane, change tab). Usage: started by init.lua; by hand: rex do --all ~/.dotfiles/rex/popups.lua
-local POPUP = { sessions = true, agents = true } -- block labels, set by menu_popup
+-- popups.lua: prefix+w / prefix+a / prefix+n close when they lose focus (click another pane, change tab). Usage: started by init.lua; by hand: rex do --all ~/.dotfiles/rex/popups.lua
+local POPUP = { sessions = true, agents = true, ["new session"] = true } -- block labels, set in init.lua
 local seen = {} -- popups that had focus: one still being opened must not be closed
 
 rex.on("session_view_changed", function(ctx)

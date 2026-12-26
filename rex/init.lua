@@ -450,13 +450,18 @@ local function sidebar_width()
   return tonumber(v("sidebarWidth")) or 0
 end
 
+-- bounds for a popup of WF x HF (shares of the tab) in the middle of the whole app window; WIDTH = the tab in points, if known
+local function centred(ctx, wf, hf, width)
+  if not width then local cols, _, col_pt = window_size(ctx); width = cols * col_pt end
+  return { math.max((1 - wf) / 2 - sidebar_width() / 2 / width, 0), (1 - hf) / 2, wf, hf }
+end
+
 -- popup in the middle of the app window, just big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls
 local function fit_bounds(ctx, cols, rows)
   local win_cols, win_rows, col_pt = window_size(ctx)
   local wf = math.min((cols + 6) / win_cols, 0.90) -- fzf's pointer + scrollbar columns, frame
   local hf = math.min((rows + 4) / win_rows, 0.84) -- fzf's prompt, count and header lines, frame
-  local left = (1 - wf) / 2 - sidebar_width() / 2 / (win_cols * col_pt)
-  return { math.max(left, 0), (1 - hf) / 2, wf, hf }
+  return centred(ctx, wf, hf, win_cols * col_pt)
 end
 
 -- characters shown: no colours, UTF-8 counted once, ⏳ is two wide
@@ -467,14 +472,15 @@ end
 
 -- The one list popup behind prefix+w and prefix+a: same keys, look, place and size rule. A new list = a call to menu_popup.
 -- Rows are "KIND<tab>A<tab>B<tab>C<tab>SHOWN"; what ⏎ does per KIND is the `case` below. Empty query: list order; typing: best match first.
--- tab opens the other list in its place (its action, told the client and which popup to close); popups.lua closes it when it loses focus.
--- args: $1=fzf $2=menu_tsv $3=client $4=bash $5=pick_sh $6=rex_dir $7=header $8=1 when ^d dismisses $9=action for tab $10=sock
+-- tab / shift+tab open the next / previous popup of TAB_ORDER in its place (its action, told the client and which popup to close); popups.lua closes it when it loses focus.
+-- args: $1=fzf $2=menu_tsv $3=client $4=bash $5=pick_sh $6=rex_dir $7=header $8=1 when ^d dismisses $9=action for tab $10=for shift+tab $11=sock
 local MENU_SH = [[
-fzf="$1"; menu="$2"; client="$3"; bash="$4"; pick_sh="$5"; rex_dir="$6"; header="$7"; dismiss="$8"; other="$9"; sock="${10:-}"
+fzf="$1"; menu="$2"; client="$3"; bash="$4"; pick_sh="$5"; rex_dir="$6"; header="$7"; dismiss="$8"; next="$9"; prev="${10}"; sock="${11:-}"
 PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$rex_dir"
-export client other
+export client next prev
 # HUP ignored: this popup is closed while the switch is still running
-set -- --bind "tab,btab:execute-silent((trap '' HUP; exec rex do \"\$other\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)"
+set -- --bind "btab:execute-silent((trap '' HUP; exec rex do \"\$prev\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)" \
+  --bind "tab:execute-silent((trap '' HUP; exec rex do \"\$next\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)"
 [ -z "$dismiss" ] || set -- "$@" --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')"
 if [ -n "$sock" ]; then
   mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
@@ -496,7 +502,15 @@ case "$kind" in
 esac || { printf '\nCould not open that row (any key closes)'; "$bash" -c 'read -rsn1'; }
 ]]
 
--- menu_popup(ctx, args, {kind, lines, header, other = action for tab, dismiss}): saves the rows, sizes the popup to them, shows it (warm pane when there is one)
+-- tab goes prefix+w -> prefix+a -> prefix+n -> prefix+w; shift+tab the other way
+local TAB_ORDER = { pick_session = { "pick_agent", "new_session" }, pick_agent = { "new_session", "pick_session" }, new_session = { "pick_session", "pick_agent" } }
+
+-- opened with tab from another popup: that one goes away
+local function close_from(ctx, args)
+  if args and args.from then rex.call("block.close", { session_id = ctx.session_id, block_id = args.from }) end
+end
+
+-- menu_popup(ctx, args, {kind, lines, header, action = its own name, dismiss}): saves the rows, sizes the popup to them, shows it (warm pane when there is one)
 local function menu_popup(ctx, args, o)
   local kind, lines, header, client = o.kind, o.lines, o.header, args and args.client or ctx.client_id or ""
   local menu = HOME .. "/Library/Caches/dotfiles/" .. kind .. "-menu.tsv"
@@ -511,10 +525,10 @@ local function menu_popup(ctx, args, o)
   warm_fzf_popup(ctx, kind, kind, fit_bounds(ctx, cols, #lines),
     function(sock)
       return { "/bin/sh", "-c", MENU_SH, "sh", FZF, menu, client, BASH, PICK, REX_DIR, header,
-        o.dismiss and "1" or "", o.other, sock }
+        o.dismiss and "1" or "", TAB_ORDER[o.action][1], TAB_ORDER[o.action][2], sock }
     end,
     "reload(cat '" .. menu .. "')")
-  if args and args.from then rex.call("block.close", { session_id = ctx.session_id, block_id = args.from }) end
+  close_from(ctx, args)
 end
 
 action{
@@ -523,7 +537,7 @@ action{
   run = function(ctx, args)
     local lines = session_rows(ctx.session_id)
     rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
-    menu_popup(ctx, args, { kind = "sessions", lines = lines, header = "⏎ open · ⇥ agents · ^d close/remove · esc", other = "pick_agent", dismiss = true })
+    menu_popup(ctx, args, { kind = "sessions", lines = lines, header = "⏎ open · ⇥ agents · ^d close/remove · esc", action = "pick_session", dismiss = true })
   end,
 }
 
@@ -532,11 +546,12 @@ action{
 action{
   name = "new_session",
   title = "New Named Session",
-  run = function(ctx)
-    local client = ctx.client_id or ""
-    warm_fzf_popup(ctx, "newprompt", "new session", { 0.25, 0.15, 0.5, 0.7 },
-      function(sock) return { PICK, "--newprompt", client, sock } end,
+  run = function(ctx, args)
+    local client = args and args.client or ctx.client_id or ""
+    warm_fzf_popup(ctx, "newprompt", "new session", centred(ctx, 0.5, 0.7), -- fixed size: its list changes with every key
+      function(sock) return { PICK, "--newprompt", client, sock, TAB_ORDER.new_session[1], TAB_ORDER.new_session[2] } end,
       "reload('" .. PICK .. "' --suggest {q})+transform-header('" .. PICK .. "' --header)")
+    close_from(ctx, args)
   end,
 }
 
@@ -965,7 +980,7 @@ action{ name = "pick_agent", title = "Pick Agent Pane",
   run = function(ctx, args)
     local lines = {}
     for l in dofile(DOT .. "/rex/agents.lua"):gmatch("[^\n]+") do lines[#lines + 1] = l end
-    menu_popup(ctx, args, { kind = "agents", lines = lines, header = "⏎ jump · ⇥ sessions · esc", other = "pick_session" })
+    menu_popup(ctx, args, { kind = "agents", lines = lines, header = "⏎ jump · ⇥ new session · esc", action = "pick_agent" })
   end }
 rex.bind("ctrl+b>a", "pick_agent")
 
@@ -1104,7 +1119,7 @@ rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-group.pi
 -- event scripts that listen to every session (rex.on only works under `rex do`, never in this file);
 -- each is restarted on every config load to pick up changes.
 -- pid file, not pkill -f: a pattern would also kill any shell whose command line mentions the script
---   tabs.lua: tab numbers + folder labels; popups.lua: prefix+w/a close when they lose focus
+--   tabs.lua: tab numbers + folder labels; popups.lua: prefix+w/a/n close when they lose focus
 for _, name in ipairs({ "tabs", "popups" }) do
   rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-$1.pid"; mkdir -p "${p%/*}"; '
     .. '[ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; echo $$ > "$p"; exec rex do --all "$2"', "sh", name, DOT .. "/rex/" .. name .. ".lua" },

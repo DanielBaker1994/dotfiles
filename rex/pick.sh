@@ -265,6 +265,9 @@ expand_path() {
     esac
 }
 
+# keep_popup: from here on clicking away no longer closes this popup (popups.lua goes by its label); closing it would kill half-made worktrees
+keep_popup() { [ -z "${REX_BLOCK:-}" ] || rex do -e 'rex.session.set_block_label{ block_id = rex.block_id, label = "creating session" }' >/dev/null 2>&1 || true; }
+
 # new CLIENT NAME [REPO…]: file path (existing or new dir) as-is; plain name -> ~/jira/NAME (with Twigly worktrees when REPOs are given)
 new_session() {
     local client=$1 input=$2 path name dir
@@ -415,7 +418,7 @@ new_header() {
     if [ -n "$q" ] && is_path "$q"; then
         target=$(expand_path "$q")
         if [[ $target != "$base" && $target != "$base/"* ]]; then
-            printf 'path → %s · %s⚠ worktrees not configured outside %s%s\n⏎ create · tab/^y complete · ⌥⏎ as typed · ^w word · esc' \
+            printf 'path → %s · %s⚠ worktrees not configured outside %s%s\n⏎ create · ⇥ sessions, or complete what you typed · ⌥⏎ as typed · esc' \
                 "${target/#"$HOME"/$TILDE}" "${B}${Y}" "$bdisp" "$N"
             return
         fi
@@ -427,7 +430,7 @@ new_header() {
         *)    wt_badge="${B}${Y}ASK${N}" ;;
     esac
     [[ $st == *" env" ]] && src='env, '
-    printf 'empty ⏎ → %s/%s · worktrees: %s %s(%s^t flips)%s\n⏎ create · tab/^y complete · ⌥⏎ as typed · ^w word · esc' \
+    printf 'empty ⏎ → %s/%s · worktrees: %s %s(%s^t flips)%s\n⏎ create · ⇥ sessions, or complete what you typed · ⌥⏎ as typed · esc' \
         "$bdisp" "$(default_name)" "$wt_badge" "$D" "$src" "$N"
 }
 
@@ -437,9 +440,9 @@ new_footer() {
 
 fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
 
-# newprompt CLIENT [SOCK]: name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
+# newprompt CLIENT [SOCK] [NEXT PREV]: tab on an empty box = action NEXT (else complete), shift+tab = PREV; name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
 newprompt() {
-    local client=$1 sock=${2:-} out rc q key sel kind val shown input target state yes repos=() r base fzf_extra=()
+    local client=$1 sock=${2:-} next=${3:-pick_session} prev=${4:-pick_agent} out rc q key sel kind val shown input target state yes repos=() r base fzf_extra=()
     if [ -n "$sock" ]; then
         mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
         rm -f "$sock"
@@ -447,14 +450,15 @@ newprompt() {
         fzf_extra+=(--listen-unsafe="$sock")
     fi
     export NEW_BASE; NEW_BASE=$(jira_base); base=$NEW_BASE
-    local complete_bind="transform-query([ -n {2} ] && printf %s {2} || printf %s \"\$FZF_QUERY\")+reload('$self' --suggest {q})+transform-header('$self' --header {q})"
+    local go="(trap '' HUP; exec rex do %s client='$client' from='${REX_BLOCK:-}') >/dev/null 2>&1 &" complete_bind="transform-query([ -n {2} ] && printf %s {2} || printf %s \"\$FZF_QUERY\")+reload('$self' --suggest {q})+transform-header('$self' --header {q})"
     out=$(suggest '' | fzfq "${fzf_extra[@]}" --disabled --print-query --expect=alt-enter --delimiter=$'\t' --with-nth=3 \
         --prompt='✚ ' --ghost='name (→ ~/jira/) or path (~/…)' --border-label=' new session ' \
         --header="$(new_header)" --footer="$(new_footer)" \
         --bind 'ctrl-n:down,ctrl-p:up,ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line' \
         --bind 'ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
         --bind "change:reload('$self' --suggest {q})+transform-header('$self' --header {q})" \
-        --bind "tab:$complete_bind" \
+        --bind "tab:transform:if [ -n \"\$FZF_QUERY\" ]; then echo 'trigger(ctrl-y)'; else ${go/\%s/$next} fi" \
+        --bind "btab:execute-silent:${go/\%s/$prev}" \
         --bind "ctrl-y:$complete_bind" \
         --bind "ctrl-t:execute-silent('$self' --wt-flip)+transform-header('$self' --header {q})")
     rc=$?
@@ -469,7 +473,7 @@ newprompt() {
     target=$(expand_path "$input")
     say "prompt: query='$q' key='$key' pick='$val' -> $input ($target)"
     if [ -d "$target" ] || is_path "$input"; then   # existing dir or explicit path (existing or new): open/create directly
-        new_session "$client" "$input"; return
+        keep_popup; new_session "$client" "$input"; return
     fi
     state=$("$WT" --state)
     if [ "$state" = ask ]; then
@@ -485,6 +489,7 @@ newprompt() {
             --bind 'load:select-all,space:toggle+down,tab:toggle+down,ctrl-a:toggle-all,ctrl-n:down,ctrl-p:up') || exit 0
         while IFS= read -r r; do [ -n "$r" ] && repos+=("$r"); done <<<"$out"
     fi
+    keep_popup
     new_session "$client" "$input" ${repos[@]+"${repos[@]}"}
 }
 
@@ -496,7 +501,7 @@ case "${1:-}" in
     --sync-jira) sync_jira; exit ;;
     --open) shift; open_entry "$@"; exit ;;
     --new) shift; new_session "$@"; exit ;;
-    --newprompt) shift; newprompt "${1:-}" "${2:-}"; exit ;;
+    --newprompt) shift; newprompt "$@"; exit ;;
     --suggest) suggest "${2:-}"; exit ;;
     --default-name) default_name; exit ;;
     --resolve) shift; resolve "$@"; exit ;;
