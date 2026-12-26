@@ -48,12 +48,13 @@ fs() {
     shopt -q extdebug && had=1
     shopt -s extdebug # declare -F reports file/line only with extdebug
     while read -r _ _ fn; do
-        [[ $fn == _* ]] && continue
+        [[ $fn == _* || $fn == */* ]] && continue
         read -r _ line file < <(declare -F "$fn")
-        case $file in # only ours: skip library functions (fzf, zoxide, ...)
-            "$HOME"/.bashrc | "$HOME"/.bash_profile | "$HOME"/.dotfiles/* | "$HOME"/external/* | "$HOME"/home_server/*) ;;
-            *) continue ;;
-        esac
+        # only our files (off for now: fs lists every function)
+        # le in # only ours: skip library functions (fzf, zoxide, ...)
+        #     "$HOME"/.bashrc | "$HOME"/.bash_profile | "$HOME"/.dotfiles/* | "$HOME"/external/* | "$HOME"/home_server/*) ;;
+        #     *) continue ;;
+        # esac
         {
             declare -f "$fn"
             echo
@@ -63,7 +64,7 @@ fs() {
     ((had)) || shopt -u extdebug
     sel=$(cd "$dir" && command ls | fzf --expect=ctrl-o --prompt='function> ' \
         --border-label=' ⏎ print · ^o nvim ' --border-label-pos=3:bottom --preview-window='right:65%,<50(down,50%)' \
-        --preview 'bat --color=always --language bash --style=plain --paging=never {} 2>/dev/null || cat {}')
+        --preview 'bat --color=always --language bash --style=plain --paging=never ./{} 2>/dev/null || cat ./{}')
     rm -rf "$dir"
     key=$(sed -n 1p <<<"$sel")
     fn=$(sed -n 2p <<<"$sel")

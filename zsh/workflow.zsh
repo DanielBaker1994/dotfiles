@@ -49,12 +49,13 @@ fs() {
     local dir fn line file sel key
     dir=$(mktemp -d) || return
     for fn in "${(@ok)functions}"; do
-        [[ $fn == _* ]] && continue
+        [[ $fn == _* || $fn == */* ]] && continue
         file="${functions_source[$fn]:-}"
-        case $file in
-            "$HOME"/.zshrc | "$HOME"/.zprofile | "$HOME"/.dotfiles/* | "$HOME"/external/* | "$HOME"/src/home_server/*) ;;
-            *) continue ;;
-        esac
+        # only our files (off for now: fs lists every function)
+        # case $file in
+        #     "$HOME"/.zshrc | "$HOME"/.zprofile | "$HOME"/.dotfiles/* | "$HOME"/external/* | "$HOME"/src/home_server/*) ;;
+        #     *) continue ;;
+        # esac
         read -r line _ < <(_wf_fn_loc "$fn" 2>/dev/null || echo "1")
         {
             whence -f "$fn"
@@ -64,7 +65,7 @@ fs() {
     done
     sel=$(cd "$dir" && command ls | fzf --expect=ctrl-o --prompt='function> ' \
         --border-label=' ⏎ to prompt · ^o nvim ' --border-label-pos=3:bottom --preview-window='right:65%,<50(down,50%)' \
-        --preview 'bat --color=always --language bash --style=plain --paging=never {} 2>/dev/null || cat {}')
+        --preview 'bat --color=always --language bash --style=plain --paging=never ./{} 2>/dev/null || cat ./{}')
     rm -rf "$dir"
     key=$(sed -n 1p <<<"$sel")
     fn=$(sed -n 2p <<<"$sel")

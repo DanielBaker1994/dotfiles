@@ -52,7 +52,7 @@ ssh() {
 unalias f 2>/dev/null
 f() {
     local sel
-    sel=$(fzf --preview '~/.dotfiles/bash/preview.sh {}' --bind 'ctrl-y:execute(~/.dotfiles/bash/copy.sh --path {})+abort') || return
+    sel=$(fzf --preview '~/.dotfiles/bash/preview.sh {}' --bind 'ctrl-o:accept,ctrl-y:execute(~/.dotfiles/bash/copy.sh --path {})+abort') || return
     nvim "$PWD/$sel"
 }
 

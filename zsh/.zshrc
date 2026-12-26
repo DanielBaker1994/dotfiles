@@ -99,10 +99,10 @@ unalias f 2>/dev/null
 f() {
     local sel
     sel=$(fzf \
-        --border-label=' ⏎ nvim · ^y copy path ' --border-label-pos=3:bottom \
+        --border-label=' ⏎ ^o nvim · ^y copy path ' --border-label-pos=3:bottom \
         --preview '~/.dotfiles/bash/preview.sh {}' \
         --preview-window='right:55%,<50(down,50%)' \
-        --bind 'ctrl-y:execute-silent(~/.dotfiles/bash/copy.sh --path {})') || return
+        --bind 'ctrl-o:accept,ctrl-y:execute-silent(~/.dotfiles/bash/copy.sh --path {})') || return
     nvim "$PWD/${sel#./}"
 }
 
