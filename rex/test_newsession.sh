@@ -28,32 +28,40 @@ printf 'new-session-default = "wk%%V"  # pattern\n' >"$HOME/external/dotfiles.to
 eq "new-session-default pattern" "$("$PICK" --default-name)" "wk$(date +%V)_a"
 rm "$HOME/external/dotfiles.toml"
 
-out=$(s ""); first=$(head -1 <<<"$out" | cut -f1,2)
-eq "empty query: default row first" "$first" "$(printf 'default\t%s' "$("$PICK" --default-name)")"
-lacks "empty query: no existing folders" "$out" $'jira\t'
-has "typing finds an existing folder" "$(s "PAY-1")" "exists"
+folders() { s "$1" | cut -f2; }
+first() { folders "$1" | head -1; }
+line() { s "$1" | awk -F'\t' -v v="$2" '$2 == v { gsub(/\033\[[0-9;]*m/, "", $3); sub(/^ *[^ ]+ +/, "", $3); print $1 ": " $3 }'; }
+d8=$(date +%Y_%m_%d)
+eq "empty box: default folder first" "$(first "")" "~/jira/$("$PICK" --default-name)"
+lacks "empty box: no existing folders" "$(s "")" $'exists\t'
+has "empty box: open tickets, named after their title" "$(folders "")" "~/jira/APP-77-darkMode"
+lacks "done tickets are skipped" "$(s "")" "OPS-9"
+eq "a name: ~/jira first, /tmp second" "$(folders abcdef)" $'~/jira/abcdef\n/tmp/'"${d8}-abcdef"
+eq "the /tmp row says temporary" "$(line abcdef "/tmp/${d8}-abcdef")" "new: new, temporary"
+eq "a ticket name is kept as typed" "$(first APPLE-1732-workRelatedTaskNameHere)" "~/jira/APPLE-1732-workRelatedTaskNameHere"
+eq "ticket + words = camelCase" "$(first "APPLE-1732 Fix the login page")" "~/jira/APPLE-1732-fixTheLoginPage"
+eq "known project in lower case is upper-cased" "$(first "pay-9 new thing")" "~/jira/PAY-9-newThing"
+eq "unknown project keeps its case" "$(first "test-1")" "~/jira/test-1"
+eq "spaces in a plain name" "$(first "my idea")" "~/jira/my-idea"
+eq "just the ticket: named after its title" "$(first pay-1234)" "~/jira/PAY-1234-refundFlowBreaks"
+mkdir "$HOME/jira/PAY-1234-mine"
+eq "just the ticket: its folder when there is one" "$(first PAY-1234)" "~/jira/PAY-1234-mine"
+lacks "a ticket with a folder is not offered as new" "$(folders "")" "PAY-1234"; rmdir "$HOME/jira/PAY-1234-mine"
+has "ticket by title" "$(folders dark)" "~/jira/APP-77-darkMode"
+eq "existing folder says so" "$(line PAY-1 "~/jira/PAY-1")" "exists: exists"
 mkdir -p "$HOME/Library/Caches/dotfiles"; printf 'open\tPAY-1\n' >"$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
-has "typing says when it is hidden in prefix+w" "$(s "PAY-1")" "hidden in prefix+w"; rm "$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
-mkdir "$HOME/jira/APP-77"; lacks "a ticket with a folder is not offered as new" "$(s "")" $'ticket\tAPP-77\t'; rmdir "$HOME/jira/APP-77"
-has "empty query lists open tickets" "$out" $'ticket\tAPP-77\t'
-lacks "done tickets are skipped" "$out" "OPS-9"
-out=$(s "pay"); has "ticket by key prefix, case-insens" "$out" $'ticket\tPAY-1234\t'
-eq "jira folder before ticket" "$(head -1 <<<"$out" | cut -f1)" jira
-has "ticket by title" "$(s "dark")" $'ticket\tAPP-77\t'
-lacks "no default row while typing" "$(s "dark")" $'default\t'
-eq "nothing matches" "$(s "zzzz")" ""
-out=$(s "~/work/pro"); has "path completion" "$out" $'dir\t~/work/proj-a/\t'; lacks "path completion filters" "$out" "other"
-has "path completion (second)" "$out" $'dir\t~/work/proj-b/\t'
-has "path substring completion" "$(s "~/work/oj-a")" $'dir\t~/work/proj-a/\t'
-has "path symlink completion" "$(s "~/work/link")" $'dir\t~/work/link-dir/\t'
-has "relative path completion" "$(s "work/pro")" $'dir\t~/work/proj-a/\t'
-has "new dir hint for non-existent path" "$(s "~/work/brand-new")" $'newdir\t~/work/brand-new\t'
-out=$(s "$HOME/work/"); has "absolute path completion" "$out" $'dir\t'"$HOME/work/other/"
-has "sesh folders" "$(s "~/work/proj-b")" $'sesh\t~/work/proj-b/'
-command -v zoxide >/dev/null && has "zoxide folders" "$(s "~/work/proj-a")" $'zoxide\t~/work/proj-a/'
-command -v zoxide >/dev/null && has "zoxide on bare name" "$(s "proj-a")" $'zoxide\t~/work/proj-a/'
-has "~ alone" "$(s "~")" $'dir\t~/\t'
-eq "no tickets dir -> no error" "$(BANSHO_DIR=$T/none s "pay" | cut -f1)" "jira"
+eq "and when it is hidden in prefix+w" "$(line PAY-1 "~/jira/PAY-1")" "exists: exists, hidden in prefix+w"; rm "$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
+eq "path: existing matches, then the new folder" "$(folders "~/work/pro")" $'~/work/proj-a\n~/work/proj-b\n~/work/pro'
+eq "path: a folder itself comes before what is in it" "$(first "~/work/")" "~/work/"
+eq "path under ~/jira: new folder first" "$(first "~/jira/PAY")" "~/jira/PAY"
+has "path substring completion" "$(folders "~/work/oj-a")" "~/work/proj-a"
+has "path symlink completion" "$(folders "~/work/link")" "~/work/link-dir"
+eq "relative path completion" "$(first "work/pro")" "~/work/proj-a"
+has "absolute path completion" "$(folders "$HOME/work/")" "$HOME/work/other"
+command -v zoxide >/dev/null && has "visited folder by name" "$(folders proj-a)" "~/work/proj-a"
+has "~ alone" "$(folders "~")" "~/work"
+eq "no tickets dir -> no error" "$(BANSHO_DIR=$T/none "$PICK" --suggest zz | cut -f2 | head -1)" "~/jira/zz"
+eq "tab types the name, or the path with /" "$(s "~/work/proj-a" | head -1 | cut -f4) $(s abc | head -1 | cut -f4)" "~/work/proj-a/ abc"
 
 ep() { "$PICK" --expand-path "$1"; }
 eq "expand plain name -> ~/jira" "$(ep 'my-task')" "$HOME/jira/my-task"
@@ -63,28 +71,19 @@ eq "expand new dir path (abs)" "$(ep '/tmp/new-dir')" "/tmp/new-dir"
 eq "expand new dir path (rel)" "$(ep 'work/sub/new-dir')" "$HOME/work/sub/new-dir"
 
 r() { "$PICK" --resolve "$@"; }
-eq "empty enter = highlighted default" "$(r '' '' default 2030-01-01 x)" 2030-01-01
-eq "enter on prefix match uses suggestion" "$(r '' 'pa' ticket PAY-1234 'PAY-1234 Refund')" PAY-1234
-eq "enter, ticket matched by title" "$(r '' 'refund' ticket PAY-1234 '  PAY-1234  Refund flow')" PAY-1234
-eq "enter, no match = typed verbatim" "$(r '' 'brand-new' jira alpha alpha)" brand-new
-eq "alt-enter = typed" "$(r alt-enter 'pa' ticket PAY-1234 x)" pa
-eq "alt-enter, empty = default name" "$(r alt-enter '' default "${today}_c" x)" "$("$PICK" --default-name)"
-eq "enter, nothing highlighted = typed" "$(r '' 'foo' '' '' '')" foo
-eq "enter, relative path matches ~/ dir" "$(r '' 'work/pro' dir '~/work/proj-a/' x)" "~/work/proj-a"
-eq "enter, bare name with zoxide row = typed" "$(r '' 'proj-a' zoxide '~/work/proj-a/' x)" proj-a
-eq "typed text is trimmed" "$(r alt-enter '  foo  ' '' '' '')" foo
-eq "trailing / dropped" "$(r '' '~/work/pro' dir '~/work/proj-a/' x)" "~/work/proj-a"
-eq "nothing at all = default name" "$(r '' '' '' '' '')" "$("$PICK" --default-name)"
-has "header names the default" "$("$PICK" --header)" "empty = ~/jira/"
-has "header warns worktrees outside ~/jira" "$("$PICK" --header '~/work/new-dir')" "worktrees not configured outside ~/jira"
-lacks "header no warn for ~/jira path" "$("$PICK" --header '~/jira/PAY-2')" "not configured"
-lacks "header no warn for plain name" "$("$PICK" --header 'PAY-2')" "not configured"
+eq "enter = the highlighted folder" "$(r abc "/tmp/x-abc" abc)" "/tmp/x-abc"
+eq "enter before the list caught up = first row for what is typed" "$(r abcdef "~/jira/abc" abc)" "~/jira/abcdef"
+eq "enter on an empty box = default" "$(r "" "" "")" "~/jira/$("$PICK" --default-name)"
+eq "trailing / dropped" "$(r "~/work/" "~/work/" "~/work/")" "~/work"
+has "header: worktrees not used outside ~/jira" "$("$PICK" --header '/tmp/x')" "not used outside ~/jira"
+has "header: worktrees not used for an existing folder" "$("$PICK" --header '~/jira/PAY-1')" "this folder exists"
+lacks "header: worktrees apply to a new ~/jira folder" "$("$PICK" --header '~/jira/PAY-2')" "not used"
 printf '[[repos]]\nname = "app"\npath = "~/src/app"\n[[repos]]\nname = "web"\npath = "~/src/web"\n' >"$HOME/external/twigly.toml"
 has "header on: ticks the repos" "$(WORKTREE_ON_CREATE=true "$PICK" --header)" "✓ app ✓ web"
 has "header off: still names the repos" "$(WORKTREE_ON_CREATE=false "$PICK" --header)" "· app · web"
 for i in {1..20}; do printf '[[repos]]\nname = "service-%s"\n' "$i"; done >>"$HOME/external/twigly.toml"
 has "header: many repos are cut to one line" "$(WORKTREE_ON_CREATE=true "$PICK" --header)" " more"
-for q in "" x '~/work/new-dir'; do eq "header is 3 lines for [$q]" "$("$PICK" --header "$q" | grep -c '')" 3; done
+for q in "" '~/jira/x' '~/work/new-dir'; do eq "header is 2 lines for [$q]" "$("$PICK" --header "$q" | grep -c '')" 2; done
 eq "popup size is COLS ROWS" "$("$PICK" --new-size | grep -cE '^[0-9]+ [0-9]+$')" 1
 rm -f "$HOME/external/twigly.toml"
 
@@ -181,4 +180,8 @@ q remove live session:9; eq "^d remove: session closed" "$(cat "$HOME/rexlog")" 
 q dismiss open "~/src/qq"; has "^d dismiss: hidden" "$(cat "$dis")" $'open\tqq'; eq "^d dismiss: entry stays" "$(cat "$created")" "$entry"
 q remove open "~/src/qq"; lacks "^d remove, not open: entry gone" "$(cat "$created")" qq; eq "^d remove: folder stays" "$([ -d "$HOME/src/qq" ] && echo yes)" yes
 printf '' >"$created"; ANSWER="" "$PICK" --dismiss live nowhere session:8; lacks "^d unsaved session: nothing to remove" "$(cat "$HOME/choices")" remove
+# ---- creating: /tmp sessions are not saved, ~/jira ones are (rex is the stub above, so no session opens)
+x="/tmp/newsession-test-$$"; : >"$created"
+"$PICK" --new c "$x" >/dev/null 2>&1; eq "/tmp folder made" "$([ -d "$x" ] && echo yes)" yes; eq "/tmp session not saved" "$(cat "$created")" ""; rmdir "$x"
+"$PICK" --new c "~/jira/APPLE-1-x" >/dev/null 2>&1; has "~/jira session saved" "$(cat "$created")" "~/jira/APPLE-1-x"
 exit $fail

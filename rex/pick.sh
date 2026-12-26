@@ -10,7 +10,7 @@
 #                                     then worktrees y/n + repos in the same popup, then --new
 #   pick.sh --new CLIENT NAME [REPO…] existing/new path as-is, or ~/jira/NAME (Twigly worktrees with REPOs), open it
 #   pick.sh --new-size                COLS ROWS the prefix+n popup needs (cached for init.lua)
-#   pick.sh --suggest QUERY | --default-name | --resolve KEY QUERY KIND VALUE SHOWN | --expand-path INPUT   (rex/test_newsession.sh)
+#   pick.sh --suggest QUERY | --default-name | --resolve QUERY FOLDER ROWQUERY | --expand-path INPUT   (rex/test_newsession.sh)
 # Showing a session = `rex -C CLIENT do session.select` (Rex Settings > General > Remote Control on; setup.sh checks it).
 # prefix+n settings (~/external/dotfiles.toml): worktree_on_create, new-session-default (strftime pattern, default %Y_%m_%d + _{a-z}).
 # Bansho tickets: any *jira*/*ticket*/*issue* *.json under ~/.config/bansho (or $BANSHO_DIR) holding objects with a Jira "key" + "summary".
@@ -277,12 +277,13 @@ new_session() {
     name="${path##*/}"; [ -n "$name" ] || name="root"
     say "---- new $input -> $path ${*:-}"
     if [ ! -d "$path" ]; then
-        if ! is_path "$input" && (($#)); then
+        if (($#)) && [ "${path%/*}" = "$(jira_base)" ]; then
             dir=$("$WT" "$name" "$@" 2>>"$log" | tail -1)
             [ -d "$dir" ] && path=$dir || say "worktrees failed (see above): plain folder"
         fi
         mkdir -p "$path" || fail "can't create $path"
     fi
+    case $path in /tmp/*|/private/tmp/*) open_entry "$client" "$name" "$path"; return ;; esac   # throwaway: not saved anywhere
     zoxide add "$path" 2>/dev/null
     undismiss "$name" "$path"
     # remember it for prefix+w unless sesh already knows the name
@@ -347,79 +348,99 @@ zoxide_sesh() {
     } | awk -F'\t' '!seen[$1]++'
 }
 
-# folder_tag NAME: how the prompt describes a ~/jira folder that is already there
+# folder_tag NAME BASE: how the prompt describes a ~/jira folder that is already there
 folder_tag() { if grep -qxF -e "open	$1" -e "dir	$2/$1" "$DISMISSED" 2>/dev/null; then echo "exists, hidden in prefix+w"; else echo "exists"; fi; }
 
-# prefix+n is for new things: an empty box offers only the default name and tickets without a folder; what exists shows up once you type.
-# suggest QUERY: rows "KIND<tab>VALUE<tab>SHOWN" for the prompt, best first (kinds: default jira ticket dir zoxide sesh newdir)
+# camel WORDS [MAX]: "Fix the login page" -> fixTheLoginPage (first MAX words)
+camel() {
+    local w out="" n=0 words
+    read -ra words <<<"${1//[^[:alnum:]]/ }"
+    for w in ${words[@]+"${words[@]}"}; do
+        if [ -n "$out" ]; then out+=${w^}; elif [[ $w =~ ^[A-Z0-9]+$ ]]; then out=$w; else out=${w,}; fi
+        n=$((n + 1)); [ "$n" -ge "${2:-99}" ] && break
+    done
+    printf '%s' "$out"
+}
+
+# folder_name TYPED: "apple-1732 fix login page" -> APPLE-1732-fixLoginPage (upper case when that project is known from a ticket or folder);
+# anything else as typed, spaces become "-"
+TICKET_RE='^([A-Za-z][A-Za-z0-9]*)-([0-9]+)([-_ ].*)?$'
+folder_name() {
+    local q=$1 key rest base
+    while [[ $q == *[-_\ ] ]]; do q=${q%?}; done
+    if [[ $q =~ $TICKET_RE ]]; then
+        key=${BASH_REMATCH[1]} rest=${BASH_REMATCH[3]} base=$(jira_base)
+        if [[ $key != "${key^^}" ]] && { tickets | grep -q "^${key^^}-" || compgen -G "$base/${key^^}-[0-9]*" >/dev/null; }; then key=${key^^}; fi
+        while [[ $rest == [-_\ ]* ]]; do rest=${rest#?}; done
+        [[ $rest == *" "* ]] && rest=$(camel "$rest")
+        printf '%s' "$key-${BASH_REMATCH[2]}${rest:+-$rest}"
+    else printf '%s' "${q// /-}"; fi
+}
+
+# suggest QUERY: rows "KIND<tab>FOLDER<tab>SHOWN<tab>COMPLETION<tab>QUERY"; ⏎ uses FOLDER of the highlighted row, tab types COMPLETION.
+# KIND = new | exists. A name: ~/jira/NAME, /tmp/<date>-NAME, tickets, then folders you have. A path: itself and what completes it.
 suggest() {
-    local q=$1 base line part dir fsdir disp H=$HOME qn target
-    base=$(jira_base)
-    srow() { printf '%s\t%s\t  %s %s%s%s\n' "$1" "$2" "$3" "$D" "$4" "$N"; }
+    local q=$1
+    suggest_rows "$q" | awk -F'\t' -v q="$q" -v D="$D" -v N="$N" '
+        { k = $2; sub(/\/+$/, "", k); if (seen[k]++) next; n++; kind[n] = $1; val[n] = $2; tag[n] = $3; comp[n] = $4; if (length($2) > w) w = length($2) }
+        END { if (w > 60) w = 60; for (i = 1; i <= n; i++) printf "%s\t%s\t  %-" w "s  %s%s%s\t%s\t%s\n", kind[i], val[i], val[i], D, tag[i], N, comp[i], q }'
+}
+
+suggest_rows() {
+    local q=$1 base b name line title dir part fsdir disp target key H=$HOME
+    base=$(jira_base); b=${base/#"$H"/$TILDE}
+    row() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"; }
+    old() { row exists "$b/$1" "$(folder_tag "$1" "$base")" "$1"; }
+    has_folder() { [ -d "$base/$1" ] || compgen -G "$base/$1-*" >/dev/null; }
+    from_ticket() { local n; n=$1-$(camel "$2" 6); n=${n%-}; row new "$b/$n" "new, ticket: ${2:0:40}" "$n"; }
+    q=${q#"${q%%[![:space:]]*}"}
+
     if is_path "$q"; then
-        case $q in
-            "~") srow dir "~/" "~/" "home" ;;
-            ".") srow dir "./" "./" "here"; srow dir "../" "../" "parent" ;;
-            "..") srow dir "../" "../" "parent" ;;
+        case $q in "~"|.|..) q+=/ ;; esac
+        target=$(expand_path "$q"); dir=${q%/*}/; part=${q##*/}
+        case $dir in
+            "~"/*)       fsdir=$H/${dir:2}; disp=$dir ;;
+            /*|./*|../*) fsdir=$dir; disp=$dir ;;
+            *)           if [ -d "$PWD/$dir" ] && [ "$PWD" != "$H" ]; then fsdir=$PWD/$dir; disp=$dir; else fsdir=$H/$dir; disp="~/$dir"; fi ;;
         esac
-        if [[ $q == */* ]]; then   # live completion: children of the folder typed so far (including symlinks, prefix then substring)
-            dir=${q%/*}/; part=${q##*/}
-            case $dir in
-                "~"/*)         fsdir=$H/${dir:2}; disp=$dir ;;
-                /*|./*|../*)   fsdir=$dir; disp=$dir ;;
-                *)             if [ -d "$PWD/$dir" ] && [ "$PWD" != "$H" ]; then fsdir=$PWD/$dir; disp=$dir; else fsdir=$H/$dir; disp="~/$dir"; fi ;;
-            esac
-            if [ -d "$fsdir" ]; then
-                (
-                    shopt -s nullglob
-                    [[ $part == .* ]] && shopt -s dotglob
-                    for d in "$fsdir"*/; do
-                        d=${d%/}; d=${d##*/}
-                        [[ $d == "." || $d == ".." ]] && continue
-                        printf '%s\n' "$d"
-                    done
-                ) | sort -f | filt "$part" | head -40 |
-                    while IFS= read -r line; do srow dir "$disp$line/" "$disp$line/" "dir"; done
-            fi
-        fi
-        qn=${q/#"$H"/$TILDE}
-        [[ $q != [~/.]* ]] && qn="~/$qn"
-        zoxide_sesh "$qn" | while IFS=$'\t' read -r line part; do srow "$part" "$line" "$line" "folder"; done
-        if [[ $q == */* && -n $part ]]; then
-            target=$(expand_path "$q")
-            if [ ! -e "$target" ]; then
-                line=${target/#"$H"/$TILDE}
-                srow newdir "$line" "$line" "new dir"
-            fi
-        fi
+        [ -d "$target" ] && row exists "$disp$part" exists "$disp$part${part:+/}"
+        # under ~/jira and /tmp you mostly make things: the new folder goes first there, elsewhere what exists does
+        [[ ! -e $target && ( ${target%/*} == "$base" || $target == /tmp/* ) ]] && row new "$disp$part" new "$disp$part"
+        [ -d "$fsdir" ] && (
+            shopt -s nullglob; [[ $part == .* ]] && shopt -s dotglob
+            for line in "$fsdir"*/; do line=${line%/}; printf '%s\n' "${line##*/}"; done
+        ) | sort -f | filt "$part" | head -40 | while IFS= read -r line; do row exists "$disp$line" exists "$disp$line/"; done
+        zoxide_sesh "$disp$part" | while IFS=$'\t' read -r line _; do [ -d "${line/#\~/$H}" ] && row exists "${line%/}" exists "$line"; done
+        [ -e "$target" ] || row new "$disp$part" new "$disp$part"
         return 0
     fi
+
     if [ -z "$q" ]; then
-        line=$(default_name); srow default "$line" "$line" "new"
-    else
-        ls -1tp "$base" 2>/dev/null | sed -n 's#/$#\t#p' | filt "$q" | head -15 |
-            while IFS=$'\t' read -r line part; do srow jira "$line" "$line" "$(folder_tag "$line" "$base")"; done
+        name=$(default_name); row new "$b/$name" "new, default" "$name"
+        tickets | while IFS=$'\t' read -r key title; do has_folder "$key" || from_ticket "$key" "$title"; done | head -15
+        return 0
     fi
-    tickets | filt "$q" | while IFS=$'\t' read -r line part; do
-        [ -d "$base/$line" ] || printf 'ticket\t%s\t  %s  %s %snew, from ticket%s\n' "$line" "$line" "$part" "$D" "$N"; done | head -15
-    [ -n "$q" ] && zoxide_sesh "$q" | while IFS=$'\t' read -r line part; do
-        [[ $line == "${base/#"$H"/$TILDE}/"* ]] || srow "$part" "$line" "$line" "folder"; done   # ~/jira ones are listed above
+    name=$(folder_name "$q")
+    if [[ $name =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]]; then   # just the ticket: its folder if there is one, else name it after the title
+        ls -1tp "$base" 2>/dev/null | sed -n 's#/$##p' | grep -E "^$name(-|\$)" | while IFS= read -r line; do old "$line"; done
+        has_folder "$name" || tickets | awk -F'\t' -v k="$name" '$1 == k' | while IFS=$'\t' read -r key title; do from_ticket "$key" "$title"; done
+    fi
+    if [ -d "$base/$name" ]; then old "$name"; else row new "$b/$name" new "$name"; fi
+    line="/tmp/$(date +%Y_%m_%d)-$name"
+    if [ -d "$line" ]; then row exists "$line" "exists, temporary" "$line"; else row new "$line" "new, temporary" "$line"; fi
+    tickets | filt "$q" | while IFS=$'\t' read -r key title; do has_folder "$key" || from_ticket "$key" "$title"; done | head -15
+    ls -1tp "$base" 2>/dev/null | sed -n 's#/$##p' | filt "$q" | head -15 | while IFS= read -r line; do old "$line"; done
+    zoxide_sesh "$q" | while IFS=$'\t' read -r line _; do
+        [[ $line != "$b/"* && -d ${line/#\~/$H} ]] && row exists "${line%/}" exists "$line"; done
     return 0
 }
 
-# resolve KEY QUERY KIND VALUE SHOWN: what ⏎ / ⌥⏎ creates. ⌥⏎ = the typed text; ⏎ = the highlighted suggestion when the
-# input is empty or starts it (a ticket also matches by title), else the typed text. Nothing at all = the default name.
+# resolve QUERY FOLDER ROWQUERY: the folder ⏎ takes: the highlighted one, or (typed faster than the list reloads) the first for QUERY
 resolve() {
-    local key=$1 q=$2 kind=$3 val=$4 shown=${5:-} out lq lv
-    q=${q#"${q%%[![:space:]]*}"}; q=${q%"${q##*[![:space:]]}"}
-    lq=$(lower "$q"); lv=$(lower "$val")
-    if [ "$key" = alt-enter ] || [ -z "$val" ]; then out=$q
-    elif [ -z "$q" ] || [[ $lv == "$lq"* ]] || { [[ $kind == dir || $kind == newdir ]] && [[ $lv == "~/$lq"* ]]; }; then out=$val
-    elif [ "$kind" = ticket ] && [[ $(lower "$shown") == *"$lq"* ]]; then out=$val
-    else out=$q; fi
+    local out=$2
+    [ -n "$out" ] && [ "$1" = "${3:-}" ] || out=$(suggest "$1" | head -1 | cut -f2)
     while [[ $out == ?*/ ]]; do out=${out%/}; done
-    [ -n "$out" ] || out=$(default_name)
-    echo "$out"
+    printf '%s\n' "$out"
 }
 
 # repo_marks MARK: Twigly's repos as "MARK name MARK name", cut to one line (+N more); what worktrees get made for
@@ -434,26 +455,23 @@ repo_marks() {
     printf '%s' "${line% }"
 }
 
-# new_header QUERY: always 3 lines (the popup is sized for them): key first, then what it does: create, worktrees + their repos, complete
+# new_header [FOLDER]: always 2 lines (the popup is sized for them), key first: worktrees + their repos for the highlighted FOLDER, then tab
 new_header() {
-    local q=${1:-} base bdisp st where wt target B=$'\033[1m' Y=$'\033[33m' src=''
-    q=${q#"${q%%[![:space:]]*}"}; q=${q%"${q##*[![:space:]]}"}
-    base=$(jira_base); bdisp=${base/#"$HOME"/$TILDE}
-    where="create  ${D}empty = $bdisp/$(default_name)${N}"
+    local base st wt target B=$'\033[1m' Y=$'\033[33m' src=''
+    base=$(jira_base)
     st=$("$WT" --state 2>/dev/null)
     [[ $st == *" env" ]] && src=', set by env'
     case ${st:-ask} in
-        on*)  wt="worktrees ${B}${G}ON${N}   ${G}$(repo_marks ✓)${N}${D}$src${N}" ;;
-        off*) wt="worktrees ${B}${R}OFF${N}  ${D}$(repo_marks ·)$src${N}" ;;
-        *)    wt="worktrees ${B}${Y}ASK${N}  ${D}$(repo_marks ·)${N}" ;;
+        on*)  wt="${B}${G}ON${N}   ${G}$(repo_marks ✓)${N}${D}$src${N}" ;;
+        off*) wt="${B}${R}OFF${N}  ${D}$(repo_marks ·)$src${N}" ;;
+        *)    wt="${B}${Y}ASK${N}  ${D}$(repo_marks ·)${N}" ;;
     esac
-    if [ -n "$q" ] && is_path "$q"; then
-        target=$(expand_path "$q")
-        if [[ $target != "$base" && $target != "$base/"* ]]; then
-            where="create  ${target/#"$HOME"/$TILDE}"; wt="${B}${Y}⚠ worktrees not configured outside $bdisp${N}"
-        fi
+    if [ -n "${1:-}" ]; then
+        target=$(expand_path "$1")
+        if [ -d "$target" ]; then wt="${D}not used: this folder exists${N}"
+        elif [ "${target%/*}" != "$base" ]; then wt="${D}not used outside ${base/#"$HOME"/$TILDE}${N}"; fi
     fi
-    printf '⏎   %s\n^t  %s\n⇥   complete  %sempty = sessions · ⌥⏎ exactly as typed · esc close%s' "$where" "$wt" "$D" "$N"
+    printf '^t  worktrees %s\n⇥   complete  %sempty = sessions · esc close%s' "$wt" "$D" "$N"
 }
 
 # new_size: "COLS ROWS" prefix+n needs for its empty-box list and header, saved for the next open (init.lua reads it)
@@ -462,9 +480,9 @@ new_size() {
     local list cols rows
     list=$(suggest '' | cut -f3)
     rows=$(grep -c . <<<"$list"); ((rows < 6)) && rows=6   # room for suggestions while typing
-    cols=$({ printf '%s\n' "$list"; new_header; echo; } | sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=en_US.UTF-8 awk '{ if (length > m) m = length } END { print m }')
+    cols=$({ printf '%072d\n' 0; printf '%s\n' "$list"; new_header; echo; } | sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=en_US.UTF-8 awk '{ if (length > m) m = length } END { print m }')
     mkdir -p "${NEW_SIZE%/*}"
-    printf '%s %s\n' "$cols" "$((rows + 2))" >"$NEW_SIZE.$$" && mv -f "$NEW_SIZE.$$" "$NEW_SIZE"   # + 2 more header lines
+    printf '%s %s\n' "$cols" "$((rows + 1))" >"$NEW_SIZE.$$" && mv -f "$NEW_SIZE.$$" "$NEW_SIZE"   # + 1 more header line
     cat "$NEW_SIZE"
 }
 
@@ -472,7 +490,7 @@ fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort 
 
 # newprompt CLIENT [SOCK] [NEXT PREV]: tab on an empty box = action NEXT (else complete), shift+tab = PREV; name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
 newprompt() {
-    local client=$1 sock=${2:-} next=${3:-pick_session} prev=${4:-pick_agent} out rc q key sel kind val shown input target state yes repos=() r base fzf_extra=()
+    local client=$1 sock=${2:-} next=${3:-pick_session} prev=${4:-pick_agent} out rc q sel input target state yes repos=() r base fzf_extra=()
     if [ -n "$sock" ]; then
         mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
         rm -f "$sock"
@@ -480,29 +498,28 @@ newprompt() {
         fzf_extra+=(--listen-unsafe="$sock")
     fi
     export NEW_BASE; NEW_BASE=$(jira_base); base=$NEW_BASE
-    local go="(trap '' HUP; exec rex do %s client='$client' from='${REX_BLOCK:-}') >/dev/null 2>&1 &" complete_bind="transform-query([ -n {2} ] && printf %s {2} || printf %s \"\$FZF_QUERY\")+reload('$self' --suggest {q})+transform-header('$self' --header {q})"
-    out=$(suggest '' | fzfq "${fzf_extra[@]}" --disabled --print-query --expect=alt-enter --delimiter=$'\t' --with-nth=3 \
-        --prompt='✚ ' --ghost='name (→ ~/jira/) or path (~/…)' --border-label=' new session ' \
-        --header="$(new_header)" \
+    local go="(trap '' HUP; exec rex do %s client='$client' from='${REX_BLOCK:-}') >/dev/null 2>&1 &"
+    out=$(suggest '' | fzfq "${fzf_extra[@]}" --disabled --print-query --delimiter=$'\t' --with-nth=3 \
+        --prompt='✚ ' --ghost='APPLE-1732-taskName, any name, or a path' --header="$(new_header)" \
         --bind 'ctrl-n:down,ctrl-p:up,ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line' \
         --bind 'ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
-        --bind "change:reload('$self' --suggest {q})+transform-header('$self' --header {q})" \
-        --bind "tab:transform:if [ -n \"\$FZF_QUERY\" ]; then echo 'trigger(ctrl-y)'; else ${go/\%s/$next} fi" \
+        --bind "change:reload('$self' --suggest {q})+first" \
+        --bind "focus:bg-transform-header('$self' --header {2})" --bind "result:bg-transform-header('$self' --header {2})" \
+        --bind "tab:transform:if [ -z \"\$FZF_QUERY\" ]; then ${go/\%s/$next} elif [ \"\$FZF_QUERY\" = {4} ]; then echo down; else echo 'trigger(ctrl-y)'; fi" \
         --bind "btab:execute-silent:${go/\%s/$prev}" \
-        --bind "ctrl-y:$complete_bind" \
-        --bind "ctrl-t:execute-silent('$self' --wt-flip)+transform-header('$self' --header {q})")
+        --bind "ctrl-y:transform-query(printf %s {4})+reload('$self' --suggest {q})+first" \
+        --bind "ctrl-t:execute-silent('$self' --wt-flip)+transform-header('$self' --header {2})")
     rc=$?
     if [ "$rc" -ge 2 ]; then   # 130 = esc/^c; anything else is an error: keep the popup up to read it
         say "prompt: fzf exit $rc"
         [ "$rc" = 130 ] || fail "new session prompt: fzf failed (exit $rc, $(fzf --version 2>&1))"
         exit 0
     fi
-    { IFS= read -r q; IFS= read -r key; IFS= read -r sel; } <<<"$out"
-    IFS=$'\t' read -r kind val shown <<<"$sel"
-    input=$(resolve "$key" "$q" "$kind" "$val" "$shown")
+    { IFS= read -r q; IFS= read -r sel; } <<<"$out"
+    input=$(resolve "$q" "$(cut -f2 <<<"$sel")" "$(cut -f5 <<<"$sel")")
     target=$(expand_path "$input")
-    say "prompt: query='$q' key='$key' pick='$val' -> $input ($target)"
-    if [ -d "$target" ] || is_path "$input"; then   # existing dir or explicit path (existing or new): open/create directly
+    say "prompt: query='$q' -> $input ($target)"
+    if [ -d "$target" ] || [ "${target%/*}" != "$base" ]; then   # exists, or not directly under ~/jira: no worktrees
         keep_popup; new_session "$client" "$input"; return
     fi
     state=$("$WT" --state)
