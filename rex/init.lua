@@ -386,7 +386,7 @@ local function live_folder(sid)
   return ""
 end
 
--- every row reads the same: "● name  folder" (● = open now, blank = not open)
+-- every row reads the same: "● name  (tabs)  folder" (● = open now, blank = not open; not open = (0))
 local function session_rows(cur_sid)
   local dismissed = dismissed_read()
   local G, Y, D, N = "\27[32m", "\27[33m", "\27[2m", "\27[0m"
@@ -412,17 +412,22 @@ local function session_rows(cur_sid)
   local rows, live = {}, { ["quick-terminal"] = true }
   for _, s in ipairs(sessions) do
     live[s.label] = true
-    rows[#rows + 1] = { kind = "live", name = s.label, path = s.session_id, cmd = "", here = s.session_id == cur_sid,
+    rex.call("session.attach", { session_id = s.session_id }) -- else its tabs can't be read
+    local view = rex.call("session.view", { session_id = s.session_id })
+    rows[#rows + 1] = { kind = "live", tabs = view and view.windows and #view.windows or 0, name = s.label, path = s.session_id, cmd = "", here = s.session_id == cur_sid,
       folder = folder_of[s.label] or live_folder(s.session_id) }
   end
   for _, r in ipairs(saved) do
     if not live[r.name] and not dismissed[r.kind .. "\t" .. (r.kind == "dir" and r.path or r.name)] then rows[#rows + 1] = r end
   end
-  local name_w, lines = 0, {}
-  for _, r in ipairs(rows) do name_w = math.max(name_w, #r.name) end
+  local name_w, tabs_w, lines = 0, 0, {}
+  for _, r in ipairs(rows) do
+    r.tabs = "(" .. (r.tabs or 0) .. ")"
+    name_w, tabs_w = math.max(name_w, #r.name), math.max(tabs_w, #r.tabs)
+  end
   for _, r in ipairs(rows) do
     lines[#lines + 1] = table.concat({ r.kind, r.name, r.path, r.cmd,
-      (r.kind == "live" and G .. "●" .. N or " ") .. " " .. r.name .. (" "):rep(name_w - #r.name + 2) .. D .. r.folder .. N
+      (r.kind == "live" and G .. "●" .. N or " ") .. " " .. r.name .. (" "):rep(name_w - #r.name + 2 + tabs_w - #r.tabs) .. D .. r.tabs .. "  " .. r.folder .. N
         .. (r.here and " " .. Y .. "← here" .. N or "") }, "\t")
   end
   return lines
