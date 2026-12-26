@@ -158,4 +158,17 @@ has "forget a session in ~: folders under it stay" "$(zoxide query -la)" "/src/r
 "$PICK" --forget live gone session:1; "$PICK" --sync-jira
 lacks "forgotten jira folder is not synced back (TOML)" "$(cat "$created")" '"gone"'
 lacks "forgotten jira folder is not synced back (zoxide)" "$(zoxide query -la)" "/jira/gone"
+# ---- prefix+w ^d question: fzf stub answers $ANSWER and saves the choices, rex stub logs
+mkdir -p "$HOME/.local/bin" "$HOME/src/qq"
+printf '#!/bin/sh\ncat >"$HOME/choices"; [ -n "$ANSWER" ] || exit 130; grep "^$ANSWER" "$HOME/choices"\n' >"$HOME/.local/bin/fzf"
+printf '#!/bin/sh\necho "$*" >>"$HOME/rexlog"\n' >"$HOME/.local/bin/rex"; chmod +x "$HOME/.local/bin/"{fzf,rex}
+entry=$'[[session]]\nname = "qq"\npath = "~/src/qq"'; dis="$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
+q() { printf '%s\n' "$entry" >"$created"; : >"$HOME/rexlog"; rm -f "$dis"; ANSWER=$1 "$PICK" --dismiss "$2" qq "$3"; }
+q "" live session:9; eq "^d esc: session stays" "$(cat "$HOME/rexlog")" ""; eq "^d esc: entry stays" "$(cat "$created")" "$entry"
+has "^d names the file it would remove from" "$(cat "$HOME/choices")" "external/sesh-created.toml"
+q close live session:9; eq "^d close: session closed" "$(cat "$HOME/rexlog")" "session kill session:9"; eq "^d close: entry stays" "$(cat "$created")" "$entry"
+q remove live session:9; eq "^d remove: session closed" "$(cat "$HOME/rexlog")" "session kill session:9"; lacks "^d remove: entry gone" "$(cat "$created")" qq
+q dismiss open "~/src/qq"; has "^d dismiss: hidden" "$(cat "$dis")" $'open\tqq'; eq "^d dismiss: entry stays" "$(cat "$created")" "$entry"
+q remove open "~/src/qq"; lacks "^d remove, not open: entry gone" "$(cat "$created")" qq; eq "^d remove: folder stays" "$([ -d "$HOME/src/qq" ] && echo yes)" yes
+printf '' >"$created"; ANSWER="" "$PICK" --dismiss live nowhere session:8; lacks "^d unsaved session: nothing to remove" "$(cat "$HOME/choices")" remove
 exit $fail

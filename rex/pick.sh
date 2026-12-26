@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pick.sh: what Rex prefix+w/n need outside init.lua.
 #   pick.sh --refresh                 sync ~/jira into zoxide + ~/external/sesh-created.toml and save prefix+w's rows (--rows prints them)
-#   pick.sh --dismiss-ask KIND NAME PATH [MENU]  prefix+w ^d: close a live session / hide a row, and ask whether to forget it too (--dismiss: no question)
+#   pick.sh --dismiss KIND NAME PATH [MENU]  prefix+w ^d: asks Close / Dismiss / Remove (from zoxide + the sesh TOMLs) / Cancel, then does it
 #   pick.sh --forget KIND NAME PATH   take it out of zoxide and the sesh TOMLs (the folder itself is never touched)
 #   pick.sh --sync-jira               add every ~/jira/* folder to zoxide and ~/external/sesh-created.toml (idempotent)
 #   pick.sh --open CLIENT NAME PATH [CMD]   show the session NAME, creating it in PATH (running CMD) if not live
@@ -199,40 +199,51 @@ forget() {
     say "forget $1: $name ($path)"
 }
 
-# ask_forget KIND NAME PATH: exit 0 = forget it too. Lists what would go; nothing saved = no question. esc = no.
-ask_forget() {
-    local kind=$1 name=$2 path f what="" no="No, only hide it here"
+# saved_in KIND NAME PATH: where the row is saved, for the ^d question: "~/external/sesh-created.toml + zoxide"; empty = nowhere
+saved_in() {
+    local path f what=""
     path=$(saved_path "$@")
-    [ -n "$(zoxide_under "$path")" ] && what="zoxide"
-    if [ "$kind" != dir ]; then
+    if [ "$1" != dir ]; then
         for f in "${SESH_TOMLS[@]}"; do
-            [ -f "$f" ] && toml_without "$f" "$name" >/dev/null && what+="${what:+ + }${f##*/}"
+            [ -f "$f" ] && toml_without "$f" "$2" >/dev/null && f=$(realpath "$f") && what+="${what:+ + }${f/#"$HOME"/$TILDE}"
         done
     fi
-    [ -n "$what" ] || return 1
-    [ "$kind" = live ] && no="No, just close the session"
-    [ "$(printf 'y\tYes, remove from %s\nn\t%s\n' "$what" "$no" | FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE=/dev/null fzf --layout=reverse \
-        --delimiter=$'\t' --with-nth=2 --prompt='forget it too? ' --border-label=" $name " \
-        --header="${path/#"$HOME"/$TILDE}  (the folder stays)" --bind 'ctrl-n:down,ctrl-p:up' | cut -f1)" = y ]
+    [ -n "$(zoxide_under "$path")" ] && what+="${what:+ + }zoxide"
+    printf '%s\n' "$what"
+}
+
+# ask_dismiss KIND NAME PATH: the ^d question; prints close | dismiss | remove, or nothing (cancel, esc)
+ask_dismiss() {
+    local kind=$1 name=$2 path in rows=""
+    path=$(saved_path "$@"); in=$(saved_in "$@")
+    if [ "$kind" = live ]; then
+        rows+="close	Close             ${D}ends what runs in it${in:+; stays in the list}${N}"$'\n'
+        [ -n "$in" ] && rows+="remove	Close and remove  ${D}and delete from $in${N}"$'\n'
+    else
+        rows+="dismiss	Dismiss           ${D}hide it; prefix+n brings it back${N}"$'\n'
+        [ -n "$in" ] && rows+="remove	Remove            ${D}delete from $in${N}"$'\n'
+    fi
+    rows+="	Cancel            ${D}esc${N}"
+    fzfq --delimiter=$'\t' --with-nth=2 --wrap --prompt="$name ❯ " --header="${path:+${path/#"$HOME"/$TILDE} · }the folder is never deleted" \
+        --bind 'ctrl-n:down,ctrl-p:up' <<<"$rows" | cut -f1
 }
 
 # dismiss KIND NAME PATH [MENU]: ctrl+d in prefix+w. The session closes last: the popup may be living in it.
 dismiss_entry() {
-    local kind=${1:-} name=${2:-} path=${3:-} menu=${4:-} f
+    local kind=${1:-} name=${2:-} path=${3:-} menu=${4:-} f act
     [ -n "$kind" ] || return 0
-    if [ -n "${ASK:-}" ] && ask_forget "$kind" "$name" "$path"; then
-        forget "$kind" "$name" "$path"
-    else
-        case "$kind" in
-            dir) hide "dir	$(norm_path "$path")" ;;
-            open) hide "open	$name" ;;
-        esac
-    fi
+    act=$(ask_dismiss "$kind" "$name" "$path")
+    case "$act" in
+        remove) forget "$kind" "$name" "$path" ;;
+        dismiss) if [ "$kind" = dir ]; then hide "dir	$(norm_path "$path")"; else hide "open	$name"; fi ;;
+        close) ;;
+        *) return 0 ;;
+    esac
     for f in "$ROWS" "$menu"; do
         [ -n "$f" ] && [ -f "$f" ] || continue
         awk -F'\t' -v k="$kind" -v n="$name" -v p="$path" '!($1 == k && $2 == n && $3 == p)' "$f" >"$f.$$" && mv -f "$f.$$" "$f"
     done
-    say "dismiss $kind: $name ($path)"
+    say "$act $kind: $name ($path)"
     [ "$kind" = live ] && [ -n "$path" ] && rex session kill "$path" >/dev/null 2>&1
     return 0
 }
@@ -480,7 +491,6 @@ newprompt() {
 case "${1:-}" in
     --refresh) refresh; exit ;;
     --dismiss) shift; dismiss_entry "$@"; exit ;;
-    --dismiss-ask) shift; ASK=1 dismiss_entry "$@"; exit ;;
     --forget) shift; forget "$@"; exit ;;
     --rows) rows; exit ;;
     --sync-jira) sync_jira; exit ;;

@@ -346,7 +346,7 @@ end
 
 -- prefix+w: pre-warmed fzf session picker, sized to its list (fit_bounds). Lua writes the pre-formatted TSV (<5ms),
 -- then attaches a warm detached fzf pane and reloads it over Unix socket (~2ms, zero shell/fzf cold start).
--- Order: live sessions you used today, then the other live ones (both as in Rex's sidebar, never by how recent), saved ones in sesh.toml order, then visited ~/src and ~/jira folders A-Z. No ssh hosts (prefix+s has those). ^d closes a live session / hides a row, then asks whether to drop it from zoxide + the sesh TOML too.
+-- Order: live sessions you used today, then the other live ones (both as in Rex's sidebar, never by how recent), saved ones in sesh.toml order, then visited ~/src and ~/jira folders A-Z. No ssh hosts (prefix+s has those). ^d asks: close / dismiss / remove (rex/pick.sh ask_dismiss).
 local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
 local DISMISSED = HOME .. "/Library/Caches/dotfiles/pick-dismissed.txt"
 
@@ -475,7 +475,7 @@ PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$rex_dir"
 export client other
 # HUP ignored: this popup is closed while the switch is still running
 set -- --bind "tab,btab:execute-silent((trap '' HUP; exec rex do \"\$other\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)"
-[ -z "$dismiss" ] || set -- "$@" --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss-ask {1} {2} {3} '$menu')+reload(cat '$menu')"
+[ -z "$dismiss" ] || set -- "$@" --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')"
 if [ -n "$sock" ]; then
   mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
   rm -f "$sock"
@@ -523,7 +523,7 @@ action{
   run = function(ctx, args)
     local lines = session_rows(ctx.session_id)
     rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
-    menu_popup(ctx, args, { kind = "sessions", lines = lines, header = "⏎ open · ⇥ agents · ^d close/dismiss · esc", other = "pick_agent", dismiss = true })
+    menu_popup(ctx, args, { kind = "sessions", lines = lines, header = "⏎ open · ⇥ agents · ^d close/remove · esc", other = "pick_agent", dismiss = true })
   end,
 }
 
