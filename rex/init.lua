@@ -831,7 +831,14 @@ end
 -- Again hides it: the pane is detached, so it keeps running with nothing on screen, labelled with its tab until it is brought back.
 local SCRATCH_BG = "#292e42" -- theme background is #1a1b26
 local came_from = {} -- window_id -> the pane to focus again on hide
-local scratch_height = {} -- window_id -> its share of the tab when last hidden (default 0.3)
+local SCRATCH_HEIGHT = HOME .. "/Library/Caches/dotfiles/scratch-height.txt" -- share of the tab's height when last hidden, one for every tab
+
+local function scratch_height()
+  local f = io.open(SCRATCH_HEIGHT)
+  local h = f and tonumber(f:read("*l") or "")
+  if f then f:close() end
+  return h and h > 0.02 and h < 0.98 and h or 0.2
+end
 
 -- put a detached block across the whole bottom of the tab, under every other pane
 local function dock_bottom(sid, w, block_id, height)
@@ -863,7 +870,10 @@ action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
           call("session.focus_block", { block_id = b.block_id })
         elseif layer.kind == "floating" or #layer.blocks > 1 then -- the tab's only pane stays: hiding it would close the tab
           local _, rect = tiled_rect({ windows = { w } }, b.block_id)
-          if rect and rect[4] < 1 then scratch_height[w.window_id] = rect[4] end
+          if rect and rect[3] == 1 and rect[4] < 1 then -- still across the bottom (not moved by a layout change)
+            local f = io.open(SCRATCH_HEIGHT, "w")
+            if f then f:write(rect[4], "\n") f:close() end
+          end
           call("session.set_block_label", { block_id = b.block_id, label = "scratch@" .. w.window_id })
           call("session.detach_block", { block_id = b.block_id })
           if came_from[w.window_id] then rex.call("session.focus_block", { session_id = sid, block_id = came_from[w.window_id] }) end
@@ -882,7 +892,7 @@ action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
     elseif tab and not tabs[tab] then rex.call("block.close", { session_id = sid, block_id = b.block_id }) end
   end
   came_from[w.window_id] = w.focused_block_id
-  local height = scratch_height[w.window_id] or 0.3
+  local height = scratch_height()
   if hidden then return dock_bottom(sid, w, hidden, height) end
 
   local cwd = pane_cwd(ctx.block_id)
