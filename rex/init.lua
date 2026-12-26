@@ -297,10 +297,12 @@ end
 local FZF_SOCK_DIR = HOME .. "/Library/Caches/dotfiles/fzf"
 local fzf_seq = 0
 
--- checksum of a popup's command: a warm pane from an older config or another client is closed, not shown
+-- checksum of a popup's command + pick.sh's size: a warm pane from an older config or script, or another client, is closed, not shown
 local function argv_print(argv_fn)
-  local h = 7
-  for c in table.concat(argv_fn(""), "\n"):gmatch(".") do h = (h * 31 + c:byte()) % 1000000007 end
+  local h, f = 7, io.open(PICK)
+  local size = f and f:seek("end") or 0
+  if f then f:close() end
+  for c in (table.concat(argv_fn(""), "\n") .. size):gmatch(".") do h = (h * 31 + c:byte()) % 1000000007 end
   return string.format("%d", h)
 end
 
@@ -450,18 +452,13 @@ local function sidebar_width()
   return tonumber(v("sidebarWidth")) or 0
 end
 
--- bounds for a popup of WF x HF (shares of the tab) in the middle of the whole app window; WIDTH = the tab in points, if known
-local function centred(ctx, wf, hf, width)
-  if not width then local cols, _, col_pt = window_size(ctx); width = cols * col_pt end
-  return { math.max((1 - wf) / 2 - sidebar_width() / 2 / width, 0), (1 - hf) / 2, wf, hf }
-end
-
 -- popup in the middle of the app window, just big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls
 local function fit_bounds(ctx, cols, rows)
   local win_cols, win_rows, col_pt = window_size(ctx)
   local wf = math.min((cols + 6) / win_cols, 0.90) -- fzf's pointer + scrollbar columns, frame
   local hf = math.min((rows + 4) / win_rows, 0.84) -- fzf's prompt, count and header lines, frame
-  return centred(ctx, wf, hf, win_cols * col_pt)
+  local left = (1 - wf) / 2 - sidebar_width() / 2 / (win_cols * col_pt)
+  return { math.max(left, 0), (1 - hf) / 2, wf, hf }
 end
 
 -- characters shown: no colours, UTF-8 counted once, ⏳ is two wide
@@ -548,7 +545,17 @@ action{
   title = "New Named Session",
   run = function(ctx, args)
     local client = args and args.client or ctx.client_id or ""
-    warm_fzf_popup(ctx, "newprompt", "new session", centred(ctx, 0.5, 0.7), -- fixed size: its list changes with every key
+    -- size of the empty-box list, worked out by pick.sh (80 ms, so in the background for next time); typing doesn't resize it
+    local function saved_size()
+      local f = io.open(HOME .. "/Library/Caches/dotfiles/new-size.txt")
+      local cols, rows = (f and f:read("*l") or ""):match("^(%d+) (%d+)$")
+      if f then f:close() end
+      return tonumber(cols), tonumber(rows)
+    end
+    local cols, rows = saved_size()
+    if cols then rex.exec.start({ BASH, PICK, "--new-size" }, { detach = true, env = ENV.env })
+    else sh({ BASH, PICK, "--new-size" }); cols, rows = saved_size() end
+    warm_fzf_popup(ctx, "newprompt", "new session", fit_bounds(ctx, cols or 80, rows or 14),
       function(sock) return { PICK, "--newprompt", client, sock, TAB_ORDER.new_session[1], TAB_ORDER.new_session[2] } end,
       "reload('" .. PICK .. "' --suggest {q})+transform-header('" .. PICK .. "' --header)")
     close_from(ctx, args)

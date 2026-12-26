@@ -9,6 +9,7 @@
 #                                     (~/jira folders, Bansho tickets, zoxide/sesh/path completion), empty ⏎ = ~/jira/YYYY_MM_DD_a;
 #                                     then worktrees y/n + repos in the same popup, then --new
 #   pick.sh --new CLIENT NAME [REPO…] existing/new path as-is, or ~/jira/NAME (Twigly worktrees with REPOs), open it
+#   pick.sh --new-size                COLS ROWS the prefix+n popup needs (cached for init.lua)
 #   pick.sh --suggest QUERY | --default-name | --resolve KEY QUERY KIND VALUE SHOWN | --expand-path INPUT   (rex/test_newsession.sh)
 # Showing a session = `rex -C CLIENT do session.select` (Rex Settings > General > Remote Control on; setup.sh checks it).
 # prefix+n settings (~/external/dotfiles.toml): worktree_on_create, new-session-default (strftime pattern, default %Y_%m_%d + _{a-z}).
@@ -411,31 +412,52 @@ resolve() {
     echo "$out"
 }
 
+# repo_marks MARK: Twigly's repos as "MARK name MARK name", cut to one line (+N more); what worktrees get made for
+repo_marks() {
+    local n line="" left=60 more=0 names=()
+    mapfile -t names < <(sed -nE 's/^name = "(.*)"/\1/p' "$HOME/external/twigly.toml" 2>/dev/null)
+    ((${#names[@]})) || { printf 'no repos in ~/external/twigly.toml'; return; }
+    for n in "${names[@]}"; do
+        if ((more || left < ${#n} + 3)); then more=$((more + 1)); else line+="$1 $n "; left=$((left - ${#n} - 3)); fi
+    done
+    ((more)) && line+="+$more more "
+    printf '%s' "${line% }"
+}
+
+# new_header QUERY: always 3 lines (the popup is sized for them): where it goes, worktrees + their repos, keys
 new_header() {
-    local q=${1:-} base bdisp st wt_badge src='' target B=$'\033[1m' Y=$'\033[33m'
+    local q=${1:-} base bdisp st where wt target B=$'\033[1m' Y=$'\033[33m' src=''
     q=${q#"${q%%[![:space:]]*}"}; q=${q%"${q##*[![:space:]]}"}
     base=$(jira_base); bdisp=${base/#"$HOME"/$TILDE}
+    where="empty ⏎ → $bdisp/$(default_name)"
+    st=$("$WT" --state 2>/dev/null)
+    [[ $st == *" env" ]] && src=', set by env'
+    case ${st:-ask} in
+        on*)  wt="worktrees ${B}${G}ON${N}   ${G}$(repo_marks ✓)${N}  ${D}^t off$src${N}" ;;
+        off*) wt="worktrees ${B}${R}OFF${N}  ${D}$(repo_marks ·)  ^t on$src${N}" ;;
+        *)    wt="worktrees ${B}${Y}ASK${N}  ${D}$(repo_marks ·)  ^t on${N}" ;;
+    esac
     if [ -n "$q" ] && is_path "$q"; then
         target=$(expand_path "$q")
         if [[ $target != "$base" && $target != "$base/"* ]]; then
-            printf 'path → %s · %s⚠ worktrees not configured outside %s%s\n⏎ create · ⇥ sessions, or complete what you typed · ⌥⏎ as typed · esc' \
-                "${target/#"$HOME"/$TILDE}" "${B}${Y}" "$bdisp" "$N"
-            return
+            where="path → ${target/#"$HOME"/$TILDE}"; wt="${B}${Y}⚠ worktrees not configured outside $bdisp${N}"
         fi
     fi
-    st=$("$WT" --state 2>/dev/null)
-    case ${st:-ask} in
-        on*)  wt_badge="${B}${G}ON${N}" ;;
-        off*) wt_badge="${B}${R}OFF${N}" ;;
-        *)    wt_badge="${B}${Y}ASK${N}" ;;
-    esac
-    [[ $st == *" env" ]] && src='env, '
-    printf 'empty ⏎ → %s/%s · worktrees: %s %s(%s^t flips)%s\n⏎ create · ⇥ sessions, or complete what you typed · ⌥⏎ as typed · esc' \
-        "$bdisp" "$(default_name)" "$wt_badge" "$D" "$src" "$N"
+    printf '%s\n%s\n⏎ create · ⇥ complete (empty: sessions) · ⌥⏎ as typed · esc' "$where" "$wt"
 }
 
-new_footer() {
-    printf '%sconfig: ~/external/dotfiles.toml · ~/external/twigly.toml · ~/.dotfiles/rex/pick.sh · rex/init.lua%s' "$D" "$N"
+new_footer() { printf '%sconfig: ~/external/dotfiles.toml · ~/external/twigly.toml%s' "$D" "$N"; }
+
+# new_size: "COLS ROWS" prefix+n needs for its empty-box list, header and footer, saved for the next open (init.lua reads it)
+NEW_SIZE="$HOME/Library/Caches/dotfiles/new-size.txt"
+new_size() {
+    local list cols rows
+    list=$(suggest '' | cut -f3)
+    rows=$(grep -c . <<<"$list"); ((rows < 8)) && rows=8   # room for suggestions while typing
+    cols=$({ printf '%s\n' "$list"; new_header; echo; new_footer; } | sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=en_US.UTF-8 awk '{ if (length > m) m = length } END { print m }')
+    mkdir -p "${NEW_SIZE%/*}"
+    printf '%s %s\n' "$cols" "$((rows + 4))" >"$NEW_SIZE.$$" && mv -f "$NEW_SIZE.$$" "$NEW_SIZE"   # + 2 header lines, footer, its rule
+    cat "$NEW_SIZE"
 }
 
 fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
@@ -506,9 +528,10 @@ case "${1:-}" in
     --default-name) default_name; exit ;;
     --resolve) shift; resolve "$@"; exit ;;
     --expand-path) expand_path "${2:-}"; exit ;;
+    --new-size) new_size; exit ;;
     --header) new_header "${2:-}"; exit ;;
     --footer) new_footer; exit ;;
     --wt-flip) if "$WT" --state | grep -q '^on'; then "$WT" --set false; else "$WT" --set true; fi; exit ;;
-    -h|--help) sed -n '2,16p' "$self"; exit ;;
+    -h|--help) sed -n '2,17p' "$self"; exit ;;
 esac
 fail "unknown argument: ${1:-none} (--help)"

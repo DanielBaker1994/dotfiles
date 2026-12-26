@@ -76,7 +76,14 @@ has "header warns worktrees outside ~/jira" "$("$PICK" --header '~/work/new-dir'
 lacks "header no warn for ~/jira path" "$("$PICK" --header '~/jira/PAY-2')" "not configured"
 lacks "header no warn for plain name" "$("$PICK" --header 'PAY-2')" "not configured"
 has "footer shows config source" "$("$PICK" --footer)" "~/external/dotfiles.toml"
-has "footer shows pick.sh" "$("$PICK" --footer)" "rex/pick.sh"
+printf '[[repos]]\nname = "app"\npath = "~/src/app"\n[[repos]]\nname = "web"\npath = "~/src/web"\n' >"$HOME/external/twigly.toml"
+has "header on: ticks the repos" "$(WORKTREE_ON_CREATE=true "$PICK" --header)" "✓ app ✓ web"
+has "header off: still names the repos" "$(WORKTREE_ON_CREATE=false "$PICK" --header)" "· app · web"
+for i in {1..20}; do printf '[[repos]]\nname = "service-%s"\n' "$i"; done >>"$HOME/external/twigly.toml"
+has "header: many repos are cut to one line" "$(WORKTREE_ON_CREATE=true "$PICK" --header)" " more"
+for q in "" x '~/work/new-dir'; do eq "header is 3 lines for [$q]" "$("$PICK" --header "$q" | grep -c '')" 3; done
+eq "popup size is COLS ROWS" "$("$PICK" --new-size | grep -cE '^[0-9]+ [0-9]+$')" 1
+rm -f "$HOME/external/twigly.toml"
 
 # sync-jira: adds ~/jira/* folders to ~/external/sesh-created.toml + zoxide, idempotently
 "$PICK" --sync-jira
