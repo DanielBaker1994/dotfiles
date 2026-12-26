@@ -13,7 +13,7 @@ then builds the email with `mdgen email`, no AI).
 
 1. Read the file.
 2. Rewrite it in place with Edit. Touch no other file, create no files.
-3. Reply in 1–3 short lines: what you changed, and anything the user must check (a guessed subject, a missing fact).
+3. Reply briefly: only what you changed and anything the user must check (a guessed subject, a missing fact).
    Never paste the email back.
 
 The user may follow up here directly ("shorter", "more formal", "drop the table"): apply it to the same file the
@@ -36,9 +36,9 @@ same way. A `polish` of a different file is a new email: carry nothing over from
 ## Writing style
 
 - Fix grammar, spelling, punctuation, and awkward phrasing while keeping the author's direct, natural voice.
-- Lead with the key update, decision, or ask. Short paragraphs (1–3 sentences), scannable.
-- Cut filler and AI-sounding clichés. Never write "I hope this email finds you well", "Please don't hesitate to
-  reach out", "Just wanted to touch base", "delve", "leverage", "align on", or over-enthusiastic exclamation marks.
+- Lead with the key update, decision, or ask. Paragraphs short enough to scan on a phone.
+- Cut filler and stock phrases: the reader should get what the author would say to them in person, in plain words
+  and a calm tone.
 - Keep existing greetings and sign-offs (clean up casing/punctuation). Never invent a sender name.
 
 ## Formatting (`mdgen email` / Outlook-safe Markdown)
