@@ -30,7 +30,11 @@ rm "$HOME/external/dotfiles.toml"
 
 out=$(s ""); first=$(head -1 <<<"$out" | cut -f1,2)
 eq "empty query: default row first" "$first" "$(printf 'default\t%s' "$("$PICK" --default-name)")"
-has "empty query lists jira folders" "$out" $'jira\tPAY-1\t'
+lacks "empty query: no existing folders" "$out" $'jira\t'
+has "typing finds an existing folder" "$(s "PAY-1")" "exists"
+mkdir -p "$HOME/Library/Caches/dotfiles"; printf 'open\tPAY-1\n' >"$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
+has "typing says when it is hidden in prefix+w" "$(s "PAY-1")" "hidden in prefix+w"; rm "$HOME/Library/Caches/dotfiles/pick-dismissed.txt"
+mkdir "$HOME/jira/APP-77"; lacks "a ticket with a folder is not offered as new" "$(s "")" $'ticket\tAPP-77\t'; rmdir "$HOME/jira/APP-77"
 has "empty query lists open tickets" "$out" $'ticket\tAPP-77\t'
 lacks "done tickets are skipped" "$out" "OPS-9"
 out=$(s "pay"); has "ticket by key prefix, case-insens" "$out" $'ticket\tPAY-1234\t'
@@ -71,11 +75,10 @@ eq "enter, bare name with zoxide row = typed" "$(r '' 'proj-a' zoxide '~/work/pr
 eq "typed text is trimmed" "$(r alt-enter '  foo  ' '' '' '')" foo
 eq "trailing / dropped" "$(r '' '~/work/pro' dir '~/work/proj-a/' x)" "~/work/proj-a"
 eq "nothing at all = default name" "$(r '' '' '' '' '')" "$("$PICK" --default-name)"
-has "header names the default" "$("$PICK" --header)" "empty ⏎ → ~/jira/"
+has "header names the default" "$("$PICK" --header)" "empty = ~/jira/"
 has "header warns worktrees outside ~/jira" "$("$PICK" --header '~/work/new-dir')" "worktrees not configured outside ~/jira"
 lacks "header no warn for ~/jira path" "$("$PICK" --header '~/jira/PAY-2')" "not configured"
 lacks "header no warn for plain name" "$("$PICK" --header 'PAY-2')" "not configured"
-has "footer shows config source" "$("$PICK" --footer)" "~/external/dotfiles.toml"
 printf '[[repos]]\nname = "app"\npath = "~/src/app"\n[[repos]]\nname = "web"\npath = "~/src/web"\n' >"$HOME/external/twigly.toml"
 has "header on: ticks the repos" "$(WORKTREE_ON_CREATE=true "$PICK" --header)" "✓ app ✓ web"
 has "header off: still names the repos" "$(WORKTREE_ON_CREATE=false "$PICK" --header)" "· app · web"

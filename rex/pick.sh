@@ -347,6 +347,10 @@ zoxide_sesh() {
     } | awk -F'\t' '!seen[$1]++'
 }
 
+# folder_tag NAME: how the prompt describes a ~/jira folder that is already there
+folder_tag() { if grep -qxF -e "open	$1" -e "dir	$2/$1" "$DISMISSED" 2>/dev/null; then echo "exists, hidden in prefix+w"; else echo "exists"; fi; }
+
+# prefix+n is for new things: an empty box offers only the default name and tickets without a folder; what exists shows up once you type.
 # suggest QUERY: rows "KIND<tab>VALUE<tab>SHOWN" for the prompt, best first (kinds: default jira ticket dir zoxide sesh newdir)
 suggest() {
     local q=$1 base line part dir fsdir disp H=$HOME qn target
@@ -380,7 +384,7 @@ suggest() {
         fi
         qn=${q/#"$H"/$TILDE}
         [[ $q != [~/.]* ]] && qn="~/$qn"
-        zoxide_sesh "$qn" | while IFS=$'\t' read -r line part; do srow "$part" "$line" "$line" "$part"; done
+        zoxide_sesh "$qn" | while IFS=$'\t' read -r line part; do srow "$part" "$line" "$line" "folder"; done
         if [[ $q == */* && -n $part ]]; then
             target=$(expand_path "$q")
             if [ ! -e "$target" ]; then
@@ -390,11 +394,17 @@ suggest() {
         fi
         return 0
     fi
-    [ -z "$q" ] && { line=$(default_name); srow default "$line" "$line" "default · empty ⏎"; }
-    ls -1tp "$base" 2>/dev/null | sed -n 's#/$#\t#p' | filt "$q" | head -15 | while IFS=$'\t' read -r line part; do srow jira "$line" "$line" "~/jira"; done
-    tickets | filt "$q" | head -15 | while IFS=$'\t' read -r line part; do
-        printf 'ticket\t%s\t  %s  %s %sticket%s\n' "$line" "$line" "$part" "$D" "$N"; done
-    [ -n "$q" ] && zoxide_sesh "$q" | while IFS=$'\t' read -r line part; do srow "$part" "$line" "$line" "$part"; done
+    if [ -z "$q" ]; then
+        line=$(default_name); srow default "$line" "$line" "new"
+    else
+        ls -1tp "$base" 2>/dev/null | sed -n 's#/$#\t#p' | filt "$q" | head -15 |
+            while IFS=$'\t' read -r line part; do srow jira "$line" "$line" "$(folder_tag "$line" "$base")"; done
+    fi
+    tickets | filt "$q" | while IFS=$'\t' read -r line part; do
+        [ -d "$base/$line" ] || printf 'ticket\t%s\t  %s  %s %snew, from ticket%s\n' "$line" "$line" "$part" "$D" "$N"; done | head -15
+    [ -n "$q" ] && zoxide_sesh "$q" | while IFS=$'\t' read -r line part; do
+        [[ $line == "${base/#"$H"/$TILDE}/"* ]] || srow "$part" "$line" "$line" "folder"; done   # ~/jira ones are listed above
+    return 0
 }
 
 # resolve KEY QUERY KIND VALUE SHOWN: what ⏎ / ⌥⏎ creates. ⌥⏎ = the typed text; ⏎ = the highlighted suggestion when the
@@ -424,39 +434,37 @@ repo_marks() {
     printf '%s' "${line% }"
 }
 
-# new_header QUERY: always 3 lines (the popup is sized for them): where it goes, worktrees + their repos, keys
+# new_header QUERY: always 3 lines (the popup is sized for them): key first, then what it does: create, worktrees + their repos, complete
 new_header() {
     local q=${1:-} base bdisp st where wt target B=$'\033[1m' Y=$'\033[33m' src=''
     q=${q#"${q%%[![:space:]]*}"}; q=${q%"${q##*[![:space:]]}"}
     base=$(jira_base); bdisp=${base/#"$HOME"/$TILDE}
-    where="empty ⏎ → $bdisp/$(default_name)"
+    where="create  ${D}empty = $bdisp/$(default_name)${N}"
     st=$("$WT" --state 2>/dev/null)
     [[ $st == *" env" ]] && src=', set by env'
     case ${st:-ask} in
-        on*)  wt="worktrees ${B}${G}ON${N}   ${G}$(repo_marks ✓)${N}  ${D}^t off$src${N}" ;;
-        off*) wt="worktrees ${B}${R}OFF${N}  ${D}$(repo_marks ·)  ^t on$src${N}" ;;
-        *)    wt="worktrees ${B}${Y}ASK${N}  ${D}$(repo_marks ·)  ^t on${N}" ;;
+        on*)  wt="worktrees ${B}${G}ON${N}   ${G}$(repo_marks ✓)${N}${D}$src${N}" ;;
+        off*) wt="worktrees ${B}${R}OFF${N}  ${D}$(repo_marks ·)$src${N}" ;;
+        *)    wt="worktrees ${B}${Y}ASK${N}  ${D}$(repo_marks ·)${N}" ;;
     esac
     if [ -n "$q" ] && is_path "$q"; then
         target=$(expand_path "$q")
         if [[ $target != "$base" && $target != "$base/"* ]]; then
-            where="path → ${target/#"$HOME"/$TILDE}"; wt="${B}${Y}⚠ worktrees not configured outside $bdisp${N}"
+            where="create  ${target/#"$HOME"/$TILDE}"; wt="${B}${Y}⚠ worktrees not configured outside $bdisp${N}"
         fi
     fi
-    printf '%s\n%s\n⏎ create · ⇥ complete (empty: sessions) · ⌥⏎ as typed · esc' "$where" "$wt"
+    printf '⏎   %s\n^t  %s\n⇥   complete  %sempty = sessions · ⌥⏎ exactly as typed · esc close%s' "$where" "$wt" "$D" "$N"
 }
 
-new_footer() { printf '%sconfig: ~/external/dotfiles.toml · ~/external/twigly.toml%s' "$D" "$N"; }
-
-# new_size: "COLS ROWS" prefix+n needs for its empty-box list, header and footer, saved for the next open (init.lua reads it)
+# new_size: "COLS ROWS" prefix+n needs for its empty-box list and header, saved for the next open (init.lua reads it)
 NEW_SIZE="$HOME/Library/Caches/dotfiles/new-size.txt"
 new_size() {
     local list cols rows
     list=$(suggest '' | cut -f3)
-    rows=$(grep -c . <<<"$list"); ((rows < 8)) && rows=8   # room for suggestions while typing
-    cols=$({ printf '%s\n' "$list"; new_header; echo; new_footer; } | sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=en_US.UTF-8 awk '{ if (length > m) m = length } END { print m }')
+    rows=$(grep -c . <<<"$list"); ((rows < 6)) && rows=6   # room for suggestions while typing
+    cols=$({ printf '%s\n' "$list"; new_header; echo; } | sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=en_US.UTF-8 awk '{ if (length > m) m = length } END { print m }')
     mkdir -p "${NEW_SIZE%/*}"
-    printf '%s %s\n' "$cols" "$((rows + 4))" >"$NEW_SIZE.$$" && mv -f "$NEW_SIZE.$$" "$NEW_SIZE"   # + 2 header lines, footer, its rule
+    printf '%s %s\n' "$cols" "$((rows + 2))" >"$NEW_SIZE.$$" && mv -f "$NEW_SIZE.$$" "$NEW_SIZE"   # + 2 more header lines
     cat "$NEW_SIZE"
 }
 
@@ -475,7 +483,7 @@ newprompt() {
     local go="(trap '' HUP; exec rex do %s client='$client' from='${REX_BLOCK:-}') >/dev/null 2>&1 &" complete_bind="transform-query([ -n {2} ] && printf %s {2} || printf %s \"\$FZF_QUERY\")+reload('$self' --suggest {q})+transform-header('$self' --header {q})"
     out=$(suggest '' | fzfq "${fzf_extra[@]}" --disabled --print-query --expect=alt-enter --delimiter=$'\t' --with-nth=3 \
         --prompt='✚ ' --ghost='name (→ ~/jira/) or path (~/…)' --border-label=' new session ' \
-        --header="$(new_header)" --footer="$(new_footer)" \
+        --header="$(new_header)" \
         --bind 'ctrl-n:down,ctrl-p:up,ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line' \
         --bind 'ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
         --bind "change:reload('$self' --suggest {q})+transform-header('$self' --header {q})" \
@@ -530,7 +538,6 @@ case "${1:-}" in
     --expand-path) expand_path "${2:-}"; exit ;;
     --new-size) new_size; exit ;;
     --header) new_header "${2:-}"; exit ;;
-    --footer) new_footer; exit ;;
     --wt-flip) if "$WT" --state | grep -q '^on'; then "$WT" --set false; else "$WT" --set true; fi; exit ;;
     -h|--help) sed -n '2,17p' "$self"; exit ;;
 esac
