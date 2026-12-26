@@ -276,6 +276,11 @@ zle -N zle-line-init
 # Backspace past vi-insert entry point + prefix history search on Up/Down
 bindkey -M viins '^?' backward-delete-char
 bindkey -M viins '^H' backward-delete-char
+# Ctrl-U / Ctrl-W delete past the insert point too (vi defaults stop where insert mode was last entered)
+bindkey -M viins '^U' backward-kill-line
+_zle_kill_word() { local WORDCHARS=; zle .backward-kill-word; }
+zle -N _zle_kill_word
+bindkey -M viins '^W' _zle_kill_word
 autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
 zle -N up-line-or-beginning-search
 zle -N down-line-or-beginning-search
@@ -521,6 +526,9 @@ if [[ -r /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; the
     # Suggest from history first, then fall back to live Tab-completion (files/dirs/flags)
     ZSH_AUTOSUGGEST_STRATEGY=(history completion)
     source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+    # Esc drops the suggestion; space / l in normal mode only move the cursor (accept: Ctrl-Y, Right)
+    ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(vi-cmd-mode)
+    ZSH_AUTOSUGGEST_ACCEPT_WIDGETS=(${ZSH_AUTOSUGGEST_ACCEPT_WIDGETS:#vi-forward-char})
     bindkey '^Y' autosuggest-accept
     bindkey -M viins '^Y' autosuggest-accept
 fi
