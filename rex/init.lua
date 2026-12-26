@@ -337,7 +337,7 @@ local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
   end
 end
 
--- prefix+w: pre-warmed wide (84%) fzf session picker. Lua writes the pre-formatted TSV (<5ms),
+-- prefix+w: pre-warmed fzf session picker, sized to its list (fit_bounds). Lua writes the pre-formatted TSV (<5ms),
 -- then attaches a warm detached fzf pane and reloads it over Unix socket (~2ms, zero shell/fzf cold start).
 -- Order: live sessions you used today, then the other live ones (both as in Rex's sidebar, never by how recent), saved ones in sesh.toml order, then visited ~/src and ~/jira folders A-Z. No ssh hosts (prefix+s has those). ^d closes a live session / hides a row, then asks whether to drop it from zoxide + the sesh TOML too.
 local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
@@ -424,32 +424,33 @@ local function write_session_menu(cur_sid)
     out:close()
     os.rename(tmp, MENU)
   end
-  return max_cols
+  return max_cols, #lines
 end
 
-local function block_rect_width(w, block_id)
+-- the pane's share of its window: width, height (0-1)
+local function block_share(w, block_id)
   local function walk(n)
     if not n then return nil end
-    if n.block_id == block_id then return n.rect and n.rect[3] end
+    if n.block_id == block_id then return n.rect end
     if n.split then return walk(n.split.before) or walk(n.split.after) end
   end
   for _, layer in ipairs(w and w.layers or {}) do
-    local rw = walk(layer.layout)
-    if rw and rw > 0 then return rw end
+    local r = walk(layer.layout)
+    if r and r[3] > 0 and r[4] > 0 then return r[3], r[4] end
   end
-  return 1
+  return 1, 1
 end
 
-local function fit_width_bounds(ctx, max_cols)
-  local w = window_of(ctx)
-  local rw = block_rect_width(w, ctx.block_id)
+-- popup just big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls
+local function fit_bounds(ctx, cols, rows)
+  local rw, rh = block_share(window_of(ctx), ctx.block_id)
   local sz = rex.call("block.method", { session_id = ctx.session_id, block_id = ctx.block_id, method = "size", args = {} })
-  sz = sz and (sz.result or sz)
-  local cols = sz and sz.columns
-  local win_cols = (cols and cols > 0 and rw and rw > 0) and (cols / rw) or 180
-  local wf = (max_cols + 8) / win_cols
-  if wf < 0.28 then wf = 0.28 elseif wf > 0.90 then wf = 0.90 end
-  return { (1 - wf) / 2, 0.08, wf, 0.84 }
+  sz = sz and (sz.result or sz) or {}
+  local win_cols = (sz.columns or 0) > 0 and sz.columns / rw or 180
+  local win_rows = (sz.rows or 0) > 0 and sz.rows / rh or 50
+  local wf = math.min((cols + 6) / win_cols, 0.90) -- fzf's pointer + scrollbar columns, frame
+  local hf = math.min((rows + 4) / win_rows, 0.84) -- fzf's prompt, count and header lines, frame
+  return { (1 - wf) / 2, 0.08, wf, hf }
 end
 
 -- POSIX /bin/sh runner for prefix+w: runs fzf on the pre-built TSV (warmed with --listen-unsafe),
@@ -486,10 +487,10 @@ action{
   name = "pick_session",
   title = "Pick Session (sesh + live)",
   run = function(ctx)
-    local max_cols = write_session_menu(ctx.session_id)
+    local cols, rows = write_session_menu(ctx.session_id)
     rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
     local client = ctx.client_id or ""
-    warm_fzf_popup(ctx, "sessions", "sessions", fit_width_bounds(ctx, max_cols),
+    warm_fzf_popup(ctx, "sessions", "sessions", fit_bounds(ctx, cols, rows),
       function(sock)
         return { "/bin/sh", "-c", PICK_SESSION_SH, "sh",
           FZF, MENU, client, BASH, PICK, REX_DIR, sock }
