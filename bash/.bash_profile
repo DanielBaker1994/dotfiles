@@ -27,7 +27,7 @@ export XDG_CONFIG_HOME="$HOME/.config"
 export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
 
 export PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig/:$PKG_CONFIG_PATH
-export FZF_DEFAULT_OPTS="--height=40% --layout=reverse --info=inline --border --margin=1 --padding=1 --bind 'ctrl-n:down,ctrl-p:up'"
+export FZF_DEFAULT_OPTS="--height=80% --min-height=20 --layout=reverse --info=inline --border --bind 'ctrl-n:down,ctrl-p:up'"
 # Ctrl-R widget-only bindings (fzf's bash integration reads FZF_CTRL_R_OPTS):
 # Ctrl-Y copies the highlighted history entry to the clipboard and closes.
 # The history line is "number<TAB>command", so the leading number is stripped.

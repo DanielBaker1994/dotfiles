@@ -42,15 +42,15 @@ export PATH
 export XDG_CONFIG_HOME="$HOME/.config"
 export PKG_CONFIG_PATH="/opt/homebrew/lib/pkgconfig/${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 
-export FZF_DEFAULT_OPTS="--height=40% --layout=reverse --info=inline --border --margin=1 --padding=1 --bind 'ctrl-n:down,ctrl-p:up,ctrl-j:down,ctrl-k:up'"
+export FZF_DEFAULT_OPTS="--height=80% --min-height=20 --layout=reverse --info=inline --border --bind 'ctrl-n:down,ctrl-p:up,ctrl-j:down,ctrl-k:up'"
 # Ctrl-R widget: Ctrl-Y copies the highlighted history command (stripping leading
 # history number + optional '*' from Zsh `fc -rl`) to the clipboard and closes.
 export FZF_CTRL_R_OPTS='--bind "ctrl-y:execute-silent(printf %s {} | sed -E '\''s/^[[:space:]]*[0-9]+\*?[[:space:]]+//'\'' | ~/.dotfiles/bash/copy.sh -)"'
 export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git'
 export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
-export FZF_CTRL_T_OPTS='--header="⏎ insert · ^y copy abs path · ^n/^p ^j/^k move" --preview "~/.dotfiles/bash/preview.sh {}" --preview-window=right:55% --bind '\''ctrl-y:execute-silent(~/.dotfiles/bash/copy.sh --path {})'\'''
+export FZF_CTRL_T_OPTS='--border-label=" ⏎ insert · ^y copy path " --border-label-pos=3:bottom --preview "~/.dotfiles/bash/preview.sh {}" --preview-window="right:55%,<50(down,50%)" --bind '\''ctrl-y:execute-silent(~/.dotfiles/bash/copy.sh --path {})'\'''
 export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git'
-export FZF_ALT_C_OPTS='--header="⏎ cd · ^y copy abs path · ^n/^p ^j/^k move" --preview "ls -la {}" --preview-window=right:50% --bind '\''ctrl-y:execute-silent(~/.dotfiles/bash/copy.sh --path {})'\'''
+export FZF_ALT_C_OPTS='--border-label=" ⏎ cd · ^y copy path " --border-label-pos=3:bottom --preview "ls -la {}" --preview-window="right:50%,<50(down,50%)" --bind '\''ctrl-y:execute-silent(~/.dotfiles/bash/copy.sh --path {})'\'''
 
 export DOTDIR="$HOME/.dotfiles"
 export ASSET_PICTURES_DIRECTORY_GLOBAL="$HOME/Documents/AssetsScreenshots"

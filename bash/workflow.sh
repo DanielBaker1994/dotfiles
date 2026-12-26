@@ -62,7 +62,7 @@ fs() {
     done < <(declare -F)
     ((had)) || shopt -u extdebug
     sel=$(cd "$dir" && command ls | fzf --expect=ctrl-o --prompt='function> ' \
-        --header='enter: print   ctrl-o: open in nvim' --preview-window=right:65% \
+        --border-label=' ⏎ print · ^o nvim ' --border-label-pos=3:bottom --preview-window='right:65%,<50(down,50%)' \
         --preview 'bat --color=always --language bash --style=plain --paging=never {} 2>/dev/null || cat {}')
     rm -rf "$dir"
     key=$(sed -n 1p <<<"$sel")
