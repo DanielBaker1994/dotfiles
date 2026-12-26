@@ -225,7 +225,8 @@ ask_dismiss() {
         [ -n "$in" ] && rows+="remove	Remove            ${D}delete from $in${N}"$'\n'
     fi
     rows+="	Cancel"
-    fzfq --delimiter=$'\t' --with-nth=2 --wrap --prompt="$name ❯ " --header="${path:+${path/#"$HOME"/$TILDE} · }the folder is never deleted" \
+    local title='  Remove Session'; [ "$kind" = live ] && title='  Close Session'
+    titled "$title" --delimiter=$'\t' --with-nth=2 --wrap --prompt="$name ❯ " --header="${path:+${path/#"$HOME"/$TILDE} · }the folder is never deleted" \
         --bind 'ctrl-n:down,ctrl-p:up' <<<"$rows" | cut -f1
 }
 
@@ -505,11 +506,13 @@ new_size() {
 }
 
 fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
+# titled TITLE FZF-ARGS…: fzfq with a title line on top, like prefix+w/a (init.lua MENU_SH); icons are Nerd Font glyphs
+titled() { local t=$1; shift; fzfq --border=top --border-label=" $t " --border-label-pos=2 --color=label:bold "$@"; }
 
 # pick_repos NAME: which repos get a worktree, all ticked; space ticks/unticks, enter prints the ticked ones (none = plain folder), esc = exit 130
 pick_repos() {
-    sed -n 's/^path = "\(.*\)"/\1/p' "$HOME/external/twigly.toml" | fzfq --multi --marker='✓ ' --no-input \
-        --header="worktrees for $1"$'\n'"space on/off · ⏎ create" \
+    sed -n 's/^path = "\(.*\)"/\1/p' "$HOME/external/twigly.toml" | titled '  New Session + Worktrees' --multi --marker='✓ ' --no-input \
+        --header="$1"$'\n'"space on/off · ⏎ create" \
         --bind 'load:select-all,space:toggle,tab:ignore,btab:ignore,ctrl-n:down,ctrl-p:up' \
         --bind 'enter:transform:[ "$FZF_SELECT_COUNT" = 0 ] && echo "become(true)" || echo accept'   # plain enter with none ticked would print the highlighted one
 }
@@ -525,7 +528,7 @@ newprompt() {
     fi
     export NEW_BASE; NEW_BASE=$(jira_base); base=$NEW_BASE
     local go="(trap '' HUP; exec rex do %s client='$client' from='${REX_BLOCK:-}') >/dev/null 2>&1 &"
-    out=$(suggest '' | fzfq "${fzf_extra[@]}" --disabled --print-query --delimiter=$'\t' --with-nth=3 \
+    out=$(suggest '' | titled '  New Session' "${fzf_extra[@]}" --disabled --print-query --delimiter=$'\t' --with-nth=3 \
         --prompt='✚ ' --ghost='APPLE-1732-taskName, any name, or a path' --header="$(new_header)" \
         --bind 'ctrl-n:down,ctrl-p:up,ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line' \
         --bind 'ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
@@ -550,8 +553,8 @@ newprompt() {
     fi
     state=$("$WT" --state)
     if [ "$state" = ask ]; then
-        yes=$(printf 'true\tYes, worktrees\nfalse\tNo, plain folder\n' | fzfq --delimiter=$'\t' --with-nth=2 --prompt='worktrees? ' \
-            --border-label=" $input " --header='saved; ^t in the name prompt flips it' \
+        yes=$(printf 'true\tYes, worktrees\nfalse\tNo, plain folder\n' | titled '  New Session + Worktrees' --delimiter=$'\t' --with-nth=2 --prompt='worktrees? ' \
+            --header='saved; ^t in the name prompt flips it' \
             --bind 'ctrl-n:down,ctrl-p:up' | cut -f1) || exit 0
         [ -n "$yes" ] || exit 0
         "$WT" --set "$yes"; state=$([ "$yes" = true ] && echo on || echo off)
