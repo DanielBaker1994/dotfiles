@@ -772,6 +772,13 @@ fix_macos() {
     run defaults write com.apple.spaces spans-displays -bool true
 }
 # ---- what opens text/code files on a double-click: Nvim.app -> rex/open-file.sh -> nvim in a Rex tab (never VS Code) ----
+# For an agent setting up another Mac (work): a double-clicked file must ALWAYS open in one session named "open files", and
+# that session + the new tab must be shown and the terminal brought to the front, so the file is never lost in some other session.
+# On Rex, rex/open-file.sh already does it (nothing to write, just `./setup.sh`, item openers). On another terminal, do the same steps:
+#   rex new "open files" --window a.toml -- nvim a.toml                            1. session missing: make it, the file is its first tab
+#   rex window new -s SESSION_ID a.toml -- nvim a.toml                             2. session there: add a tab
+#   rex -C CLIENT_ID do session.select session_id=SESSION_ID window_id=WINDOW_ID   3. show it (ids: `--json` on 1/2, `rex client ls --json`)
+#   open -a Rex                                                                    4. terminal to the front
 OPENER="$HOME/Applications/Nvim.app"
 OPENER_ID=local.dotfiles.nvim
 OPENER_EXTS="ascx asp aspx bash bash_login bash_logout bash_profile bashrc bat bowerrc c c++ cc cfg cjs clj cljs cljx clojure cls cmake cmd coffee config containerfile cpp cs cshtml csproj csx ctp cxx dart diff dockerfile dot dtd editorconfig edn erb eyaml eyml fs fsi fsscript fsx gemspec gitattributes gitconfig gitignore go gradle groovy h h++ handlebars hbs hh hpp hxx ini ipynb jade jav java jscsrc jshintrc jshtm json jsp jsx less lock lua m makefile markdown md mdoc mdown mdtext mdtxt mdwn mk mkd mkdn ml mli mm php phtml pl6 plist pm6 pod pp profile properties ps1 psd1 psgi psm1 pug r rb rhistory rprofile rs rst rt sass scss sql swift t tex toml ts tsx vb vue wxi wxl wxs xaml yaml yml zlogin zlogout zprofile zshenv zshrc conf env kt vim csv tsv"

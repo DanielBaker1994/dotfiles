@@ -43,6 +43,11 @@ zoxide/sesh folders, and live path completion (prefix + substring, symlinks, rel
 The popup footer shows the config sources (`~/external/dotfiles.toml`, `~/external/twigly.toml`, `~/.dotfiles/rex/pick.sh`, `rex/init.lua`).
 Then worktrees y/n (`^t` flips) and the repos, in the same popup. Test without Rex: `rex/test_newsession.sh`. Sample: `rex/new-session-popup.txt`.
 
+## Rex prefix+w / prefix+a / prefix+n photo
+
+Today's Japan photo (`ghostty/images/current.jpg`, rotated daily) sits faintly behind each list, drawn by `rex/popup-bg.sh`.
+Strength: `OPACITY` in that script. Its copies are cached in `~/Library/Caches/dotfiles/popup-bg/` (safe to delete).
+
 ## Subcommands
 
 ```bash

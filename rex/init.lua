@@ -484,6 +484,9 @@ export client next prev
 set -- --bind "btab:execute-silent((trap '' HUP; exec rex do \"\$prev\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)" \
   --bind "tab:execute-silent((trap '' HUP; exec rex do \"\$next\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)"
 [ -z "$read0" ] || set -- "$@" --read0 --gap=1 --gap-line=' '
+[ -z "$title" ] || set -- "$@" --border=top --border-label=" $title " --border-label-pos=2 --color=label:bold
+# the photo behind the list; again on resize, when a warm pane is shown
+set -- "$@" --bind "start,load,resize:execute-silent('$bash' '${pick_sh%/*}/popup-bg.sh')"
 [ -z "$dismiss" ] || set -- "$@" --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')"
 if [ -n "$sock" ]; then
   mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
@@ -494,7 +497,6 @@ fi
 [ -f "$menu" ] || : >"$menu"
 pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null "$fzf" --ansi --tiebreak=index --layout=reverse "$@" \
   --delimiter='	' --with-nth=5 --prompt='❯ ' --header="$header" \
-  --border=top --border-label=" $title " --border-label-pos=2 --color=label:bold \
   --bind 'ctrl-n:down,ctrl-p:up,change:first' < "$menu") || exit 0
 # cut, not read: read merges two tabs, so an empty field would swallow the next one
 col() { printf '%s\n' "$pick" | head -1 | cut -f"$1"; }
@@ -514,6 +516,10 @@ local function close_from(ctx, args)
   if args and args.from then rex.call("block.close", { session_id = ctx.session_id, block_id = args.from }) end
 end
 
+-- one title per popup: Rex's pane header names it; fzf draws the title only when headers are hidden (read at config load)
+local _, pane_headers = sh({ "/usr/bin/defaults", "read", "com.superlogical.rex", "Workspace.paneHeaderVisibility" })
+local function fzf_title(t) return (pane_headers or ""):match("never") and t or "" end
+
 -- menu_popup(ctx, args, {kind, title, lines, header, action = its own name, dismiss, read0 = two-line rows}): saves the rows, sizes the popup to them, shows it (warm pane when there is one)
 local function menu_popup(ctx, args, o)
   local kind, lines, header, client = o.kind, o.lines, o.header, args and args.client or ctx.client_id or ""
@@ -530,10 +536,10 @@ local function menu_popup(ctx, args, o)
     for part in l:match("[^\t]*$"):gmatch("[^\n]+") do cols, rows = math.max(cols, shown_width(part)), rows + 1 end
   end
   if o.read0 then rows = rows + math.max(#lines - 1, 0) end -- the blank lines
-  warm_fzf_popup(ctx, kind, kind, fit_bounds(ctx, cols, rows),
+  warm_fzf_popup(ctx, kind, o.title:match("%u.*$"), fit_bounds(ctx, cols, rows),
     function(sock)
       return { "/bin/sh", "-c", MENU_SH, "sh", FZF, menu, client, BASH, PICK, REX_DIR, header,
-        o.dismiss and "1" or "", TAB_ORDER[o.action][1], TAB_ORDER[o.action][2], sock, o.title, o.read0 and "1" or "" }
+        o.dismiss and "1" or "", TAB_ORDER[o.action][1], TAB_ORDER[o.action][2], sock, fzf_title(o.title), o.read0 and "1" or "" }
     end,
     "reload(cat '" .. menu .. "')")
   close_from(ctx, args)
@@ -566,8 +572,8 @@ action{
     local cols, rows = saved_size()
     if cols then rex.exec.start({ BASH, PICK, "--new-size" }, { detach = true, env = ENV.env })
     else sh({ BASH, PICK, "--new-size" }); cols, rows = saved_size() end
-    warm_fzf_popup(ctx, "newprompt", "new session", fit_bounds(ctx, cols or 80, rows or 14),
-      function(sock) return { PICK, "--newprompt", client, sock, TAB_ORDER.new_session[1], TAB_ORDER.new_session[2] } end,
+    warm_fzf_popup(ctx, "newprompt", "New Session", fit_bounds(ctx, cols or 80, rows or 14),
+      function(sock) return { PICK, "--newprompt", client, sock, TAB_ORDER.new_session[1], TAB_ORDER.new_session[2], fzf_title("  New Session") } end,
       "reload('" .. PICK .. "' --suggest {q})+transform-header('" .. PICK .. "' --header)")
     close_from(ctx, args)
   end,

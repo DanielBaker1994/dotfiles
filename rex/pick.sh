@@ -510,6 +510,8 @@ new_size() {
 fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
 # titled TITLE FZF-ARGS…: fzfq with a title line on top, like prefix+w/a (init.lua MENU_SH); icons are Nerd Font glyphs
 titled() { local t=$1; shift; fzfq --border=top --border-label=" $t " --border-label-pos=2 --color=label:bold "$@"; }
+# heading TITLE FZF-ARGS…: titled, or no title line when TITLE is empty
+heading() { local t=$1; shift; if [ -n "$t" ]; then titled "$t" "$@"; else fzfq "$@"; fi; }
 
 # pick_repos NAME: which repos get a worktree, all ticked; space ticks/unticks, enter prints the ticked ones (none = plain folder), esc = exit 130
 pick_repos() {
@@ -519,9 +521,9 @@ pick_repos() {
         --bind 'enter:transform:[ "$FZF_SELECT_COUNT" = 0 ] && echo "become(true)" || echo accept'   # plain enter with none ticked would print the highlighted one
 }
 
-# newprompt CLIENT [SOCK] [NEXT PREV]: tab on an empty box = action NEXT (else complete), shift+tab = PREV; name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
+# newprompt CLIENT [SOCK] [NEXT PREV] [TITLE, empty = the Rex pane header names it]: tab on an empty box = action NEXT (else complete), shift+tab = PREV; name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
 newprompt() {
-    local client=$1 sock=${2:-} next=${3:-pick_session} prev=${4:-pick_agent} out rc q sel input target state yes repos=() r base fzf_extra=()
+    local client=$1 sock=${2:-} next=${3:-pick_session} prev=${4:-pick_agent} title=${5-'  New Session'} out rc q sel input target state yes repos=() r base fzf_extra=()
     if [ -n "$sock" ]; then
         mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
         rm -f "$sock"
@@ -530,8 +532,9 @@ newprompt() {
     fi
     export NEW_BASE; NEW_BASE=$(jira_base); base=$NEW_BASE
     local go="(trap '' HUP; exec rex do %s client='$client' from='${REX_BLOCK:-}') >/dev/null 2>&1 &"
-    out=$(suggest '' | titled '  New Session' "${fzf_extra[@]}" --disabled --print-query --delimiter=$'\t' --with-nth=3 \
+    out=$(suggest '' | heading "$title" "${fzf_extra[@]}" --disabled --print-query --delimiter=$'\t' --with-nth=3 \
         --prompt='✚ ' --ghost='APPLE-1732-taskName, any name, or a path' --header="$(new_header)" \
+        --bind "start,resize:execute-silent('$BASH' '${self%/*}/popup-bg.sh')" \
         --bind 'ctrl-n:down,ctrl-p:up,ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line' \
         --bind 'ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
         --bind "change:reload('$self' --suggest {q})+first" \

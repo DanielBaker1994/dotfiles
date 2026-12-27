@@ -102,7 +102,7 @@ Settings + own actions: `~/external/lens.toml`. Details: `~/src/lens/README.md`.
 ## Double-click opens nvim (never VS Code)
 
 ```bash
-open some/file.toml         # ~/Applications/Nvim.app -> rex/open-file.sh -> nvim tab in the Rex session you used last
+open some/file.toml         # ~/Applications/Nvim.app -> rex/open-file.sh -> nvim tab in the Rex session "open files", which is then shown
 ./setup.sh                  # item openers: builds Nvim.app (file types: OPENER_EXTS); log ~/Library/Logs/dotfiles/open-file.log
 ```
 
