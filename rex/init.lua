@@ -551,7 +551,7 @@ action{
   run = function(ctx, args)
     local lines = session_rows(ctx.session_id)
     rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
-    menu_popup(ctx, args, { kind = "sessions", title = "  Open Session", lines = lines, header = "⏎ open · ⇥ agents · ^d close/remove", action = "pick_session", dismiss = true })
+    menu_popup(ctx, args, { kind = "sessions", title = "Open Session", lines = lines, header = "⏎ open · ⇥ agents · ^d close/remove", action = "pick_session", dismiss = true })
   end,
 }
 
