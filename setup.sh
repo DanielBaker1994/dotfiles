@@ -602,8 +602,8 @@ REX_SETTINGS=(
     "Workspace.inactivePaneContentOpacity|0.85|client.setting.interface.inactive_panes.content_opacity|85"
     "Workspace.playsProgramActivitySounds|0|client.setting.notifications.activity.sounds|false"
     "Workspace.showsProgramActivityNotifications|1|client.setting.notifications.activity.system_notifications|true"
-    "Workspace.terminalPaddingX|4|client.setting.interface.pane_padding.horizontal|4"
-    "Workspace.terminalPaddingY|4|client.setting.interface.pane_padding.vertical|4"
+    "Workspace.terminalPaddingX|0|client.setting.interface.pane_padding.horizontal|0"
+    "Workspace.terminalPaddingY|0|client.setting.interface.pane_padding.vertical|0"
     "Workspace.quickTerminalPin|top|-|top"
     "Workspace.quickTerminalPinWidthPercent|100|-|100"
     "Workspace.quickTerminalPinHeightPercent|40|-|40"
@@ -698,6 +698,7 @@ fix_rex() {
         # the running app applies it at once; without it (or for Remote Control itself) the stored value, read at launch
         if [ "$action" != - ] && rex do "$action" value="$value" >/dev/null 2>&1; then show rex do "$action" value="$value"; continue; fi
         case $want in 0|1) t=-bool; [ "$want" = 1 ] && want=true || want=false ;; *[!0-9.]*) t=-string ;; *) t=-float ;; esac
+        case $key in *.terminalPadding?) t=-float want=$value ;; esac   # 0 is a size here, not false
         run defaults write "$REX_DOMAIN" "$key" "$t" "$want"
     done
     rex_theme_fix

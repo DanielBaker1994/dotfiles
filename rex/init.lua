@@ -455,9 +455,10 @@ local function window_size(ctx)
   for _, layer in ipairs((window_of(ctx) or {}).layers or {}) do if layer.kind == "tiled" then walk(layer.layout) end end
   local sz = id and rex.call("block.method", { session_id = ctx.session_id, block_id = id, method = "size", args = {} })
   sz = sz and (sz.result or sz) or {}
-  if (sz.columns or 0) <= 0 or (sz.rows or 0) <= 0 or rect[3] <= 0 or rect[4] <= 0 then return 180, 50, 8 end
-  local px = sz.cell_width_px or 8
-  return sz.columns / rect[3], sz.rows / rect[4], px > 10 and px / 2 or px -- points per column: a Retina screen reports double
+  if (sz.columns or 0) <= 0 or (sz.rows or 0) <= 0 or rect[3] <= 0 or rect[4] <= 0 then return 180, 50, 7, 14 end
+  local px, py = sz.cell_width_px or 14, sz.cell_height_px or 28
+  local scale = px > 10 and 2 or 1 -- a Retina screen reports double
+  return sz.columns / rect[3], sz.rows / rect[4], px / scale, py / scale -- points per column and per row
 end
 
 -- width in points of the tab sidebar on the left (0 = none or hidden): Rex centres popups beside it, not in the whole window
@@ -468,12 +469,35 @@ local function sidebar_width()
   return tonumber(v("sidebarWidth")) or 0
 end
 
--- popup in the middle of the app window, just big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls
+-- the Rex window in points, for popups of whole rows and columns: measured in the background (~80 ms), so a popup uses the last answer
+local WINDOW_FILE = HOME .. "/Library/Caches/dotfiles/rex-window.txt"
+local WINDOW_SH = [[osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); const w = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0))).find(w => w.kCGWindowOwnerName == "Rex" && w.kCGWindowLayer == 0 && w.kCGWindowBounds.Height > 200); w ? w.kCGWindowBounds.Width + " " + w.kCGWindowBounds.Height : ""' > "$1.$$" && mv -f "$1.$$" "$1"]]
+local TOP_BAR, SIDE_INSET = 48, 8 -- window points outside the pane area: title + tab bar; the edges left and right (both measured)
+local function window_points()
+  local argv = { "/bin/sh", "-c", WINDOW_SH, "sh", WINDOW_FILE }
+  local function read()
+    local f = io.open(WINDOW_FILE)
+    local w, h = (f and f:read("*l") or ""):match("^(%d+) (%d+)$")
+    if f then f:close() end
+    return tonumber(w), tonumber(h)
+  end
+  local w, h = read()
+  if w then rex.exec.start(argv, { detach = true, env = ENV.env }) else sh(argv); w, h = read() end
+  return w, h
+end
+
+-- popup in the middle of the app window, just big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls.
+-- Always a whole number of cells (Rex pane padding is 0): a part row or column would be a strip the glass image can't reach.
 local function fit_bounds(ctx, cols, rows)
-  local win_cols, win_rows, col_pt = window_size(ctx)
-  local wf = math.min((cols + 12) / win_cols, 0.90) -- popup.fzfrc: margin, padding, pointer columns, frame
-  local hf = math.min((rows + 8) / win_rows, 0.84) -- margin, title + blank, prompt, list line, footer, frame
-  local left = (1 - wf) / 2 - sidebar_width() / 2 / (win_cols * col_pt)
+  local win_cols, win_rows, col_pt, row_pt = window_size(ctx)
+  local side = sidebar_width()
+  local w, h = window_points()
+  local area_w = w and w - SIDE_INSET - side or win_cols * col_pt
+  local area_h = h and h - TOP_BAR or win_rows * row_pt
+  local nc = math.min(cols + 12, math.floor(area_w * 0.90 / col_pt)) -- popup.fzfrc: margin, padding, pointer columns
+  local nr = math.min(rows + 8, math.floor(area_h * 0.84 / row_pt)) -- margin, title + blank, prompt, list line, footer
+  local wf, hf = (nc * col_pt + 0.3) / area_w, (nr * row_pt + 0.3) / area_h
+  local left = (1 - wf) / 2 - side / 2 / area_w
   return { math.max(left, 0), (1 - hf) / 2, wf, hf }
 end
 

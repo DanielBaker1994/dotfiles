@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# popup-bg.sh: the frosted glass behind the prefix+w / a / n lists: today's Japan photo blurred, its edges faded into the pane, a search pill (kitty graphics below the text).
+# popup-bg.sh: the frosted glass behind the prefix+w / a / n lists: today's Japan photo blurred, filling the popup, a search pill (kitty graphics below the text).
 # usage: popup-bg.sh [PROMPT_ROW]   fzf runs it in the popup pane (init.lua MENU_SH, pick.sh); 0 = no search pill
 #        popup-bg.sh --bake         make today's two images now (ghostty/rotate-bg.sh does). Photo: ghostty/images/current.jpg
 set -u
@@ -8,8 +8,8 @@ src="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)/ghostty/images/current.jpg"
 [ -e "$src" ] || exit 0
 name=$(readlink "$src" || echo current); name=${name##*/}; name=${name%.jpg}
 dir="$HOME/Library/Caches/dotfiles/popup-bg"
-glass="$dir/$name-frost.png"   # one per photo, stretched by kitty to any popup size
-tone="$dir/$name-glass.tone" # the colour of the glass's bottom edge, for Rex's padding, which can't show an image
+glass="$dir/$name-fill.png"   # one per photo, stretched by kitty to any popup size
+tone="$dir/$name-fill.tone" # the glass's average colour, for Rex's padding, which can't show an image
 pill="$dir/pill.png"           # 10 x 3 cells of 14 x 28 px: left cap, stretchable middle, right cap
 
 # bake: about half a second, once per photo; ignores the popup closing under it
@@ -19,17 +19,11 @@ bake() {
     find "$dir" -type f -mtime +2 -delete 2>/dev/null
     [ -f "$pill" ] || { magick -size 140x84 xc:none -fill 'rgba(255,255,255,0.09)' -stroke 'rgba(255,255,255,0.28)' -strokewidth 1.5 \
         -draw 'roundrectangle 6,23 133,61 20,20' -depth 8 -strip "png32:$pill.$$" && mv "$pill.$$" "$pill"; } || return 1
-    # the blurred photo tinted with a top sheen; only the last few pixels fade into the colour of its bottom edge (mask made small: cheap blur)
+    # the blurred photo tinted with a top sheen, right to every edge
     magick \( "$src" -resize '280x140^' -gravity center -extent 280x140 -blur 0x3.5 -modulate 95,140 -resize '1120x560!' -fill '#14151f' -colorize 62 \) \
         \( -size 1120x240 gradient:'rgba(255,255,255,0.10)-rgba(255,255,255,0)' -background none -gravity north -extent 1120x560 \) -compose Over -composite \
-        -depth 8 -strip "png:$glass.flat.$$" || return 1
-    local bg; bg=$(magick "png:$glass.flat.$$" -gravity south -crop '100%x20%+0+0' +repage -scale '1x1!' -fill '#23252f' -colorize 50 -format '#%[hex:p{0,0}]' info:) || return 1
-    printf '%s\n' "${bg:0:7}" >"$tone"
-    magick "png:$glass.flat.$$" \
-        \( -size 1120x560 "xc:${bg:0:7}" \( -size 280x140 xc:white -fill black -draw 'roundrectangle 2,2 277,137 6,6' -blur 0x2 -resize '1120x560!' \) \
-            -alpha off -compose CopyOpacity -composite \) -compose Over -composite \
-        -depth 8 -strip "png:$glass.$$" && mv "$glass.$$" "$glass"
-    rm -f "$glass.flat.$$"
+        -depth 8 -strip "png:$glass.$$" && mv "$glass.$$" "$glass" || return 1
+    local c; c=$(magick "$glass" -scale '1x1!' -format '#%[hex:p{0,0}]' info:) && printf '%s\n' "${c:0:7}" >"$tone"
 }
 
 # show: glass over the whole pane, the pill in three pieces round the prompt (one write, so fzf can't cut into it)
