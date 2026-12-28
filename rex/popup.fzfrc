@@ -1,0 +1,17 @@
+# popup.fzfrc: the look of prefix+w / a / n and their sub-screens (the glass behind is popup-bg.sh).
+# usage: FZF_DEFAULT_OPTS_FILE=~/.dotfiles/rex/popup.fzfrc fzf …
+--layout=reverse
+--margin=1,3
+--padding=0,1
+--header-first
+--info=inline-right
+--no-separator
+--no-scrollbar
+--list-border=top
+--footer-border=none
+--highlight-line
+--pointer=▎
+--gutter=' '
+--prompt='❯ '
+--color=dark,bg:-1,gutter:-1,list-border:#565f89,bg+:#33415f,fg+:#ffffff,hl:#9ecbff,hl+:#9ecbff
+--color=pointer:#9ecbff,marker:#9ecbff,prompt:#9ecbff,header:#ffffff:bold,footer:#8b93b8,info:#8b93b8,ghost:#6b7399,query:#ffffff

@@ -297,11 +297,13 @@ end
 local FZF_SOCK_DIR = HOME .. "/Library/Caches/dotfiles/fzf"
 local fzf_seq = 0
 
--- checksum of a popup's command + pick.sh's size: a warm pane from an older config or script, or another client, is closed, not shown
+-- checksum of a popup's command + the sizes of pick.sh and popup.fzfrc: a warm pane from an older config or script, or another client, is closed, not shown
 local function argv_print(argv_fn)
-  local h, f = 7, io.open(PICK)
-  local size = f and f:seek("end") or 0
-  if f then f:close() end
+  local h, size = 7, 0
+  for _, path in ipairs({ PICK, REX_DIR .. "/popup.fzfrc" }) do
+    local f = io.open(path)
+    if f then size = size * 100003 + f:seek("end"); f:close() end
+  end
   for c in (table.concat(argv_fn(""), "\n") .. size):gmatch(".") do h = (h * 31 + c:byte()) % 1000000007 end
   return string.format("%d", h)
 end
@@ -392,10 +394,12 @@ local function shown_width(t)
   return #(t:gsub("[\128-\191]", ""))
 end
 
--- every row reads the same: "● name  (tabs)  folder" (● = open now, blank = not open; not open = (0))
+-- every row reads the same: "● name  tabs  folder" (● = open now with its tab count, ○ = not open)
 local function session_rows(cur_sid)
   local dismissed = dismissed_read()
-  local G, Y, D, N = "\27[32m", "\27[33m", "\27[2m", "\27[0m"
+  local function rgb(c) return "\27[38;2;" .. c .. "m" end
+  local G, Y, O, N = rgb("158;206;106"), rgb("224;175;104"), rgb("86;95;137"), "\27[0m"
+  local NAME, TABS, FOLDER = "\27[1m" .. rgb("192;202;245"), rgb("122;162;247"), rgb("127;136;176")
   local saved, folder_of = {}, {}
   local f = io.open(ROWS)
   if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
@@ -426,15 +430,16 @@ local function session_rows(cur_sid)
   for _, r in ipairs(saved) do
     if not live[r.name] and not dismissed[r.kind .. "\t" .. (r.kind == "dir" and r.path or r.name)] then rows[#rows + 1] = r end
   end
-  local name_w, tabs_w, lines = 0, 0, {}
+  local name_w, folder_w, lines = 0, 0, {}
   for _, r in ipairs(rows) do
-    r.tabs = "(" .. (r.tabs or 0) .. ")"
-    name_w, tabs_w = math.max(name_w, shown_width(r.name)), math.max(tabs_w, #r.tabs)
+    name_w, folder_w = math.max(name_w, shown_width(r.name)), math.max(folder_w, shown_width(r.folder))
   end
   for _, r in ipairs(rows) do
+    local tabs = r.kind == "live" and tostring(r.tabs or 0) or ""
     lines[#lines + 1] = table.concat({ r.kind, r.name, r.path, r.cmd,
-      (r.kind == "live" and G .. "●" .. N or " ") .. " " .. r.name .. (" "):rep(name_w - shown_width(r.name) + 2 + tabs_w - #r.tabs) .. D .. r.tabs .. "  " .. r.folder .. N
-        .. (r.here and " " .. Y .. "← here" .. N or "") }, "\t")
+      (r.kind == "live" and G .. "●" or O .. "○") .. N .. "  " .. NAME .. r.name .. N .. (" "):rep(name_w - shown_width(r.name) + 2)
+        .. TABS .. (" "):rep(2 - #tabs) .. tabs .. "   " .. FOLDER .. r.folder .. N
+        .. (r.here and (" "):rep(folder_w - shown_width(r.folder) + 2) .. Y .. "here" .. N or "") }, "\t")
   end
   return lines
 end
@@ -466,8 +471,8 @@ end
 -- popup in the middle of the app window, just big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls
 local function fit_bounds(ctx, cols, rows)
   local win_cols, win_rows, col_pt = window_size(ctx)
-  local wf = math.min((cols + 6) / win_cols, 0.90) -- fzf's pointer + scrollbar columns, frame
-  local hf = math.min((rows + 5) / win_rows, 0.84) -- fzf's title, prompt, count and header lines, frame
+  local wf = math.min((cols + 12) / win_cols, 0.90) -- popup.fzfrc: margin, padding, pointer columns, frame
+  local hf = math.min((rows + 8) / win_rows, 0.84) -- margin, title + blank, prompt, list line, footer, frame
   local left = (1 - wf) / 2 - sidebar_width() / 2 / (win_cols * col_pt)
   return { math.max(left, 0), (1 - hf) / 2, wf, hf }
 end
@@ -484,10 +489,11 @@ export client next prev
 set -- --bind "btab:execute-silent((trap '' HUP; exec rex do \"\$prev\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)" \
   --bind "tab:execute-silent((trap '' HUP; exec rex do \"\$next\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)"
 [ -z "$read0" ] || set -- "$@" --read0 --gap=1 --gap-line=' '
-[ -z "$title" ] || set -- "$@" --border=top --border-label=" $title " --border-label-pos=2 --color=label:bold
-# the photo behind the list; again on resize, when a warm pane is shown
-set -- "$@" --bind "start,load,resize:execute-silent('$bash' '${pick_sh%/*}/popup-bg.sh')"
-[ -z "$dismiss" ] || set -- "$@" --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')"
+# title on top (none when Rex's pane header names the popup), then the glass behind; again on resize, when a warm pane is shown
+prow=1
+[ -z "$title" ] || { prow=3; set -- "$@" --header="$title"$'\n '; }
+set -- "$@" --bind "start,load,resize:execute-silent('$bash' '${pick_sh%/*}/popup-bg.sh' $prow)"
+[ -z "$dismiss" ] || set -- "$@" --bind "ctrl-d:execute('$bash' '$pick_sh' --dismiss {1} {2} {3} '$menu')+reload(cat '$menu')+execute-silent('$bash' '${pick_sh%/*}/popup-bg.sh' $prow)"
 if [ -n "$sock" ]; then
   mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
   rm -f "$sock"
@@ -495,8 +501,8 @@ if [ -n "$sock" ]; then
   set -- "$@" --listen-unsafe="$sock"
 fi
 [ -f "$menu" ] || : >"$menu"
-pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null "$fzf" --ansi --tiebreak=index --layout=reverse "$@" \
-  --delimiter='	' --with-nth=5 --prompt='❯ ' --header="$header" \
+pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE="${pick_sh%/*}/popup.fzfrc" "$fzf" --ansi --tiebreak=index "$@" \
+  --delimiter='	' --with-nth=5 --footer="$header" \
   --bind 'ctrl-n:down,ctrl-p:up,change:first' < "$menu") || exit 0
 # cut, not read: read merges two tabs, so an empty field would swallow the next one
 col() { printf '%s\n' "$pick" | head -1 | cut -f"$1"; }
@@ -538,7 +544,7 @@ local function menu_popup(ctx, args, o)
   if o.read0 then rows = rows + math.max(#lines - 1, 0) end -- the blank lines
   warm_fzf_popup(ctx, kind, o.title:match("%u.*$"), fit_bounds(ctx, cols, rows),
     function(sock)
-      return { "/bin/sh", "-c", MENU_SH, "sh", FZF, menu, client, BASH, PICK, REX_DIR, header,
+      return { BASH, "-c", MENU_SH, "sh", FZF, menu, client, BASH, PICK, REX_DIR, header,
         o.dismiss and "1" or "", TAB_ORDER[o.action][1], TAB_ORDER[o.action][2], sock, fzf_title(o.title), o.read0 and "1" or "" }
     end,
     "reload(cat '" .. menu .. "')")
@@ -574,7 +580,7 @@ action{
     else sh({ BASH, PICK, "--new-size" }); cols, rows = saved_size() end
     warm_fzf_popup(ctx, "newprompt", "New Session", fit_bounds(ctx, cols or 80, rows or 14),
       function(sock) return { PICK, "--newprompt", client, sock, TAB_ORDER.new_session[1], TAB_ORDER.new_session[2], fzf_title("New Session") } end,
-      "reload('" .. PICK .. "' --suggest {q})+transform-header('" .. PICK .. "' --header)")
+      "reload('" .. PICK .. "' --suggest {q})+transform-footer('" .. PICK .. "' --header)")
     close_from(ctx, args)
   end,
 }

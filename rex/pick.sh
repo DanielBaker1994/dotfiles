@@ -226,7 +226,7 @@ ask_dismiss() {
     fi
     rows+="	Cancel"
     local title='  Remove Session'; [ "$kind" = live ] && title='  Close Session'
-    titled "$title" --delimiter=$'\t' --with-nth=2 --wrap --prompt="$name ❯ " --header="${path:+${path/#"$HOME"/$TILDE} · }the folder is never deleted" \
+    titled "$title" --delimiter=$'\t' --with-nth=2 --wrap --prompt="$name ❯ " --footer="${path:+${path/#"$HOME"/$TILDE} · }the folder is never deleted" \
         --bind 'ctrl-n:down,ctrl-p:up' <<<"$rows" | cut -f1
 }
 
@@ -386,11 +386,11 @@ near() {
 # KIND = new | exists. A name: ~/jira/NAME, /tmp/<date>-NAME, tickets, then folders you have. A path: itself and what completes it.
 suggest() {
     local q=$1
-    suggest_rows "$q" | LC_ALL=en_US.UTF-8 awk -F'\t' -v q="$q" -v D="$D" -v N="$N" '
+    suggest_rows "$q" | LC_ALL=en_US.UTF-8 awk -F'\t' -v q="$q" -v B=$'\033[1;38;2;192;202;245m' -v D=$'\033[38;2;127;136;176m' -v N="$N" '
         { k = $2; sub(/\/+$/, "", k); if (seen[k]++) next; n++; kind[n] = $1; val[n] = $2; tag[n] = $3; comp[n] = $4
           show[n] = length($2) > 52 ? substr($2, 1, 16) "…" substr($2, length($2) - 34) : $2; if (length(show[n]) > w) w = length(show[n]) }   # long: middle cut, so the tags stay lined up
         END { for (i = 1; i <= n; i++) { pad = ""; while (length(show[i] pad) < w) pad = pad " "
-              printf "%s\t%s\t  %s  %s%s%s\t%s\t%s\n", kind[i], val[i], show[i] pad, D, tag[i], N, comp[i], q } }'
+              printf "%s\t%s\t%s%s%s  %s%s%s\t%s\t%s\n", kind[i], val[i], B, show[i] pad, N, D, tag[i], N, comp[i], q } }'
 }
 
 suggest_rows() {
@@ -507,16 +507,18 @@ new_size() {
     cat "$NEW_SIZE"
 }
 
-fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE=/dev/null fzf --ansi --no-sort --layout=reverse "$@"; }
+fzfq() { FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE="${BASH_SOURCE[0]%/*}/popup.fzfrc" fzf --ansi --no-sort "$@"; }
+# glass PROW: the fzf bind drawing popup-bg.sh behind a screen whose prompt is on text row PROW (0 = no prompt)
+glass() { printf "start,resize:execute-silent('%s' '%s/popup-bg.sh' %s)" "$BASH" "$(cd "${BASH_SOURCE[0]%/*}" && pwd)" "$1"; }
 # titled TITLE FZF-ARGS…: fzfq with a title line on top, like prefix+w/a (init.lua MENU_SH); icons are Nerd Font glyphs
-titled() { local t=$1; shift; fzfq --border=top --border-label=" $t " --border-label-pos=2 --color=label:bold "$@"; }
+titled() { local t=$1; shift; fzfq --header="$t"$'\n ' --bind "$(glass 3)" "$@"; }
 # heading TITLE FZF-ARGS…: titled, or no title line when TITLE is empty
-heading() { local t=$1; shift; if [ -n "$t" ]; then titled "$t" "$@"; else fzfq "$@"; fi; }
+heading() { local t=$1; shift; if [ -n "$t" ]; then titled "$t" "$@"; else fzfq --bind "$(glass 1)" "$@"; fi; }
 
 # pick_repos NAME: which repos get a worktree, all ticked; space ticks/unticks, enter prints the ticked ones (none = plain folder), esc = exit 130
 pick_repos() {
     sed -n 's/^path = "\(.*\)"/\1/p' "$HOME/external/twigly.toml" | titled '  New Session + Worktrees' --multi --marker='✓ ' --no-input \
-        --header="$1"$'\n'"space on/off · ⏎ create" \
+        --header='  New Session + Worktrees'$'\n'"$1" --footer='space on/off · ⏎ create' --bind "$(glass 0)" \
         --bind 'load:select-all,space:toggle,tab:ignore,btab:ignore,ctrl-n:down,ctrl-p:up' \
         --bind 'enter:transform:[ "$FZF_SELECT_COUNT" = 0 ] && echo "become(true)" || echo accept'   # plain enter with none ticked would print the highlighted one
 }
@@ -533,16 +535,15 @@ newprompt() {
     export NEW_BASE; NEW_BASE=$(jira_base); base=$NEW_BASE
     local go="(trap '' HUP; exec rex do %s client='$client' from='${REX_BLOCK:-}') >/dev/null 2>&1 &"
     out=$(suggest '' | heading "$title" "${fzf_extra[@]}" --disabled --print-query --delimiter=$'\t' --with-nth=3 \
-        --prompt='❯ ' --ghost='APPLE-1732-taskName, any name, or a path' --header="$(new_header)" \
-        --bind "start,resize:execute-silent('$BASH' '${self%/*}/popup-bg.sh')" \
+        --ghost='APPLE-1732-taskName, any name, or a path' --footer="$(new_header)" \
         --bind 'ctrl-n:down,ctrl-p:up,ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line' \
         --bind 'ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
         --bind "change:reload('$self' --suggest {q})+first" \
-        --bind "focus:bg-transform-header('$self' --header {2})" --bind "result:bg-transform-header('$self' --header {2})" \
+        --bind "focus:bg-transform-footer('$self' --header {2})" --bind "result:bg-transform-footer('$self' --header {2})" \
         --bind "tab:transform:if [ -z \"\$FZF_QUERY\" ]; then ${go/\%s/$next} elif [ \"\$FZF_QUERY\" = {4} ]; then echo down; else echo 'trigger(ctrl-y)'; fi" \
         --bind "btab:execute-silent:${go/\%s/$prev}" \
         --bind "ctrl-y:transform-query(printf %s {4})+reload('$self' --suggest {q})+first" \
-        --bind "ctrl-t:execute-silent('$self' --wt-flip)+transform-header('$self' --header {2})")
+        --bind "ctrl-t:execute-silent('$self' --wt-flip)+transform-footer('$self' --header {2})")
     rc=$?
     if [ "$rc" -ge 2 ]; then   # 130 = esc/^c; anything else is an error: keep the popup up to read it
         say "prompt: fzf exit $rc"
@@ -559,7 +560,7 @@ newprompt() {
     state=$("$WT" --state)
     if [ "$state" = ask ]; then
         yes=$(printf 'true\tYes, worktrees\nfalse\tNo, plain folder\n' | titled '  New Session + Worktrees' --delimiter=$'\t' --with-nth=2 --prompt='worktrees? ' \
-            --header='saved; ^t in the name prompt flips it' \
+            --footer='saved; ^t in the name prompt flips it' \
             --bind 'ctrl-n:down,ctrl-p:up' | cut -f1) || exit 0
         [ -n "$yes" ] || exit 0
         "$WT" --set "$yes"; state=$([ "$yes" = true ] && echo on || echo off)

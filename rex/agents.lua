@@ -3,6 +3,7 @@
 --   ● the agent's own one-line summary (its terminal title); ● in the state's colour
 --     session  state  tab N  tokens  model effort  what runs in the background   (columns, lined up over all agents)
 local out, wide = {}, {}
+local GREY = "\27[38;2;127;136;176m"
 local function len(t) return #(t:gsub("[\128-\191]", "")) end -- characters, not bytes (Rex has no utf8 library)
 local COLOR = { working = "\27[1;33m", running = "\27[1;36m", done = "\27[1;32m", idle = "\27[90m" } -- yellow, cyan, green, grey; anything else (blocked…) red
 local agent_records = dofile(os.getenv("HOME") .. "/.dotfiles/rex/agent_pane.lua")
@@ -49,7 +50,7 @@ for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
         (app ~= "claude-code" and app .. "  " or "") .. (more ~= "" and "⏳ " .. more or "") }
       for i, c in ipairs(cols) do wide[i] = math.max(wide[i] or 0, len(c)) end
       out[#out + 1] = { at = p.updated_at or "", cols = cols, color = color, head = string.format("agent\t%s\t%s\t%s\t%s●\27[0m %s", sid, b.block_id, b.window_id,
-        color, t ~= "" and "\27[1m" .. t .. "\27[0m" or "\27[2mno summary yet\27[0m") }
+        color, t ~= "" and "\27[1;38;2;192;202;245m" .. t .. "\27[0m" or "\27[2mno summary yet\27[0m") }
     end
   end
 end
@@ -58,9 +59,9 @@ for i, e in ipairs(out) do
   local line = {}
   for c, text in ipairs(e.cols) do
     local pad = (" "):rep(wide[c] - len(text))
-    if c == 2 then text = e.color .. text .. "\27[0;2m" end
+    if c == 2 then text = e.color .. text .. "\27[0m" .. GREY end
     line[c] = c == 4 and pad .. text or text .. pad -- token counts to the right
   end
-  out[i] = e.head .. "\n  \27[2m" .. table.concat(line, "  "):gsub("%s+$", "") .. "\27[0m"
+  out[i] = e.head .. "\n  " .. GREY .. table.concat(line, "  "):gsub("%s+$", "") .. "\27[0m"
 end
 return table.concat(out, "\30")

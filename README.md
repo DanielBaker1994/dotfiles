@@ -45,8 +45,8 @@ Then worktrees y/n (`^t` flips) and the repos, in the same popup. Test without R
 
 ## Rex prefix+w / prefix+a / prefix+n photo
 
-Today's Japan photo (`ghostty/images/current.jpg`, rotated daily) sits faintly behind each list, drawn by `rex/popup-bg.sh`.
-Strength: `OPACITY` in that script. Its copies are cached in `~/Library/Caches/dotfiles/popup-bg/` (safe to delete).
+Frosted glass: today's Japan photo (`ghostty/images/current.jpg`, rotated daily) blurred behind a lit panel, drawn by `rex/popup-bg.sh`.
+Colours and layout: `rex/popup.fzfrc`. Baked images are cached per popup size in `~/Library/Caches/dotfiles/popup-bg/` (safe to delete).
 
 ## Subcommands
 
