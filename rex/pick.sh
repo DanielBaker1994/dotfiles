@@ -523,7 +523,7 @@ pick_repos() {
 
 # newprompt CLIENT [SOCK] [NEXT PREV] [TITLE, empty = the Rex pane header names it]: tab on an empty box = action NEXT (else complete), shift+tab = PREV; name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
 newprompt() {
-    local client=$1 sock=${2:-} next=${3:-pick_session} prev=${4:-pick_agent} title=${5-'  New Session'} out rc q sel input target state yes repos=() r base fzf_extra=()
+    local client=$1 sock=${2:-} next=${3:-pick_session} prev=${4:-pick_agent} title=${5-'New Session'} out rc q sel input target state yes repos=() r base fzf_extra=()
     if [ -n "$sock" ]; then
         mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
         rm -f "$sock"

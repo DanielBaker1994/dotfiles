@@ -573,7 +573,7 @@ action{
     if cols then rex.exec.start({ BASH, PICK, "--new-size" }, { detach = true, env = ENV.env })
     else sh({ BASH, PICK, "--new-size" }); cols, rows = saved_size() end
     warm_fzf_popup(ctx, "newprompt", "New Session", fit_bounds(ctx, cols or 80, rows or 14),
-      function(sock) return { PICK, "--newprompt", client, sock, TAB_ORDER.new_session[1], TAB_ORDER.new_session[2], fzf_title("  New Session") } end,
+      function(sock) return { PICK, "--newprompt", client, sock, TAB_ORDER.new_session[1], TAB_ORDER.new_session[2], fzf_title("New Session") } end,
       "reload('" .. PICK .. "' --suggest {q})+transform-header('" .. PICK .. "' --header)")
     close_from(ctx, args)
   end,
