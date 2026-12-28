@@ -533,7 +533,7 @@ newprompt() {
     export NEW_BASE; NEW_BASE=$(jira_base); base=$NEW_BASE
     local go="(trap '' HUP; exec rex do %s client='$client' from='${REX_BLOCK:-}') >/dev/null 2>&1 &"
     out=$(suggest '' | heading "$title" "${fzf_extra[@]}" --disabled --print-query --delimiter=$'\t' --with-nth=3 \
-        --prompt='✚ ' --ghost='APPLE-1732-taskName, any name, or a path' --header="$(new_header)" \
+        --prompt='❯ ' --ghost='APPLE-1732-taskName, any name, or a path' --header="$(new_header)" \
         --bind "start,resize:execute-silent('$BASH' '${self%/*}/popup-bg.sh')" \
         --bind 'ctrl-n:down,ctrl-p:up,ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line' \
         --bind 'ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
