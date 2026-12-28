@@ -46,7 +46,7 @@ Then worktrees y/n (`^t` flips) and the repos, in the same popup. Test without R
 ## Rex prefix+w / prefix+a / prefix+n photo
 
 Frosted glass: today's Japan photo (`ghostty/images/current.jpg`, rotated daily) blurred, filling the popup, drawn by `rex/popup-bg.sh`.
-Colours and layout: `rex/popup.fzfrc`. Baked images are cached per popup size in `~/Library/Caches/dotfiles/popup-bg/` (safe to delete).
+Colours and layout: `rex/popup.fzfrc`. Baked once per photo into `~/Library/Caches/dotfiles/popup-bg/` (safe to delete).
 
 ## Subcommands
 

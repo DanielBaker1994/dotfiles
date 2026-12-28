@@ -19,5 +19,7 @@ link="$DIR/images/current.jpg"
 [ "$(readlink "$link" 2>/dev/null)" = "japan/$(basename "$pick")" ] && exit 0
 ln -sfn "japan/$(basename "$pick")" "$link"
 echo "$et_date -> $(basename "$pick")"
+# the Rex popups' blurred copy, made now so the first popup doesn't wait for it
+"$DIR/../rex/popup-bg.sh" --bake </dev/null >/dev/null 2>&1 &
 # Ghostty reloads its config on SIGUSR2 (re-reads the background image).
 pkill -USR2 -x ghostty 2>/dev/null || true
