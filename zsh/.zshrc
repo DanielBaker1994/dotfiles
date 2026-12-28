@@ -131,16 +131,6 @@ oil() { nvim -c ":Oil"; }
 # worktree: runs bash/worktree.sh (interactive Twigly worktrees) and cds into the ticket folder
 worktree() { local d; d=$("$HOME/.dotfiles/bash/worktree.sh" "$@") && cd "$d"; }
 
-# ticketenv [DIR...]: write + allow the ticket .envrc (direnv) in each ~/jira/<TICKET> folder (default: all, or the one you are in)
-#   ticketenv           every ~/jira/*      ticketenv ~/jira/PAY-1234
-ticketenv() {
-    local d
-    if (( $# == 0 )); then
-        [[ $PWD == $HOME/jira/* ]] && set -- "$HOME/jira/${${PWD#$HOME/jira/}%%/*}" || set -- "$HOME"/jira/*(/N)
-    fi
-    for d in "$@"; do "$HOME/.dotfiles/bash/worktree.sh" --envrc "$d"; done
-}
-
 # sync-jira: retroactively/manually add all ~/jira/* folders to zoxide + ~/external/sesh-created.toml and refresh prefix+w
 sync-jira() { "$HOME/.dotfiles/rex/pick.sh" --sync-jira && "$HOME/.dotfiles/rex/pick.sh" --refresh; }
 

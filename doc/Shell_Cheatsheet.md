@@ -40,7 +40,7 @@ Quick reference for the power features wired into [zsh/.zshrc](../zsh/.zshrc), [
 `$TICKET` and `$JIRA_TICKET_URL` (nvim, `claude`, scripts inherit them); `cd` out and they unload. The prompt shows `env on/ok`.
 
 ```bash
-ticketenv                        # backfill .envrc in every ~/jira/<TICKET> (or just the one you are in)
+./setup.sh                       # offers the .envrc for any ~/jira/<TICKET> that lacks one
 echo 'API_KEY=abc' > ~/jira/PAY-1234/.env.local   # per-ticket extras, KEY=VALUE, no approval needed, picked up on the next prompt
 direnv allow                     # a repo's OWN .envrc runs only after this (never auto: a PR branch could ship one)
 ```

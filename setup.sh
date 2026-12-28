@@ -565,7 +565,7 @@ tickets_missing() { local d; for d in "$HOME"/jira/*/; do [ -d "$d" ] && [ ! -e 
 st_tickets() {
     local n; n=$(tickets_missing | wc -l | tr -d ' ')
     command -v direnv >/dev/null || { echo "bad|direnv missing (deps)"; return; }
-    ((n == 0)) && echo "ok|every ~/jira/<TICKET> has an .envrc (direnv: \$TICKET, \$JIRA_TICKET_URL)" || echo "bad|$n ~/jira folders without .envrc (ticketenv)"
+    ((n == 0)) && echo "ok|every ~/jira/<TICKET> has an .envrc (direnv: \$TICKET, \$JIRA_TICKET_URL)" || echo "bad|$n ~/jira folders without .envrc"
 }
 fix_tickets() { local d; while read -r d; do [ -n "$d" ] && run "$DOT/bash/worktree.sh" --envrc "$d"; done < <(tickets_missing); return 0; }
 fix_shell() {
