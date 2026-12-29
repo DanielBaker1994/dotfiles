@@ -261,6 +261,7 @@ links_check() {
         [ -e "$t" ] || { bad "$(tl "$t") missing (sesh crashes)"; n=$((n + 1)); }
     done
     shadowed && { bad "~/.aerospace.toml shadows our aerospace config"; n=$((n + 1)); }
+    [ -e "$HOME/.hushlogin" ] || { bad "~/.hushlogin missing (every new pane prints 'Last login: …')"; n=$((n + 1)); }
     ((n == 0))
 }
 
@@ -310,6 +311,7 @@ links_fix() {
         run mkdir -p "$backup" && run mv "$HOME/.aerospace.toml" "$backup/"
     fi
     gitconfig_migrate
+    [ -e "$HOME/.hushlogin" ] || run touch "$HOME/.hushlogin"   # login(1) then skips "Last login: …"
     dry || { links_check >/dev/null && ok "all ${#LINKS[@]} symlinks OK"; }
 }
 
