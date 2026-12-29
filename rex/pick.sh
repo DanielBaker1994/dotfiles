@@ -487,8 +487,8 @@ new_header() {
     esac
     if [ -n "${1:-}" ]; then
         target=$(expand_path "$1")
-        if [ -d "$target" ]; then wt="${D}not used: this folder exists${N}"
-        elif [ "${target%/*}" != "$base" ]; then wt="${D}not used outside ${base/#"$HOME"/$TILDE}${N}"; fi
+        if [ -d "$target" ]; then wt="${R}not used: this folder exists${N}"
+        elif [ "${target%/*}" != "$base" ]; then wt="${R}not used outside ${base/#"$HOME"/$TILDE}${N}"; fi
     fi
     printf '^t  worktrees %s\n⇥   complete  %sempty = sessions%s' "$wt" "$D" "$N"
 }
@@ -513,17 +513,21 @@ titled() { local t=$1; shift; fzfq --header="$t"$'\n ' --bind "$(glass 3)" "$@";
 # heading TITLE FZF-ARGS…: titled, or no title line when TITLE is empty
 heading() { local t=$1; shift; if [ -n "$t" ]; then titled "$t" "$@"; else fzfq --bind "$(glass 1)" "$@"; fi; }
 
-# pick_repos NAME: which repos get a worktree, all ticked; space ticks/unticks, enter prints the ticked ones (none = plain folder), esc = exit 130
+# pick_repos NAME: branch name (editable, starts as NAME) + which repos get a worktree, all ticked (space); enter prints the
+# branch then the ticked repos (none ticked = nothing: plain folder), esc = exit 130
 pick_repos() {
-    sed -n 's/^path = "\(.*\)"/\1/p' "$HOME/external/twigly.toml" | titled '  New Session + Worktrees' --multi --marker='✓ ' --no-input \
-        --header='  New Session + Worktrees'$'\n'"$1" --footer='space on/off · ⏎ create' --bind "$(glass 0)" \
+    sed -n 's/^path = "\(.*\)"/\1/p' "$HOME/external/twigly.toml" | titled 'New Session + Worktrees' --multi --marker='✓ ' \
+        --disabled --print-query --query="$1" --prompt=$' \xee\x82\xa0 ' --footer="$REPOS_KEYS" \
         --bind 'load:select-all,space:toggle,tab:ignore,btab:ignore,ctrl-n:down,ctrl-p:up' \
-        --bind 'enter:transform:[ "$FZF_SELECT_COUNT" = 0 ] && echo "become(true)" || echo accept'   # plain enter with none ticked would print the highlighted one
+        --bind 'ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line,ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
+        --bind "change:transform-footer(echo '$REPOS_KEYS')" \
+        --bind 'enter:transform:if [ "$FZF_SELECT_COUNT" = 0 ]; then echo "become(true)"; elif [ -z "$FZF_QUERY" ] || git check-ref-format --branch "$FZF_QUERY" >/dev/null 2>&1; then echo accept; else printf "change-footer(\033[31mnot a valid branch name\033[0m)"; fi'
 }
+REPOS_KEYS='space on/off · ⏎ create'
 
 # newprompt CLIENT [SOCK] [NEXT PREV] [TITLE, empty = the Rex pane header names it]: tab on an empty box = action NEXT (else complete), shift+tab = PREV; name (fzf as a line editor + suggestions) -> worktrees y/n -> repos -> new_session
 newprompt() {
-    local client=$1 sock=${2:-} next=${3:-pick_session} prev=${4:-pick_agent} title=${5-'New Session'} out rc q sel input target state yes repos=() r base fzf_extra=()
+    local client=$1 sock=${2:-} next=${3:-pick_session} prev=${4:-pick_agent} title=${5-'New Session'} out rc q sel input target state yes branch="" repos=() r base fzf_extra=()
     if [ -n "$sock" ]; then
         mkdir -p -m 700 "${sock%/*}" 2>/dev/null || true
         rm -f "$sock"
@@ -565,7 +569,8 @@ newprompt() {
     fi
     if [[ $state == on* ]] && grep -qs '^path = ' "$HOME/external/twigly.toml"; then
         out=$(pick_repos "${input##*/}") || exit 0
-        while IFS= read -r r; do [ -n "$r" ] && repos+=("$r"); done <<<"$out"
+        { IFS= read -r branch; while IFS= read -r r; do [ -n "$r" ] && repos+=("$r"); done; } <<<"$out"
+        export WORKTREE_BRANCH=$branch   # empty = the folder name
     fi
     keep_popup
     new_session "$client" "$input" ${repos[@]+"${repos[@]}"}

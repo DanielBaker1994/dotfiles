@@ -2,6 +2,7 @@
 # worktree.sh: Twigly worktrees in $WORKTREE_BASE/NAME/<repo> (default ~/jira); prints the folder.
 #   worktree.sh                                  (asks name, pick repos with fzf: space/tab select several)
 #   worktree.sh PAY-1234 ~/src/twigly ~/src/bansho
+#   WORKTREE_BRANCH=fix/login worktree.sh PAY-1234 …   (branch name; default = the folder name)
 #   worktree.sh --settings                       (prints worktree_on_create, base, Twigly script; for setup.sh check)
 #   worktree.sh --envrc DIR                      (write DIR/.envrc for direnv: $TICKET, $JIRA_TICKET_URL, .env.local; then `direnv allow`)
 #   worktree.sh --state | --set true|false       (Rex prefix+n title: "on|off env|file" or "ask"; its y/n saves it)
@@ -68,6 +69,6 @@ say "repos: ${repos[*]:-<none picked>}"
 
 args=()
 for r in "${repos[@]}"; do args+=(--root="${r/#\~/$HOME}"); done
-"$twigly" create --name="$name" --dest="$base/$name" "${args[@]}" 2>&1 | tee -a "$log" >&2
+"$twigly" create --name="${WORKTREE_BRANCH:-$name}" --dest="$base/$name" "${args[@]}" 2>&1 | tee -a "$log" >&2
 envrc "$base/$name" || true
 echo "$base/$name"
