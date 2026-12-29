@@ -284,7 +284,7 @@ new_session() {
         fi
         mkdir -p "$path" || fail "can't create $path"
     fi
-    case $path in /tmp/*|/private/tmp/*) open_entry "$client" "$name" "$path"; return ;; esac   # throwaway: not saved anywhere
+    case $path in /tmp/*|/private/tmp/*|"$HOME/tmp/"*) open_entry "$client" "$name" "$path"; return ;; esac   # throwaway: not saved anywhere
     zoxide add "$path" 2>/dev/null
     undismiss "$name" "$path"
     # remember it for prefix+w unless sesh already knows the name
@@ -303,16 +303,16 @@ lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # where new sessions go (Twigly's worktree_base, default ~/jira); the prompt exports NEW_BASE so reloads don't ask again
 jira_base() { local b=${NEW_BASE:-}; [ -n "$b" ] || b=$("$WT" --settings 2>/dev/null | sed -n 2p); echo "${b:-$HOME/jira}"; }
 
-# default_name: the name for an empty ⏎: new-session-default pattern (strftime, default %Y_%m_%d) + _{a-z}
+# default_name: the name for an empty ⏎: new-session-default pattern (strftime, default %Y_%m_%d) + _{a-z}, free in ~/jira and ~/tmp
 default_name() {
     local base pat first c name n=27
     base=$(jira_base); pat=$(toml "$settings" new-session-default); pat=${pat:-%Y_%m_%d}
     first=$(date "+$pat")
     for c in {a..z}; do
         name="${first}_${c}"
-        [ -e "$base/$name" ] || { echo "$name"; return; }
+        [ -e "$base/$name" ] || [ -e "$HOME/tmp/$name" ] || { echo "$name"; return; }
     done
-    while [ -e "$base/${first}_${n}" ]; do n=$((n + 1)); done
+    while [ -e "$base/${first}_${n}" ] || [ -e "$HOME/tmp/${first}_${n}" ]; do n=$((n + 1)); done
     echo "${first}_${n}"
 }
 
@@ -382,8 +382,8 @@ near() {
 }
 
 # suggest QUERY: rows "KIND<tab>FOLDER<tab>SHOWN<tab>COMPLETION<tab>QUERY"; ⏎ uses FOLDER of the highlighted row, tab types COMPLETION.
-# Folders dismissed in prefix+w are left out unless typed in full. ~/jira/NAME = NAME without the /tmp row; ~/NAME = what completes it, then NAME.
-# KIND = new | exists. A name: ~/jira/NAME, /tmp/<date>-NAME, tickets, then folders you have. A path: itself and what completes it.
+# Folders dismissed in prefix+w are left out unless typed in full. ~/jira/NAME = NAME without the ~/tmp row; ~/NAME = what completes it, then NAME.
+# KIND = new | exists. A name: only places to make it (~/jira/NAME, ~/tmp/<date>-NAME, tickets). A path: itself and what completes it.
 suggest() {
     local q=$1
     suggest_rows "$q" | LC_ALL=en_US.UTF-8 awk -F'\t' -v q="$q" -v B=$'\033[1;38;2;192;202;245m' -v D=$'\033[38;2;127;136;176m' -v N="$N" '
@@ -404,7 +404,6 @@ suggest_rows() {
     from_ticket() { local n; n=$1-$(camel "$2" 6); n=${n%-}; row new "$b/$n" "new, ticket: ${2:0:40}" "$pre$n"; }
     q=${q#"${q%%[![:space:]]*}"}
 
-    [[ $q == tmp/* && ! -d $H/tmp ]] && q=/$q
     if is_path "$q"; then
         case $q in "~"|.|..) q+=/ ;; esac
         target=$(expand_path "$q"); dir=${q%/*}/; part=${q##*/}
@@ -417,8 +416,8 @@ suggest_rows() {
     fi
     if is_path "$q"; then
         [ -d "$target" ] && row exists "$disp$part" exists "$disp$part${part:+/}"
-        # under ~/jira and /tmp you mostly make things: the new folder goes first there (~/jira: below), elsewhere what exists does
-        [[ ! -e $target && $target == /tmp/* ]] && row new "$disp$part" new "$disp$part"
+        # under ~/jira, ~/tmp and /tmp you mostly make things: the new folder goes first there (~/jira: below), elsewhere what exists does
+        [[ ! -e $target && ($target == /tmp/* || $target == "$H/tmp/"*) ]] && row new "$disp$part" new "$disp$part"
         [ -d "$fsdir" ] && (
             shopt -s nullglob; [[ $part == .* ]] && shopt -s dotglob
             for line in "$fsdir"*/; do line=${line%/}; printf '%s\n' "${line##*/}"; done
@@ -427,9 +426,9 @@ suggest_rows() {
         zoxide_sesh "$disp$part" | while IFS=$'\t' read -r line _; do
             [ -d "${line/#\~/$H}" ] && ! hidden "$(norm_path "$line")" && row exists "${line%/}" exists "$line"; done
         if [ "$fsdir" = "$H/" ] && [ -n "$part" ] && [ ! -e "$target" ]; then   # ~/NAME: maybe just NAME was meant
-            name=$(folder_name "$part"); line="/tmp/$(date +%Y_%m_%d)-$name"
+            name=$(folder_name "$part"); line="tmp/$(date +%Y_%m_%d)-$name"
             if [ -d "$base/$name" ]; then row exists "$b/$name" exists "$b/$name"; else row new "$b/$name" new "$b/$name"; fi
-            [ -d "$line" ] || row new "$line" "new, temporary" "$line"
+            [ -d "$H/$line" ] || row new "~/$line" "new, temporary" "~/$line"
         fi
         [ -e "$target" ] || row new "$disp$part" new "$disp$part"
         return 0
@@ -437,6 +436,7 @@ suggest_rows() {
 
     if [ -z "$q" ]; then
         name=$(default_name); row new "$b/$name" "new, default" "$name"
+        row new "~/tmp/$name" "new, temporary" "~/tmp/$name"
         tickets | while IFS=$'\t' read -r key title; do has_folder "$key" || from_ticket "$key" "$title"; done | head -15
         return 0
     fi
@@ -446,13 +446,11 @@ suggest_rows() {
         has_folder "$name" || tickets | awk -F'\t' -v k="$name" '$1 == k' | while IFS=$'\t' read -r key title; do from_ticket "$key" "$title"; done
     fi
     if [ -d "$base/$name" ]; then row exists "$b/$name" exists "$pre$name"; else row new "$b/$name" new "$pre$name"; fi
-    line="/tmp/$(date +%Y_%m_%d)-$name"
+    line="tmp/$(date +%Y_%m_%d)-$name"
     if [ -z "$tmp" ]; then :
-    elif [ -d "$line" ]; then row exists "$line" "exists, temporary" "$line"; else row new "$line" "new, temporary" "$line"; fi
+    elif [ -d "$H/$line" ]; then row exists "~/$line" "exists, temporary" "~/$line"; else row new "~/$line" "new, temporary" "~/$line"; fi
     tickets | filt "$q" | while IFS=$'\t' read -r key title; do has_folder "$key" || from_ticket "$key" "$title"; done | head -15
-    ls -1tp "$base" 2>/dev/null | sed -n 's#/$##p' | near "$q" | head -15 | while IFS= read -r line; do old "$line"; done
-    [ -n "$tmp" ] && zoxide_sesh "$q" | near "$q" | while IFS=$'\t' read -r line _; do
-        [[ $line != "$b/"* && -d ${line/#\~/$H} ]] && ! hidden "$(norm_path "$line")" && row exists "${line%/}" exists "$line"; done
+    [ -z "$tmp" ] && ls -1tp "$base" 2>/dev/null | sed -n 's#/$##p' | near "$q" | head -15 | while IFS= read -r line; do old "$line"; done   # ~/jira/P typed: complete it
     return 0
 }
 

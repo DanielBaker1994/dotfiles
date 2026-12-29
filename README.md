@@ -37,9 +37,10 @@ Brewfile or brew list next to it. `./setup.sh check` fails if one shows up.
 ## Rex prefix+n (new session)
 
 A popup (`rex/pick.sh --newprompt`) with fzf as a readline line editor: `^w` word, `^u`/`^k` to start/end, `^a`/`^e`, `⌥b`/`⌥f`, `^n`/`^p`.
-Suggestions while typing (zsh-like autocomplete): `~/jira` folders, Jira tickets from Bansho's polled data (any `*jira*`/`*ticket*`/`*issue*` json under `~/.config/bansho`; skipped when absent),
-zoxide/sesh folders, and live path completion (prefix + substring, symlinks, relative paths). `tab` / `^y` completes, `⏎` takes the highlighted suggestion when the input matches it
-(else the typed text — plain names go under `~/jira/`, file paths open or create that directory directly), `⌥⏎` always uses the typed text, empty `⏎` = `~/jira/YYYY_MM_DD_{a-z}` (pattern: `new-session-default` in `~/external/dotfiles.toml`).
+A typed name offers places to make it (`~/jira/NAME`, `~/tmp/<date>-NAME`, never saved); existing folders are completed only when you type a path.
+Other suggestions: Jira tickets from Bansho's polled data (any `*jira*`/`*ticket*`/`*issue*` json under `~/.config/bansho`; skipped when absent),
+and live path completion (also zoxide/sesh folders) (prefix + substring, symlinks, relative paths). `tab` / `^y` completes, `⏎` takes the highlighted suggestion when the input matches it
+(else the typed text — plain names go under `~/jira/`, file paths open or create that directory directly), `⌥⏎` always uses the typed text, empty `⏎` = `~/jira/YYYY_MM_DD_{a-z}` (second row: the same under `~/tmp`; pattern: `new-session-default` in `~/external/dotfiles.toml`).
 The popup footer shows the config sources (`~/external/dotfiles.toml`, `~/external/twigly.toml`, `~/.dotfiles/rex/pick.sh`, `rex/init.lua`).
 Then worktrees y/n (`^t` flips) and the repos, in the same popup. Test without Rex: `rex/test_newsession.sh`. Sample: `rex/new-session-popup.txt`.
 
