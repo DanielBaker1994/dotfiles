@@ -10,7 +10,7 @@
 ## One app
 
 ```bash
-./setup.sh apps lens        # or bansho | twigly | dbVoiceAnywhere (several: apps lens twigly; none: all four)
+./setup.sh apps lens        # or bansho | twigly | dbVoiceAnywhere | dbDB (several: apps lens twigly; none: all five)
 ./setup.sh plan apps lens   # what that would run, nothing changed
 ```
 
@@ -19,7 +19,7 @@ listed and you're asked before they're deleted. The install replaces `/Applicati
 `~/external` are never deleted or overwritten.
 
 This Mac's choices (worktrees on prefix+n, default session name, sudo cache) live in `~/external/dotfiles.toml`, made from
-`dotfiles.example.toml`. Repos live at `~/src/<repo>` (dotfiles is the exception). Rules shared with bansho, twigly, dbVoiceAnywhere and lens:
+`dotfiles.example.toml`. Repos live at `~/src/<repo>` (dotfiles is the exception). Rules shared with bansho, twigly, dbVoiceAnywhere, lens and dbDB:
 [`CONVENTIONS.md`](CONVENTIONS.md).
 
 ## The rule
@@ -60,7 +60,7 @@ Colours and layout: `rex/popup.fzfrc`. Baked once per photo into `~/Library/Cach
 ./setup.sh remote HOST       # vim clipboard on an ssh box
 ./setup.sh sudo-cache        # one sudo password lasts 60 min in every terminal
 ./setup.sh configs [NAME]    # where every config and log lives (configs.toml); prefix+w → DanielConfigs shows them
-./setup.sh logs [NAME]       # every log file; NAME (dotfiles, bansho, twigly, dbVoiceAnywhere, lens): its last 40 lines
+./setup.sh logs [NAME]       # every log file; NAME (dotfiles, bansho, twigly, dbVoiceAnywhere, lens, dbDB): its last 40 lines
 ./setup.sh test              # markdown regression check
 ```
 

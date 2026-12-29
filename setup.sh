@@ -9,13 +9,13 @@
 #   ./setup.sh theme         import + select the Rex Tokyo Night theme; output also copied to the clipboard
 #   ./setup.sh fix           repair symlinks, create missing ~/external files (dotfiles.toml, rex/ssh-hosts.toml), Rex settings
 #   ./setup.sh node          npm install the markdown node helpers (log: ~/.local/share/markdown_generator/npm-install.log)
-#   ./setup.sh apps lens     install/update ONE app: bansho | twigly | dbVoiceAnywhere | lens (several: apps lens twigly)
-#   ./setup.sh apps          all four.  The browser downloads the zip to ~/Downloads; ~/external settings are kept
+#   ./setup.sh apps lens     install/update ONE app: bansho | twigly | dbVoiceAnywhere | lens | dbDB (several: apps lens twigly)
+#   ./setup.sh apps          all five.  The browser downloads the zip to ~/Downloads; ~/external settings are kept
 #   ./setup.sh apps ~/Downloads/Lens.zip   install a zip you already have
 #   ./setup.sh remote HOST   OSC 52 clipboard for vim on a remote box (yanks land in the Mac clipboard)
 #   ./setup.sh sudo-cache    one sudo password lasts 60 min in every terminal (off: sudo rm /etc/sudoers.d/dotfiles)
 #   ./setup.sh configs [NAME] where every config + log lives (configs.toml), what is missing; --raw: for scripts
-#   ./setup.sh logs [NAME]   every log file (dotfiles, bansho, twigly, dbVoiceAnywhere, lens); NAME: its last 40 lines
+#   ./setup.sh logs [NAME]   every log file (dotfiles, bansho, twigly, dbVoiceAnywhere, lens, dbDB); NAME: its last 40 lines
 #   ./setup.sh test          regression checks: mdgen.py test (--update records a new baseline) + rex/test_copy_path.py + rex/test_newsession.sh + rex/test_history.lua
 set -uo pipefail
 DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -482,7 +482,7 @@ EOF
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
 # st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
-ITEMS="sudo deps node links settings shell tickets rex herdr bansho twigly dbVoiceAnywhere lens macos openers"
+ITEMS="sudo deps node links settings shell tickets rex herdr bansho twigly dbVoiceAnywhere lens dbDB macos openers"
 
 st_deps() {
     local d w m=()
@@ -744,10 +744,12 @@ st_bansho() { st_app bansho; }
 st_twigly() { st_app twigly; }
 st_dbVoiceAnywhere() { st_app dbVoiceAnywhere; }
 st_lens() { st_app lens; }
+st_dbDB() { st_app dbDB; }
 fix_bansho() { apps bansho; }
 fix_twigly() { apps twigly; }
 fix_dbVoiceAnywhere() { apps dbVoiceAnywhere; }
 fix_lens() { apps lens; }
+fix_dbDB() { apps dbDB; }
 st_sudo() {
     [ "$(setting sudo_cache)" = false ] && { echo "ok|off (sudo_cache = false)"; return; }
     sudo_cache_ok && echo "ok|one password, 60 min, every terminal" || echo "bad|sudo asks every 5 min in every tab"
@@ -862,7 +864,7 @@ install() {
     local i st todo=() apps=()
     for i in ${ITEMS/herdr /}; do   # herdr removal deletes apps: only from the menu, after its question
         IFS='|' read -r st _ <<<"$("st_$i")"; [ "$st" = ok ] && continue
-        case $i in bansho | twigly | dbVoiceAnywhere | lens) apps+=("$i") ;; *) todo+=("$i") ;; esac
+        case $i in bansho | twigly | dbVoiceAnywhere | lens | dbDB) apps+=("$i") ;; *) todo+=("$i") ;; esac
     done
     if ((${#apps[@]})); then
         if ! dry && [ ! -t 0 ]; then echo "Non-interactive: skipping the apps (${apps[*]}). Run: $DOT/setup.sh apps"   # they need a person for the privacy panes
@@ -886,7 +888,7 @@ menu() {
         else printf '  %2d \033[31m✘\033[0m %-16s %s\n' "$n" "$i" "$d"; bads+=("$i"); fi
     done
     printf '   e   edit ~/external/dotfiles.toml (settings)    l   logs    q   quit\n'
-    printf '\033[2m   one app only: %s apps lens   (bansho | twigly | dbVoiceAnywhere | lens; keeps ~/external)\033[0m\n' "$(tl "$DOT/setup.sh")"
+    printf '\033[2m   one app only: %s apps lens   (bansho | twigly | dbVoiceAnywhere | lens | dbDB; keeps ~/external)\033[0m\n' "$(tl "$DOT/setup.sh")"
     if [ "${YES_ALL:-0}" = 1 ]; then a=""; else
         read -rp "Fix which? [enter = every ✘ (${#bads[@]}), numbers like 1 7, a = all] " a || a=q; fi
     case "$a" in
@@ -974,7 +976,7 @@ configs_check() {
     return $e
 }
 
-# ---- apps: bansho, twigly, dbVoiceAnywhere, lens from the one GitHub release each repo's `make release` publishes ----
+# ---- apps: bansho, twigly, dbVoiceAnywhere, lens, dbDB from the one GitHub release each repo's `make release` publishes ----
 # Per app: browser download to ~/Downloads (`open`; curl is unreliable at work) → unzip → xattr -cr → stop it → swap /Applications/X.app (sudo only if not writable) → the app's own
 # Contents/Resources/setup.sh install. Everything app-specific (login items, old names, privacy panes)
 # lives in that hook (CONVENTIONS.md); this file only knows where each release is. On a signature change
@@ -986,6 +988,7 @@ bansho|DanielBaker1994/bansho|bansho.zip|bansho
 twigly|DanielBaker1994/twigly|Twigly.zip|Twigly
 dbVoiceAnywhere|DanielBaker1994/dbVoiceAnywhere|dbVoiceAnywhere.zip|dbVoiceAnywhere
 lens|DanielBaker1994/lens|Lens.zip|Lens
+dbDB|DanielBaker1994/dbDatabase|dbDB.zip|dbDB
 "
 AGENTS="$HOME/Library/LaunchAgents"
 DOWNLOADS="${DOWNLOADS:-$HOME/Downloads}"   # where the browser saves
@@ -1030,8 +1033,9 @@ fetch() {
 
 # kept NAME: this app's settings that exist (installs never delete or overwrite them)
 kept() {
-    local p out=""
-    for p in "$HOME/external/$1" "$HOME/external/$1.toml"; do [ -e "$p" ] && out+=" $(tl "$p")"; done
+    local p out="" n=$1
+    [ "$n" != dbDB ] || n=dbdatabase   # its folders keep the old name
+    for p in "$HOME/external/$n" "$HOME/external/$n.toml"; do [ -e "$p" ] && out+=" $(tl "$p")"; done
     echo "${out:- ~/external (nothing for $1 yet)}"
 }
 
@@ -1055,7 +1059,7 @@ stop_app() {
     try pkill -9 -f "$pat"; sleep 0.3
 }
 
-# apps [bansho|twigly|dbVoiceAnywhere|lens|FILE.zip ...]: none = all of them, latest release
+# apps [bansho|twigly|dbVoiceAnywhere|lens|dbDB|FILE.zip ...]: none = all of them, latest release
 apps() (
     set -euo pipefail
     export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -1115,18 +1119,19 @@ apps() (
 
     for a in "$@"; do
         case "$a" in
-        bansho|twigly|dbVoiceAnywhere|lens) WANT+=("$a|") ;;
+        bansho|twigly|dbVoiceAnywhere|lens|dbDB) WANT+=("$a|") ;;
         *.zip)
             [ -f "$a" ] || die "no such file: $a"
             case "$(basename "$a")" in   # browsers may add " (1)"
                 bansho*) WANT+=("bansho|$a") ;; Twigly*) WANT+=("twigly|$a") ;;
                 dbVoiceAnywhere*) WANT+=("dbVoiceAnywhere|$a") ;; Lens*) WANT+=("lens|$a") ;;
-                *) die "$a is not bansho.zip, Twigly.zip, dbVoiceAnywhere.zip or Lens.zip" ;;
+                dbDB*) WANT+=("dbDB|$a") ;;
+                *) die "$a is not bansho.zip, Twigly.zip, dbVoiceAnywhere.zip, Lens.zip or dbDB.zip" ;;
             esac ;;
-        *) die "unknown argument: $a (bansho | twigly | dbVoiceAnywhere | lens | FILE.zip)" ;;
+        *) die "unknown argument: $a (bansho | twigly | dbVoiceAnywhere | lens | dbDB | FILE.zip)" ;;
         esac
     done
-    [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "dbVoiceAnywhere|" "lens|")
+    [ "${#WANT[@]}" -gt 0 ] || WANT=("bansho|" "twigly|" "dbVoiceAnywhere|" "lens|" "dbDB|")
     [ "$(id -u)" != 0 ] || die "run as yourself — it asks for the password itself"
 
     for w in "${WANT[@]}"; do

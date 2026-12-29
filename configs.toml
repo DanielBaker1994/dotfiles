@@ -44,3 +44,13 @@ optional = [
     "~/external/lens/grammar-prompt.md",
 ]
 logs = ["~/Library/Logs/lens/*.log"]
+
+[dbDB]
+app = "dbDB"
+optional = [
+    "~/external/dbdatabase/settings.toml",
+    "~/external/dbdatabase/snippets/*.json",
+    "~/external/dbdatabase/queries/*.sql",
+    "~/external/dbdatabase/tns/*.ora",
+]
+logs = ["~/Library/Logs/dbdatabase/*.log"]
