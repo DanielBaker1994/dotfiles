@@ -327,7 +327,15 @@ if not vim.g.lazy_did_setup then
                     end
                 end
                 local maps = { { 'n', 'q', close_all, { desc = 'Close Diffview' } } }
-                return { keymaps = { view = maps, file_panel = maps, file_history_panel = maps } }
+                -- History panel: moving the cursor shows that commit, no <CR>.
+                local actions = require('diffview.actions')
+                local history = vim.list_extend({
+                    { 'n', 'j', actions.select_next_entry, { desc = 'Show next commit' } },
+                    { 'n', 'k', actions.select_prev_entry, { desc = 'Show previous commit' } },
+                    { 'n', '<down>', actions.select_next_entry, { desc = 'Show next commit' } },
+                    { 'n', '<up>', actions.select_prev_entry, { desc = 'Show previous commit' } },
+                }, maps)
+                return { keymaps = { view = maps, file_panel = maps, file_history_panel = history } }
             end,
         },
         {
