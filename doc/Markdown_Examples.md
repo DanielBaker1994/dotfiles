@@ -521,7 +521,7 @@ from `nvim/lua/user/telescope.lua`. Result counts below are real, from a run in
 2. `<C-Space>`, type `'WARN` → 16 lines. Title: `Grep Files › vim.notify`.
 3. `<C-t>` → file search over just those files: `Find Files (8 files from grep)`.
 4. Type `user` → 6 files.
-5. `<C-t>` → grep re-runs `vim.notify` over those 6 files → 31 lines.
+5. `<C-t>` → grep with an empty prompt, listing those 6 files. Type a new pattern to search only them.
 
 > [!TIP]
 > - `<C-Space>` again stacks another filter. Extra words in one prompt do the

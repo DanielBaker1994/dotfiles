@@ -7,9 +7,10 @@
 --              again to stack another filter. Ignored on an empty prompt or
 --              zero results. The title shows the trail: `Grep Files › a › b`.
 --   <C-t>      grep <-> files, scoped to the files in the CURRENT results
---              (after any filters). Back to grep re-runs the original rg
---              pattern over the narrowed files. From an unfiltered sf it
---              greps the whole tree, carrying the prompt.
+--              (after any filters). Back to grep starts with an empty prompt
+--              and lists the narrowed files until you type a new pattern.
+--              From an unfiltered sf it greps the whole tree, carrying the
+--              prompt.
 --   <M-u>      sg only: matching lines <-> files with match counts.
 --   <C-y>      copy the selected entry's absolute path.
 --   <C-q>      send results to quickfix (then <leader>sq to search in them).
@@ -422,7 +423,7 @@ end
 -- something the other view can use). Each hop narrows further, so
 -- grep -> files -> grep -> ... keeps shrinking the scope.
 -- Returns false (without switching) if there's nothing usable to scope to.
-local function switch_scoped(prompt_bufnr, fn, opts, from_kind, default_text)
+local function switch_scoped(prompt_bufnr, fn, opts, from_kind)
     local files = current_result_files(prompt_bufnr)
     if #files == 0 then
         return false
@@ -436,7 +437,7 @@ local function switch_scoped(prompt_bufnr, fn, opts, from_kind, default_text)
     new_opts.cwd = new_opts.cwd or vim.uv.cwd()
     new_opts.search_dirs = nil
     new_opts.search_files = relative_to(files, new_opts.cwd)
-    new_opts.default_text = default_text
+    new_opts.default_text = nil
     new_opts.prompt_title = nil
     new_opts.qf = nil
     new_opts.scope_label = ('%d file%s from %s'):format(#files, #files == 1 and '' or 's', from_kind)
@@ -462,6 +463,27 @@ local function picker_title(opts, kind, mode)
         base = base .. ' (' .. opts.scope_label .. ')'
     end
     return base
+end
+
+-- Grep scoped to a file list: with no pattern yet, list those files instead of
+-- showing nothing.
+local function list_scope_until_pattern(job, opts)
+    local file_entry = make_entry.gen_from_file(opts)
+    return setmetatable({
+        close = function() job:close() end,
+    }, {
+        __call = function(_, prompt, process_result, process_complete)
+            if build_rg_args(prompt, opts) then
+                return job(prompt, process_result, process_complete)
+            end
+            for _, path in ipairs(opts.search_files) do
+                if process_result(file_entry(path)) then
+                    break
+                end
+            end
+            process_complete()
+        end,
+    })
 end
 
 function M.live_multigrep(opts)
@@ -493,6 +515,10 @@ function M.live_multigrep(opts)
         }
     end
 
+    if opts.search_files then
+        finder = list_scope_until_pattern(finder, opts)
+    end
+
     local function toggle_mode(prompt_bufnr)
         local line = action_state.get_current_line(prompt_bufnr)
         local new_opts = vim.deepcopy(opts)
@@ -514,7 +540,7 @@ function M.live_multigrep(opts)
         previewer = file_mode and conf.file_previewer(opts) or conf.grep_previewer(opts),
         sorter = file_mode and sorters.Sorter:new {
             scoring_function = function(_, _, _, entry)
-                return 1 / entry.count
+                return 1 / (entry.count or 1)
             end,
         } or sorters.empty(),
         default_text = opts.default_text,
@@ -537,15 +563,7 @@ function M.live_multigrep(opts)
             -- current results (after any <C-Space> filters). With no results
             -- yet, flip over the same scope, carrying the prompt.
             local function to_files()
-                -- Remember the rg pattern (the first frozen prompt if
-                -- <C-Space> was used, else the live prompt) so <C-t> back
-                -- from the file view re-runs it instead of opening empty.
-                local picker = action_state.get_current_picker(prompt_bufnr)
-                local trail = picker.__freeze_trail
-                local pattern = (trail and trail[1]) or action_state.get_current_line(prompt_bufnr)
-                local carry = vim.deepcopy(opts)
-                carry.grep_text = vim.trim(pattern) ~= '' and pattern or opts.grep_text
-                if not switch_scoped(prompt_bufnr, M.files, carry, 'grep') then
+                if not switch_scoped(prompt_bufnr, M.files, opts, 'grep') then
                     switch_picker(prompt_bufnr, M.files, opts)
                 end
             end
@@ -604,9 +622,7 @@ function M.files(opts)
             local function to_grep()
                 local narrowed = refined or opts.search_files ~= nil
                     or prompt_filename(action_state.get_current_line(prompt_bufnr)) ~= ''
-                -- opts.grep_text: the rg pattern from the grep picker we
-                -- came from (if any), re-run over the narrowed files.
-                if not (narrowed and switch_scoped(prompt_bufnr, M.live_multigrep, opts, 'file list', opts.grep_text)) then
+                if not (narrowed and switch_scoped(prompt_bufnr, M.live_multigrep, opts, 'file list')) then
                     switch_picker(prompt_bufnr, M.live_multigrep, opts)
                 end
             end
