@@ -314,8 +314,21 @@ if not vim.g.lazy_did_setup then
             -- In the panel: <CR> opens a commit diff, <tab>/<s-tab> cycle,
             -- <C-d> opens the commit in its own Diffview, y yanks the hash,
             -- g! opens the options panel to change git-log filters on the fly.
+            -- q closes every Diffview tab at once, back to the file you were on.
             'sindrets/diffview.nvim',
             cmd = { 'DiffviewOpen', 'DiffviewFileHistory' },
+            opts = function()
+                local function close_all()
+                    local lib = require('diffview.lib')
+                    for i = #lib.views, 1, -1 do
+                        local view = lib.views[i]
+                        view:close()
+                        lib.dispose_view(view)
+                    end
+                end
+                local maps = { { 'n', 'q', close_all, { desc = 'Close Diffview' } } }
+                return { keymaps = { view = maps, file_panel = maps, file_history_panel = maps } }
+            end,
         },
         {
             'lewis6991/gitsigns.nvim',
