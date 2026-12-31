@@ -176,7 +176,7 @@ alias jira-doctor='$HOME/.config/bansho/jira/jira-doctor.sh'
 alias ..="cd .."
 alias ga='git add -u'
 # eza: l = list everything (no permissions/owner, git column M/N); lt = two-level tree, skips .gitignore'd. ls stays /bin/ls.
-alias l='eza -la --group-directories-first --no-permissions --no-user --time-style=relative --git --icons=auto'
+alias l='eza -la --group-directories-last --no-permissions --no-user --time-style=relative --git --icons=auto'
 # ll = l plus real folder sizes (slower on big folders)
 alias ll='l --total-size'
 alias lt='eza -T -L2 --git-ignore --icons=auto'
