@@ -54,7 +54,7 @@ remote_commands = ["ssh", "mosh", "mosh-client", "autossh", "et", "telnet", "doc
 
 # --- detection ------------------------------------------------------------------
 # After these commands (including via sudo/pipes), every bare word is a name.
-list_commands = ["ls", "ll", "la", "l", "lsize", "eza", "exa", "lsd", "fd", "find", "tree"]
+list_commands = ["ls", "ll", "la", "l", "eza", "exa", "lsd", "fd", "find", "tree"]
 ignore_regex  = '^(\w+://|-|[\d.,:_/-]+$|[0-9a-f]{7,40}$)'  # URLs, flags, numbers, dates, SHAs
 # Local panes only: a bare word that exists under the prompt's dir counts.
 check_exists = false
