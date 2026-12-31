@@ -177,6 +177,10 @@ alias ..="cd .."
 alias ga='git add -u'
 # eza: ll = long list + git status column (M modified, N new); lt = two-level tree, skips .gitignore'd. ls stays /bin/ls.
 alias ll='eza -la --git --icons=auto'
+# l = short long list; la = names in columns, hidden too; lsize = biggest first, real folder sizes
+alias l='eza -l --group-directories-first --no-permissions --no-user --time-style=relative --git --icons=auto'
+alias la='eza -a --grid --group-directories-first --icons=auto'
+alias lsize='eza -l --total-size --sort=size --reverse --no-permissions --no-user --no-time --icons=auto'
 alias lt='eza -T -L2 --git-ignore --icons=auto'
 alias gs='git status'
 

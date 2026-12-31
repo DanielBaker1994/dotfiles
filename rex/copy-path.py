@@ -111,7 +111,7 @@ DEFAULTS = {
     "remote_home_template": "",
     "scrollback_lines": 400,
     "toast_copied": True,
-    "list_commands": ["ls", "ll", "la", "l", "eza", "exa", "lsd", "fd", "find", "tree"],
+    "list_commands": ["ls", "ll", "la", "l", "lsize", "eza", "exa", "lsd", "fd", "find", "tree"],
     "ignore_regex": r"^(\w+://|-|[\d.,:_/-]+$|[0-9a-f]{7,40}$)",
     "check_exists": False,
     "alphabet": "asdfghjklwertyuiopzxcvbnm",

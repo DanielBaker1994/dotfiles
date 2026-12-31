@@ -31,6 +31,7 @@ Quick reference for the power features wired into [zsh/.zshrc](../zsh/.zshrc), [
 | `Ctrl-R` | atuin full-screen search: command, folder, exit code, duration. `Ctrl-R` again cycles global / host / session / **directory**. `Enter` runs, `Tab` pastes to edit |
 | `git show ` then `Ctrl-G Ctrl-H` | commit picker with diff preview; `Enter` inserts the hash. `Ctrl-G Ctrl-S` stashes, `Ctrl-G Ctrl-T` tags, `Ctrl-G Ctrl-B` branches, `Ctrl-G Ctrl-F` files |
 | `git diff` / `git show` | delta: highlighted code, line numbers, changed words marked. `n`/`N` jump between files; `git diff --side-by-side` |
+| `l` / `la` / `lsize` | eza: short long list (folders first, git column) / names in columns, hidden too / biggest first with folder sizes |
 | `ll` / `lt` | eza: long list with git column (M modified, N new) / two-level tree minus .gitignore'd |
 | `cat x.png` / `bat x.jpg` | the picture itself, in the terminal (piped or `svg`: normal output). `Ctrl-T`, `f`, `Alt-G` and `<Tab>` previews show pictures too |
 | `git status` | you-should-use prints `Found existing alias for "git status". You should use: "gs"` |
