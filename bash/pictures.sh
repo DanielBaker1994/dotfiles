@@ -19,3 +19,15 @@ _pic_or() {
 unalias cat bat 2>/dev/null
 function cat { _pic_or cat "$@"; }
 function bat { _pic_or bat "$@"; }
+
+# pics = large thumbnails with names, real images in Rex / Ghostty.    usage: pics [folder | files...]
+function pics {
+    local fmt=symbols
+    case "${TERM_PROGRAM:-}:${TERM:-}" in rex:* | ghostty:* | *:xterm-rex | *:xterm-ghostty | *:xterm-kitty) fmt=kitty ;; esac
+    if [ $# -eq 0 ] || { [ $# -eq 1 ] && [ -d "$1" ]; }; then
+        find "${1:-.}" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' \) -print0 |
+            sort -z | xargs -0 sh -c '[ $# -gt 0 ] && exec chafa -f "$0" --probe=off --animate=off --grid 2 --label on "$@"' "$fmt"
+    else
+        chafa -f "$fmt" --probe=off --animate=off --grid 2 --label on "$@"
+    fi
+}
