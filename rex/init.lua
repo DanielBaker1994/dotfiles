@@ -398,8 +398,9 @@ end
 local function session_rows(cur_sid)
   local dismissed = dismissed_read()
   local function rgb(c) return "\27[38;2;" .. c .. "m" end
-  local G, Y, O, N = rgb("158;206;106"), rgb("224;175;104"), rgb("86;95;137"), "\27[0m"
-  local NAME, TABS, FOLDER = "\27[1m" .. rgb("192;202;245"), rgb("122;162;247"), rgb("127;136;176")
+  local G, Y, O, N = rgb("158;206;106"), rgb("224;175;104"), rgb("139;147;184"), "\27[0m"
+  local NAME, TABS, FOLDER = "\27[1m" .. rgb("192;202;245"), rgb("141;176;255"), rgb("169;177;214")
+  local CLOSED = rgb("154;165;206") -- not open: name dimmed, not bold
   local saved, folder_of = {}, {}
   local f = io.open(ROWS)
   if not f then sh({ BASH, PICK, "--refresh" }); f = io.open(ROWS) end
@@ -437,7 +438,7 @@ local function session_rows(cur_sid)
   for _, r in ipairs(rows) do
     local tabs = r.kind == "live" and tostring(r.tabs or 0) or ""
     lines[#lines + 1] = table.concat({ r.kind, r.name, r.path, r.cmd,
-      (r.kind == "live" and G .. "●" or O .. "○") .. N .. "  " .. NAME .. r.name .. N .. (" "):rep(name_w - shown_width(r.name) + 2)
+      (r.kind == "live" and G .. "●" or O .. "○") .. N .. "  " .. (r.kind == "live" and NAME or CLOSED) .. r.name .. N .. (" "):rep(name_w - shown_width(r.name) + 2)
         .. TABS .. (" "):rep(2 - #tabs) .. tabs .. "   " .. FOLDER .. r.folder .. N
         .. (r.here and (" "):rep(folder_w - shown_width(r.folder) + 2) .. Y .. "here" .. N or "") }, "\t")
   end

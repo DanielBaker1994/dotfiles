@@ -14,4 +14,4 @@
 --gutter=' '
 --prompt='❯ '
 --color=dark,bg:-1,gutter:-1,list-border:#565f89,bg+:#33415f,fg+:#ffffff,hl:#9ecbff,hl+:#9ecbff
---color=pointer:#9ecbff,marker:#9ecbff,prompt:#9ecbff,header:#ffffff:bold,footer:#8b93b8,info:#8b93b8,ghost:#6b7399,query:#ffffff
+--color=pointer:#9ecbff,marker:#9ecbff,prompt:#9ecbff,header:#ffffff:bold,footer:#b4bcde,info:#b4bcde,ghost:#8f97bd,query:#ffffff

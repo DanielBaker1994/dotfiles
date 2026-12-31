@@ -24,7 +24,7 @@ self="${BASH_SOURCE[0]}"
 log="$HOME/Library/Logs/dotfiles/rex-pick.log"
 mkdir -p "${log%/*}"
 say() { printf '%s %s\n' "$(date '+%FT%T')" "$*" >>"$log"; }
-G=$'\033[32m' D=$'\033[2m' R=$'\033[31m' N=$'\033[0m'
+G=$'\033[32m' D=$'\033[38;2;154;165;206m' R=$'\033[38;2;255;143;163m' N=$'\033[0m'
 
 # fail MSG: log it; in the popup also show it until a key is pressed
 fail() {
@@ -386,7 +386,7 @@ near() {
 # KIND = new | exists. A name: only places to make it (~/jira/NAME, ~/tmp/<date>-NAME, tickets). A path: itself and what completes it.
 suggest() {
     local q=$1
-    suggest_rows "$q" | LC_ALL=en_US.UTF-8 awk -F'\t' -v q="$q" -v B=$'\033[1;38;2;192;202;245m' -v D=$'\033[38;2;127;136;176m' -v N="$N" '
+    suggest_rows "$q" | LC_ALL=en_US.UTF-8 awk -F'\t' -v q="$q" -v B=$'\033[1;38;2;192;202;245m' -v D=$'\033[38;2;169;177;214m' -v N="$N" '
         { k = $2; sub(/\/+$/, "", k); if (seen[k]++) next; n++; kind[n] = $1; val[n] = $2; tag[n] = $3; comp[n] = $4
           show[n] = length($2) > 52 ? substr($2, 1, 16) "…" substr($2, length($2) - 34) : $2; if (length(show[n]) > w) w = length(show[n]) }   # long: middle cut, so the tags stay lined up
         END { for (i = 1; i <= n; i++) { pad = ""; while (length(show[i] pad) < w) pad = pad " "
@@ -521,7 +521,7 @@ pick_repos() {
         --bind 'load:select-all,space:toggle,tab:ignore,btab:ignore,ctrl-n:down,ctrl-p:up' \
         --bind 'ctrl-k:kill-line,ctrl-a:beginning-of-line,ctrl-e:end-of-line,ctrl-u:unix-line-discard,ctrl-w:backward-kill-word,ctrl-h:backward-delete-char,alt-b:backward-word,alt-f:forward-word' \
         --bind "change:transform-footer(echo '$REPOS_KEYS')" \
-        --bind 'enter:transform:if [ "$FZF_SELECT_COUNT" = 0 ]; then echo "become(true)"; elif [ -z "$FZF_QUERY" ] || git check-ref-format --branch "$FZF_QUERY" >/dev/null 2>&1; then echo accept; else printf "change-footer(\033[31mnot a valid branch name\033[0m)"; fi'
+        --bind 'enter:transform:if [ "$FZF_SELECT_COUNT" = 0 ]; then echo "become(true)"; elif [ -z "$FZF_QUERY" ] || git check-ref-format --branch "$FZF_QUERY" >/dev/null 2>&1; then echo accept; else printf "change-footer(\033[38;2;255;143;163mnot a valid branch name\033[0m)"; fi'
 }
 REPOS_KEYS='space on/off · ⏎ create'
 
