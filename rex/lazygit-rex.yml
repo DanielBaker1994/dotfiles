@@ -5,8 +5,7 @@ update:
   method: never
 keybinding:
   universal:
-    quit: 'Q'
-    quit-alt1: '<disabled>'
+    quit: ['Q', <ctrl+c>]
     quitWithoutChangingDirectory: '<disabled>'
 customCommands:
   - key: 'q'
