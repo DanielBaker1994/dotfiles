@@ -40,7 +40,6 @@ optional = [
     "~/external/lens.toml",
     "~/external/lens/ssh.ini",
     "~/external/lens/ssh_config",
-    "~/external/lens/dictionary.txt",
     "~/external/lens/grammar-prompt.md",
 ]
 logs = ["~/Library/Logs/lens/*.log"]
