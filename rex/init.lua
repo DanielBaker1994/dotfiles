@@ -1187,8 +1187,9 @@ rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-group.pi
 -- event scripts that listen to every session (rex.on only works under `rex do`, never in this file);
 -- each is restarted on every config load to pick up changes.
 -- pid file, not pkill -f: a pattern would also kill any shell whose command line mentions the script
---   tabs.lua: tab numbers + folder labels; popups.lua: prefix+w/a/n close when they lose focus
-for _, name in ipairs({ "tabs", "popups" }) do
+--   tabs.lua: tab numbers + folder labels; popups.lua: prefix+w/a/n close when they lose focus;
+--   sweep.lua: runs for half a minute, closes hidden panes a Rex restart left as empty shells
+for _, name in ipairs({ "tabs", "popups", "sweep" }) do
   rex.exec.start({ "/bin/sh", "-c", 'p="$HOME/Library/Caches/dotfiles/rex-$1.pid"; mkdir -p "${p%/*}"; '
     .. '[ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; echo $$ > "$p"; exec rex do --all "$2"', "sh", name, DOT .. "/rex/" .. name .. ".lua" },
     { detach = true, env = { PATH = ENV.env.PATH .. ":" .. HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS" } })
