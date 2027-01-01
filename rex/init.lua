@@ -482,6 +482,7 @@ end
 local WINDOW_FILE = HOME .. "/Library/Caches/dotfiles/rex-window.txt"
 local WINDOW_SH = [[osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); const w = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0))).find(w => w.kCGWindowOwnerName == "Rex" && w.kCGWindowLayer == 0 && w.kCGWindowBounds.Height > 200); w ? w.kCGWindowBounds.Width + " " + w.kCGWindowBounds.Height : ""' > "$1.$$" && mv -f "$1.$$" "$1"]]
 local TOP_BAR, SIDE_INSET = 48, 8 -- window points outside the pane area: title + tab bar; the edges left and right (both measured)
+local PANE_PAD = 3 -- Rex pane padding in points, each side (setup.sh REX_SETTINGS terminalPaddingX/Y)
 local function window_points()
   local argv = { "/bin/sh", "-c", WINDOW_SH, "sh", WINDOW_FILE }
   local function read()
@@ -496,16 +497,16 @@ local function window_points()
 end
 
 -- popup in the middle of the app window, just big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls.
--- Always a whole number of cells (Rex pane padding is 0): a part row or column would be a strip the glass image can't reach.
+-- Always a whole number of cells plus the pane padding: a part row or column would be a strip the glass image can't reach.
 local function fit_bounds(ctx, cols, rows)
   local win_cols, win_rows, col_pt, row_pt = window_size(ctx)
   local side = sidebar_width()
   local w, h = window_points()
   local area_w = w and w - SIDE_INSET - side or win_cols * col_pt
   local area_h = h and h - TOP_BAR or win_rows * row_pt
-  local nc = math.min(cols + 12, math.floor(area_w * 0.90 / col_pt)) -- popup.fzfrc: margin, padding, pointer columns
-  local nr = math.min(rows + 8, math.floor(area_h * 0.84 / row_pt)) -- margin, title + blank, prompt, list line, footer
-  local wf, hf = (nc * col_pt + 0.3) / area_w, (nr * row_pt + 0.3) / area_h
+  local nc = math.min(cols + 12, math.floor((area_w * 0.90 - 2 * PANE_PAD) / col_pt)) -- popup.fzfrc: margin, padding, pointer columns
+  local nr = math.min(rows + 8, math.floor((area_h * 0.84 - 2 * PANE_PAD) / row_pt)) -- margin, title + blank, prompt, list line, footer
+  local wf, hf = (nc * col_pt + 2 * PANE_PAD + 0.3) / area_w, (nr * row_pt + 2 * PANE_PAD + 0.3) / area_h
   local left = (1 - wf) / 2 - side / 2 / area_w
   return { math.max(left, 0), (1 - hf) / 2, wf, hf }
 end
