@@ -74,13 +74,46 @@ vim.api.nvim_create_autocmd('VimEnter', {
     group = vim.api.nvim_create_augroup('user-clearjumps', { clear = true }),
     callback = function() vim.cmd('clearjumps') end,
 })
+-- Autosave, but never over a file something else (Claude, git) changed since it was read: unedited buffers reload, edited ones warn.
+local autowrite = vim.api.nvim_create_augroup('user-autowrite', { clear = true })
+local function disk_stamp(buf)
+    local st = vim.uv.fs_stat(vim.api.nvim_buf_get_name(buf))
+    return st and string.format('%d.%d.%d', st.mtime.sec, st.mtime.nsec, st.size) or ''
+end
+vim.opt.autoread = true
+vim.api.nvim_create_autocmd({ 'BufReadPost', 'BufNewFile', 'BufWritePost' }, {
+    group = autowrite,
+    callback = function(ev) vim.b[ev.buf].disk_stamp = disk_stamp(ev.buf) end,
+})
+vim.api.nvim_create_autocmd({ 'FocusGained', 'BufEnter', 'CursorHold' }, {
+    group = autowrite,
+    callback = function()
+        if vim.fn.getcmdwintype() ~= '' then return end
+        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+            if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == '' and not vim.bo[buf].modified
+                and vim.b[buf].disk_stamp and vim.b[buf].disk_stamp ~= disk_stamp(buf) then
+                vim.cmd('silent! checktime ' .. buf)
+                vim.b[buf].disk_stamp = disk_stamp(buf) -- by hand: events don't fire inside an autocmd
+            end
+        end
+    end,
+})
 vim.api.nvim_create_autocmd({ 'BufLeave', 'FocusLost', 'CursorHold', 'CursorHoldI' }, {
-    group = vim.api.nvim_create_augroup('user-autowrite', { clear = true }),
+    group = autowrite,
     callback = function()
         local buf = vim.api.nvim_get_current_buf()
         if vim.bo[buf].buftype == '' and vim.api.nvim_buf_get_name(buf) ~= ''
             and vim.bo[buf].modified then
+            local now = disk_stamp(buf)
+            if now ~= '' and now ~= vim.b[buf].disk_stamp then
+                if vim.b[buf].disk_warned ~= now then
+                    vim.b[buf].disk_warned = now
+                    vim.notify('Not autosaved: ' .. vim.fn.expand('%:.') .. ' changed on disk. :e! = take the disk version, :w! = keep yours', vim.log.levels.WARN)
+                end
+                return
+            end
             vim.cmd('silent! update')
+            if not vim.bo[buf].modified then vim.b[buf].disk_stamp = disk_stamp(buf) end
         end
     end,
 })
