@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mdgen.py: the markdown tool behind nvim <leader>mdo/mde/mdc and the EXTERNAL_BUILD_* shell wrappers.
+"""mdgen.py: the markdown tool behind nvim <leader>mdo/mde/mdc.
 
   mdgen.py build NOTE.md [OUT] [--open html|pdf|none] [--html-only]   → OUT.html (+ OUT.pdf, OUT.png)
   mdgen.py email NOTE.md [OUT] [--open] [--no-clipboard] [--lint]     → OUT.email.html + OUT.eml, clipboard (+ Outlook draft)

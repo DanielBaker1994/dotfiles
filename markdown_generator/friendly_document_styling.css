@@ -457,7 +457,7 @@ h1:first-of-type + p { string-set: doc-sub content(text); }
   --p-accent2-tint: #2d2a3f; --p-warning: #e0af68; --p-warning-tint: #322d2e;
   --p-danger: #f7768e; --p-danger-tint: #352632; --p-selection: rgba(122,162,247,.28);
   --t-kw: #bb9af7; --t-str: #9ece6a; --t-com: #565f89; --t-fn: #7aa2f7; --t-num: #ff9e64;
-  --t-head-font: "Helvetica Neue", Helvetica, Arial, sans-serif; --t-title-on: var(--p-bg);
+  --t-head-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --t-title-bg: transparent; --t-title-color: var(--p-accent); --t-title-rule: var(--p-accent);
 }
 :root:has(.paper) {

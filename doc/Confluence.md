@@ -17,7 +17,7 @@ attachments present).
 
 ```bash
 <leader>mdc                          # nvim: write note.confluence.html + note.confluence/ + note.confluence.json
-mdgen confluence note.md [OUT]       # same from the shell (EXTERNAL_BUILD_CONFLUENCE note.md also works)
+mdgen confluence note.md [OUT]       # same from the shell
 ./setup.sh test                      # regression check, Confluence output included
 ```
 

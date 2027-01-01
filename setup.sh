@@ -82,7 +82,6 @@ LINKS=(
     ".local/bin/rexclaude|rex/rexclaude.sh"
 )
 STALE_LINKS=(
-    .kitty .config/kitty tmux_connect.sh .local/bin/apps-update .tmux.conf .config/herdr/config.toml
     "Library/Application Support/com.mitchellh.ghostty/config.ghostty"
 )
 # sesh/sesh.toml imports these; sesh panics (emptying Rex prefix+w) when one is missing
@@ -482,7 +481,7 @@ EOF
 
 # ---- items: one status + one fix each; the menu, install and plan all use these ----
 # st_NAME prints "ok|detail" or "bad|detail" (quiet, read-only); fix_NAME makes it so (DRY=1: prints the commands)
-ITEMS="sudo deps node links settings shell tickets rex herdr bansho twigly dbVoiceAnywhere lens dbDB macos openers"
+ITEMS="sudo deps node links settings shell tickets rex bansho twigly dbVoiceAnywhere lens dbDB macos openers"
 
 st_deps() {
     local d w m=()
@@ -579,7 +578,7 @@ fix_shell() {
     history_import
     atuin_import
 }
-# rex: the app settings our Ghostty/herdr config had, Remote Control (prefix+w/n/a/s switch sessions),
+# rex: the app settings, Remote Control (prefix+w/n/a/s switch sessions),
 # ~/external/rex/ssh-hosts.toml (rexssh hosts), and Claude's statusLine = rex/claude-status.sh (tokens + plan limits on the tab).
 # Each setting: stored key | stored value | app action that sets it | its value (applied with `rex do`; Rex not running: defaults write)
 REX_DOMAIN=com.superlogical.rex
@@ -715,17 +714,6 @@ fix_rex() {
     panes_ok || run claude plugin install "${PANES_MOD%@*}" --marketplace neelrocketbots/claude-subagent-panes --config detail=full
     return 0
 }
-# herdr is retired (Rex replaced it): leftovers on this Mac, removed only after the menu's question.
-# Lens still calls herdr for "SSH to server…" and its warm Grammar agent (falls back to claude -p) until it moves to Rex.
-HERDR_LEFTOVERS=("/Applications/Herdr.app" "$HOME/.local/bin/herdr" "$HOME/.config/herdr" "$HOME/.local/state/herdr")
-herdr_left() { local f; for f in "${HERDR_LEFTOVERS[@]}"; do [ -e "$f" ] && echo "$f"; done; return 0; }
-st_herdr() { local l; l="$(herdr_left | wc -l | tr -d ' ')"; ((l)) && echo "bad|$l herdr leftovers (retired; Lens SSH spaces still use it)" || echo "ok|retired, nothing left"; }
-fix_herdr() {
-    local f
-    try pkill -x herdr
-    while IFS= read -r f; do [ -n "$f" ] && run rm -rf "$f"; done < <(herdr_left)
-    return 0
-}
 # latest_tag owner/repo: the newest release tag (rN-sha), empty when offline
 # gh_ok: gh is installed and logged in (then releases come through gh: private repos work, no API rate limit)
 gh_ok() { command -v gh >/dev/null 2>&1 && gh auth token >/dev/null 2>&1; }
@@ -850,7 +838,7 @@ fix_openers() {
     [ "$a" = 0 ] || { show openers_js set $l; openers_js set $l >/dev/null; }
 }
 title() { case $1 in deps) echo "Dependencies" ;; node) echo "mdgen node helpers" ;; links) echo "Symlinks + ~/external files" ;;
-    settings) echo "Settings (~/external/dotfiles.toml)" ;; tickets) echo "Ticket .envrc (direnv)" ;; rex) echo "Rex terminal" ;; herdr) echo "herdr leftovers (retired)" ;;
+    settings) echo "Settings (~/external/dotfiles.toml)" ;; tickets) echo "Ticket .envrc (direnv)" ;; rex) echo "Rex terminal" ;;
     sudo) echo "sudo cache" ;; macos) echo "macOS settings" ;; openers) echo "Code files open in nvim (Rex)" ;; *) echo "$1 (app)" ;; esac; }
 
 # run_items NAME...: each fix under a heading; a failure is reported and the rest still run
@@ -867,7 +855,7 @@ needs_sudo() { local i; for i in "$@"; do case $i in sudo | macos | shell) retur
 
 install() {
     local i st todo=() apps=()
-    for i in ${ITEMS/herdr /}; do   # herdr removal deletes apps: only from the menu, after its question
+    for i in $ITEMS; do
         IFS='|' read -r st _ <<<"$("st_$i")"; [ "$st" = ok ] && continue
         case $i in bansho | twigly | dbVoiceAnywhere | lens | dbDB) apps+=("$i") ;; *) todo+=("$i") ;; esac
     done

@@ -5,7 +5,7 @@
 # =============================================================================
 #
 # Provides standalone CLI execution and sourceable bash functions:
-#   logstats, logfilestats, loggaps, logbursts, logerrors, logrepeats,
+#   logstats, loggaps, logbursts, logerrors, logrepeats,
 #   logtimeline, logaround, loglatency, logsniff, logslice, logstage, logreport
 #
 # Supported Diagnostic Modes:
@@ -2039,13 +2039,6 @@ logexamples() {
 
 ================================================================================
 EOF
-}
-
-# =============================================================================
-# Backward Compatibility Wrapper
-# =============================================================================
-logfilestats() {
-    logsummary "$@"
 }
 
 # =============================================================================

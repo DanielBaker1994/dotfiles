@@ -27,7 +27,6 @@ function EXTERNAL_PATHS_GLOBAL() {
         "$DOTDIR/bash/.bash_profile"
         "$DOTDIR/bash/external.sh"
         "$DOTDIR/clang/.clang-format"
-        "$DOTDIR/git/.gitconfig"
     )
     echo "${quickpaths[@]}"
 }
@@ -50,8 +49,3 @@ EOF
 
 # Markdown → html/pdf/png, email, Confluence, polish: mdgen (~/.local/bin/mdgen → markdown_generator/mdgen.py).
 #   mdgen build NOTE.md [OUT] [--open html|pdf|none]   mdgen email NOTE.md   mdgen confluence NOTE.md   mdgen test
-# the older names, kept so muscle memory works:  EXTERNAL_BUILD_AND_OPEN_PDF SRC.md OUT  (MDGEN_OPEN=html|pdf|none)
-function EXTERNAL_BUILD_AND_OPEN_PDF() { mdgen build "$1" "$2" --open "${MDGEN_OPEN:-html}"; }
-function EXTERNAL_BUILD_EMAIL() { mdgen email "$1" "$2"; }
-function EXTERNAL_BUILD_CONFLUENCE() { mdgen confluence "$1" "$2"; }
-[[ -n ${BASH_VERSION-} ]] && export -f EXTERNAL_BUILD_AND_OPEN_PDF EXTERNAL_BUILD_EMAIL EXTERNAL_BUILD_CONFLUENCE

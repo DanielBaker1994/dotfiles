@@ -107,7 +107,7 @@ function M.pick()
         table.insert(items, { dir = e.dir, display = dir })
     end
 
-    local ok, telescope = pcall(require, 'telescope')
+    local ok = pcall(require, 'telescope')
     if not ok then
         vim.ui.select(vim.tbl_map(function(i) return i.display end, items),
             { prompt = 'CD target:' }, function(display)

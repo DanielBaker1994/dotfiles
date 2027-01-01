@@ -215,7 +215,7 @@ Hidden context, verbose stack traces, or secondary notes live cleanly inside `<d
 
 ## The build pipeline (`<leader>mdo`)
 
-`EXTERNAL_BUILD_AND_OPEN_PDF SRC.md OUT` (`~/.dotfiles/bash/external.sh`) writes
+`mdgen build SRC.md OUT` writes
 `OUT.html` (self-contained: images embedded, safe to send), `OUT.pdf` and
 `OUT.png` next to the markdown:
 

@@ -15,7 +15,6 @@ mouse-scroll-multiplier = precision:1,discrete:5
 # Matches the Tokyo Night (night) theme used in nvim (see `theme` below).
 macos-option-as-alt = true
 
-# mouse-hide-while-typing = true
 confirm-close-surface = true
 
 # Ensure ctrl+s is never consumed by ghostty and always reaches the shell.
@@ -43,8 +42,6 @@ keybind = super+alt+i=unbind
 
 keybind = cmd+shift+j=write_scrollback_file:paste,plain
 font-family = "Hack Nerd Font"
-
-# custom-shader = ~/.dotfiles/ghostty/shaders/soft_trail_shader.glsl
 
 # Interpret terminal colors in Display P3 so the same hex values render
 # richer/more saturated on the wide-gamut (Liquid Retina) panel.

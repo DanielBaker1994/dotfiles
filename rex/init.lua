@@ -1211,7 +1211,7 @@ rex.bind("shift+cmd+o", "screen_file_open")
 -- prefix+s: pick a host; Rex session HOST runs its ssh, then types its `send` lines after login
 action{ name = "ssh_host", title = "SSH Host…",
   run = function(ctx)
-    local ok, list = sh({ DOT .. "/rex/rexssh.py", "--list" })
+    local _, list = sh({ DOT .. "/rex/rexssh.py", "--list" })
     local items = {}
     for h in list:gmatch("[^\n]+") do items[#items + 1] = h end
     if #items == 0 then return rex.ui.input{ title = "No hosts: add [NAME] ssh = … to ~/external/rex/ssh-hosts.toml" } end

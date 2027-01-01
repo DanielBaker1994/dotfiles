@@ -303,7 +303,7 @@ local function build_sparkline(el)
         if v > maxv then maxv = v end
       end
       local first, last = vals[1], vals[#vals]
-      local delta = ''
+      local delta
       if first ~= 0 then
         local pct = math.floor((last - first) / math.abs(first) * 100 + (last >= first and 0.5 or -0.5))
         delta = (pct >= 0 and '+' or '') .. tostring(pct) .. '%'

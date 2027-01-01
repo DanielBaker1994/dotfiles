@@ -10,7 +10,6 @@ Single tool (`~/.dotfiles/markdown_generator/mdgen.py`, shell wrapper `mdgen` in
 - `mdgen preview NOTE.md [OUT_DIR] [--slice N] [--open]` — local Outlook visual & DOM audit harness: renders side-by-side PNGs of **Outlook Web / New Outlook (real Microsoft RoosterJS paste)**, **Classic Outlook (Word engine simulator)**, **Raw `.eml` (CID-resolved)**, and **Outlook Dark Mode**, plus `audit.json` (`caniemail`, paste survival, `.eml` integrity) without touching the clipboard.
 - `mdgen build NOTE.md [OUT] [--open html|pdf|none] [--html-only]` — `OUT.html` + `.pdf` + `.png` (`<leader>mdo`).
 - `mdgen confluence NOTE.md [OUT]` — `OUT.confluence.html` + `.confluence/` attachments + `.json` (`<leader>mdc`).
-- Legacy shell aliases: `EXTERNAL_BUILD_EMAIL`, `EXTERNAL_BUILD_AND_OPEN_PDF`, `EXTERNAL_BUILD_CONFLUENCE`.
 
 ## YAML front matter
 ```yaml

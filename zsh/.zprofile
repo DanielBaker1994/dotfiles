@@ -55,8 +55,6 @@ export FZF_ALT_C_OPTS='--border-label=" ⏎ cd · ^y copy path " --border-label-
 export DOTDIR="$HOME/.dotfiles"
 export ASSET_PICTURES_DIRECTORY_GLOBAL="$HOME/Documents/AssetsScreenshots"
 export NERDFONT_PATH_GLOBAL="$HOME/Library/Fonts/HackNerdFont-Regular.ttf"
-export DEV_NOTES="$HOME/Desktop/DevNotes"
-export DEV_WORKSPACE="$DEV_NOTES/Workspace"
 
 export MANPAGER="nvim +Man!"
 export EDITOR=nvim

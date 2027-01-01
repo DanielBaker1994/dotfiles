@@ -147,7 +147,7 @@ local function place(it)
   if not inline and line:match('%S') then
     -- block items start on a fresh line under the current one
     vim.api.nvim_buf_set_lines(0, row, row, false, { '' })
-    row, col = row + 1, 0
+    row = row + 1
     vim.api.nvim_win_set_cursor(0, { row, 0 })
   elseif mode ~= 'i' and #line > 0 and inline then
     col = col + 1  -- normal mode: after the character under the cursor
@@ -189,12 +189,10 @@ function M.pick()
     if sel < top then top = sel elseif sel > top + vis - 1 then top = sel - vis + 1 end
     local out, marks = { '› ' .. q .. '▏' }, {}
     out[#out + 1] = ''
-    local last
     for i = top, math.min(#shown, top + vis - 1) do
       local it = shown[i]
       out[#out + 1] = (i == sel and '▌' or ' ') .. ' ' .. it.prefix:gsub('^markdown_', '')
       marks[#out] = { sel = i == sel, cat = it.category }
-      last = it
     end
     if #shown == 0 then out[#out + 1] = '  (nothing matches)' end
     vim.api.nvim_buf_set_lines(lb, 0, -1, false, out)

@@ -227,20 +227,6 @@ if not vim.g.lazy_did_setup then
         },
         'farmergreg/vim-lastplace',
         {
-            'cosminadrianpopescu/vim-sql-workbench',
-            cmd = {
-                'SWSqlBufferConnect', 'SWSqlExecuteCurrent', 'SWSqlExecuteSelected',
-                'SWSqlExecuteAll', 'SWDbExplorer', 'SWSqlBufferDisconnect',
-            },
-            config = function()
-                -- this  sqlwbconsole.sh file ships with sql work bench, it is the script to launch the app
-                vim.g.sw_exe = 'sqlwbconsole.sh'
-                vim.g.sw_config_dir = vim.fn.stdpath('config') .. '/sqlworkbench'
-                vim.g.sw_cache = vim.fn.stdpath('cache') .. '/sw'
-                -- vim.g.sw_tmp = '/tmp'
-            end,
-        },
-        {
             'nvim-lualine/lualine.nvim',
             dependencies = { 'nvim-tree/nvim-web-devicons' },
             config = function()
@@ -480,7 +466,6 @@ if not vim.g.lazy_did_setup then
         },
         'nvim-telescope/telescope-ui-select.nvim',
         { 'nvim-telescope/telescope-fzf-native.nvim', build = 'make',                                    cond = vim.fn.executable('make') == 1 },
-        'nvim-pack/nvim-spectre',
         {
             "saghen/blink.cmp",
             tag = "v1.0.0",
@@ -507,7 +492,7 @@ if not vim.g.lazy_did_setup then
             config = function()
                 require('mason').setup()
                 require('mason-tool-installer').setup({
-                    ensure_installed = { 'stylua', 'lua_ls', 'shellcheck', 'bash-language-server', 'pyright', 'clangd', 'lua-language-server', --[[ 'harper-ls' ]] },
+                    ensure_installed = { 'stylua', 'lua_ls', 'shellcheck', 'bash-language-server', 'pyright', 'clangd', 'lua-language-server' },
                     -- Registry refresh + installs hit the network (slow/hanging on a
                     -- locked-down work network); keep them off the startup path.
                     start_delay = 5000,
@@ -593,15 +578,6 @@ if not vim.g.lazy_did_setup then
                     filetypes = { 'c', 'cpp', 'objc', 'objcpp' },
                 }
                 vim.lsp.enable('clangd')
-
-                -- vim.lsp.config['harper_ls'] = {
-                --     cmd = { 'harper-ls', '--stdio' },
-                --     filetypes = { 'text', 'txt', 'md', 'markdown' },
-                --     settings = {
-                --         ["harper-ls"] = {},
-                --     },
-                -- }
-                -- vim.lsp.enable('harper_ls')
 
                 -- :Format = format the file, or the selected lines. Never on save: it rewrote whole files (1700-line diffs) in repos not formatted by it.
                 vim.api.nvim_create_user_command('Format', function(o)
@@ -792,11 +768,6 @@ if not vim.g.lazy_did_setup then
                 npairs.remove_rule('```')
                 npairs.get_rules('`')[1]:with_pair(require('nvim-autopairs.conds').not_before_text('`'))
             end,
-        },
-        {
-            'nvim-treesitter/nvim-treesitter-textobjects',
-            branch = 'main',
-            dependencies = { 'nvim-treesitter/nvim-treesitter' },
         },
         {
             'nvim-treesitter/nvim-treesitter',

@@ -119,13 +119,13 @@ class LsTest(unittest.TestCase):
     def test_long_listing_takes_name_column(self):
         rows = ["~/proj", "(INS) ❯ ls -la",
                 "total 48",
-                "drwxr-xr-x@  4 dan  staff   128 Sep 27 12:17 herdr",
+                "drwxr-xr-x@  4 dan  staff   128 Sep 27 12:17 myapp",
                 "-rw-r--r--@  1 dan  staff  2204 Sep 27 12:44 config.toml",
-                "lrwxr-xr-x@  1 dan  staff    46 Sep 26 15:16 cfg -> /etc/herdr/config.toml",
+                "lrwxr-xr-x@  1 dan  staff    46 Sep 26 15:16 cfg -> /etc/myapp/config.toml",
                 "~/proj", "(INS) ❯ "]
         _, hits = run(rows)
-        self.assertEqual(copies(hits), ["~/proj/herdr", "~/proj/config.toml", "~/proj/cfg",
-                                        "/etc/herdr/config.toml"])
+        self.assertEqual(copies(hits), ["~/proj/myapp", "~/proj/config.toml", "~/proj/cfg",
+                                        "/etc/myapp/config.toml"])
 
     def test_ls_of_other_dir(self):
         rows = ["~/proj/sub", "(INS) ❯ ls ../lib", "util.py  helpers", "~/proj/sub", "(INS) ❯ "]
@@ -170,7 +170,7 @@ class TokenTest(unittest.TestCase):
                          ["~/p/x/y.py", "~/p/README.md"])
 
     def test_rejects_non_paths(self):
-        got = self.out("echo", "see https://herdr.dev/x --flag v3.14.7 3.14 2024/01/02",
+        got = self.out("echo", "see https://example.dev/x --flag v3.14.7 3.14 2024/01/02",
                        "commit 2927dcf2bc95fe53a7143c040bbdcbcf804d65ed done words here")
         self.assertEqual(got, [])
 
@@ -320,7 +320,7 @@ class LocalTest(unittest.TestCase):
 
 
 class RemoteTest(unittest.TestCase):
-    """Over ssh only the prompt's text counts (herdr is never on the remote)."""
+    """Over ssh only the prompt's text counts (Rex is never on the remote)."""
 
     def run_remote(self, prompt, out):
         lines = prompt.split("\n")
@@ -904,9 +904,6 @@ class PairLabelTest(unittest.TestCase):
         ui = cp.Overlay(rows, region, hits, {"rect": full, "area": full}, CFG, base="/p")
         ui.on_pick = lambda hit: None
         return ui
-
-    def label_of(self, ui, name):
-        return next(h.label for h in ui.hits if h.copy.endswith("/" + name))
 
     def pair(self, ui):
         return next(h for h in ui.hits if len(h.label) == 2)

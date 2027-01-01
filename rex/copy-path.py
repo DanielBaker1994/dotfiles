@@ -252,10 +252,6 @@ def display_width(text):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
 
 
-def _match_prompt(row_text, prompt_re):
-    return prompt_re.search(row_text)
-
-
 def prompt_text(rows, row, cfg, joined=None):
     """The input row minus the command typed after the prompt (a path in the
     command is not the prompt's dir)."""
@@ -343,10 +339,6 @@ def prompt_user_host(rows, row, cfg, joined=None):
             host = m.group("h1") or m.group("h2")
             return user, host
     return None, None
-
-
-def prompt_user(rows, row, cfg):
-    return prompt_user_host(rows, row, cfg)[0]
 
 
 def prompt_start(rows, row, cfg, joined=None):
@@ -471,7 +463,7 @@ def _dir_matches_shown(candidate, shown):
     cand = candidate.rstrip("/")
     if cand == "/" + cleaned or cand.endswith("/" + cleaned):
         return True
-    # fish-style abbreviation (e.g. ~/.d/herdr vs /home/u/.dotfiles/herdr)
+    # fish-style abbreviation (e.g. ~/.d/rex vs /home/u/.dotfiles/rex)
     s_parts = [p for p in cleaned.split("/") if p]
     c_parts = [p for p in cand.split("/") if p]
     if len(c_parts) >= len(s_parts) and c_parts[-1] == s_parts[-1]:
@@ -802,7 +794,7 @@ def absolute_dir(shown, local_cwd, home, fallback_dir=None):
     if full.startswith("/") and os.path.isdir(full):
         return posixpath.normpath(full)
     # only part of the path: starship's truncated "a/b/proj", fish's
-    # "~/.d/herdr", "…/x", "[bob@box proj]$". The shell may have cd'd since
+    # "~/.d/rex", "…/x", "[bob@box proj]$". The shell may have cd'd since
     # (`cd ..`, `cd sub`), so place it against the cwd and its parents.
     parts = [p for p in full.split("/") if p and p != "…"]
     if parts and parts[0].startswith("…"):
@@ -1232,7 +1224,7 @@ class Overlay:
         wake_r, wake_w = os.pipe()
 
         def on_resize(*_):
-            # herdr sizes the overlay a few times while opening it: just redraw
+            # Rex sizes the overlay a few times while opening it: just redraw
             os.write(wake_w, b"x")
 
         signal.signal(signal.SIGWINCH, on_resize)
