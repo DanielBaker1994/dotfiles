@@ -118,6 +118,7 @@ fzf `ctrl-y` copies through `bash/copy.sh` (pbcopy + "Copied: …" toast): use i
 |---|---|
 | `ctrl-w z` | zoom buffer full / unfull |
 | `ctrl-w r` | rotate buffers down |
+| `:Format` | format the file or selected lines (never happens on save) |
 | `:wincmd W` / `:wincmd K` | previous window / move window to top |
 
 ## Markdown (html / pdf / email / Confluence)

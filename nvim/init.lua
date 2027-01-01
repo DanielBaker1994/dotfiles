@@ -603,29 +603,11 @@ if not vim.g.lazy_did_setup then
                 -- }
                 -- vim.lsp.enable('harper_ls')
 
-                vim.api.nvim_create_autocmd('BufWritePre', {
-                    pattern = { '**.bash', '**.sh', '**.bashrc', '**.bash_profile', '**.zsh', '**.zshrc', '**.zprofile', '**.zshenv' },
-                    desc = 'Format shell scripts on save',
-                    callback = function()
-                        vim.lsp.buf.format()
-                    end,
-                })
-
-                vim.api.nvim_create_autocmd('BufWritePre', {
-                    pattern = '*.lua',
-                    desc = 'Format Lua on save',
-                    callback = function()
-                        vim.lsp.buf.format()
-                    end,
-                })
-
-                -- vim.api.nvim_create_autocmd('BufWritePre', {
-                --     pattern = { '*.cpp', '*.h' },
-                --     desc = 'Format C/C++ on save',
-                --     callback = function()
-                --         vim.lsp.buf.format()
-                --     end,
-                -- })
+                -- :Format = format the file, or the selected lines. Never on save: it rewrote whole files (1700-line diffs) in repos not formatted by it.
+                vim.api.nvim_create_user_command('Format', function(o)
+                    local range = o.range > 0 and { start = { o.line1, 0 }, ['end'] = { o.line2, #vim.fn.getline(o.line2) } } or nil
+                    vim.lsp.buf.format({ range = range })
+                end, { range = true, desc = 'Format file or selection' })
             end,
         },
         'folke/neodev.nvim',

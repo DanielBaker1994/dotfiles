@@ -4,12 +4,10 @@ promptToReturnFromSubprocess: false # back at once after nvim or the branch diff
 gui:
   sidePanelWidth: 0.2
   shrinkSidePanelsToContent: true # a panel is only as tall as its list
-  sidePanels: # top to bottom; branches low: with worktrees there is rarely more than one that matters
+  sidePanels: # top to bottom; names in one list are tabs: ] and [ switch. Branches and stash are tabs, so they take no space
     - [status]
     - [files, worktrees, submodules]
-    - [commits, reflog]
-    - [branches, remotes, tags]
-    - [stash]
+    - [commits, branches, stash, reflog, remotes, tags]
   nerdFontsVersion: "3"
   showNumstatInFilesView: true
   showCommandLog: false # @ shows it
