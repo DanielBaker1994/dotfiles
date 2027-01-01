@@ -38,6 +38,18 @@ os:
 # Shown first in the ? list, in this order. Entries without a key are reminders (the key is in the text) and run with enter.
 # "presses" = rex send-key types lazygit's own keys, so those need Rex; elsewhere press the keys yourself.
 customCommands:
+  - context: 'status, files, worktrees, submodules, localBranches, remotes, remoteBranches, tags, commits, reflogCommits, subCommits, commitFiles, stash, normal, normalSecondary'
+    description: 'esc  Go back one step'
+    command: 'rex send-key -b "$REX_BLOCK" escape'
+    output: none
+  - context: 'status, files, worktrees, submodules, localBranches, remotes, remoteBranches, tags, commits, reflogCommits, subCommits, commitFiles, stash, normal, normalSecondary'
+    description: 'q    Close lazygit (prefix+g reopens it)'
+    command: 'rex send-key -b "$REX_BLOCK" q'
+    output: none
+  - context: 'status, files, worktrees, submodules, localBranches, remotes, remoteBranches, tags, commits, reflogCommits, subCommits, commitFiles, stash, normal, normalSecondary'
+    description: 'Q    Quit lazygit completely'
+    command: 'rex send-key -b "$REX_BLOCK" shift+q'
+    output: none
   - key: '='
     context: 'files, commits, commitFiles, stash'
     description: 'Full-screen diff (again: back)'
