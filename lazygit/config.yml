@@ -2,6 +2,13 @@
 quitOnTopLevelReturn: true
 gui:
   sidePanelWidth: 0.2
+  shrinkSidePanelsToContent: true # a panel is only as tall as its list
+  sidePanels: # top to bottom; branches low: with worktrees there is rarely more than one that matters
+    - [status]
+    - [files, worktrees, submodules]
+    - [commits, reflog]
+    - [branches, remotes, tags]
+    - [stash]
 git:
   diffRenderers:
     - name: side by side
