@@ -592,7 +592,11 @@ REX_SETTINGS=(
     "rex.client.remoteControl|1|-|true"
     "$REX_TAB_STYLE"
     "Workspace.toolbarBehavior|alwaysShow|client.setting.interface.toolbar.auto_hide_toolbar|always_show"
-    "Workspace.interfaceStyle|useTheme|client.setting.interface.appearance.tint|true"
+    "Workspace.interfaceStyle|blendTheme|client.setting.interface.appearance.tint|true"   # blendTheme = glass + theme tint: needs both actions
+    "Workspace.interfaceStyle|blendTheme|client.setting.interface.appearance.style|glass"
+    "Workspace.showsActivePaneBorder|1|client.setting.interface.active_panes.active_border|true"
+    "Workspace.activePaneBorderColor|blue|client.setting.interface.active_panes.active_border_color|blue"
+    "Workspace.darkUsesExtendedThemePalette|1|client.setting.themes.dark.extended_palette|true"
     "Workspace.paneHeaderVisibility|never|client.setting.interface.panes.headers|hidden"
     "Workspace.tabIconCount|0|client.setting.interface.tabs.count|0"
     "Workspace.tabsFillAvailableSpace|0|client.setting.interface.tab_behavior.fill|false"
