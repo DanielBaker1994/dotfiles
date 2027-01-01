@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # git.sh: open lazygit (prefix+g) or git push (palette "! Git Push") for the focused pane's repo.
 # Multi-repo worktree folders (e.g. ~/jira/<ticket> with sibling repos) pick a repo via fzf first.
-# Usage: git.sh [ui|push] [DIR]
+# diff / jira / pr are lazygit's ; menu: whole branch vs main, the branch's Jira ticket, gh pr create.
+# Usage: git.sh [ui|push|diff|jira|pr] [DIR]   (DRY=1 git.sh jira: print the URL only)
 set -uo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 mode="${1:-ui}"
 dir="${2:-$PWD}"
-case $mode in ui|push) ;; *) echo "usage: git.sh [ui|push] [DIR]" >&2; exit 2 ;; esac
+case $mode in ui|push|diff|jira|pr) ;; *) echo "usage: git.sh [ui|push|diff|jira|pr] [DIR]" >&2; exit 2 ;; esac
 cd "$dir" 2>/dev/null || { echo "no such folder: $dir (any key closes)"; read -rsn1; exit 1; }
 dir=$PWD
 
@@ -58,6 +59,34 @@ else
     fi
 fi
 cd "$repo" || exit 1
+
+if [ "$mode" = jira ]; then # errors on stderr: lazygit shows them in a box
+    branch=$(git branch --show-current)
+    [[ $branch =~ (^|/)([A-Z][A-Z0-9]+-[0-9]+) ]] || { echo "No Jira ticket in the branch name: ${branch:-detached HEAD}" >&2; exit 1; }
+    ticket=${BASH_REMATCH[2]}
+    base=$(bash -c '. "$1" >/dev/null 2>&1; printf %s "${JIRA_URL:-}"' sh "$HOME/.dotfiles/bash/external.sh")
+    [ -n "$base" ] || { echo "JIRA_URL is not set in ~/.dotfiles/bash/external.sh" >&2; exit 1; }
+    url="${base%/}/browse/$ticket"
+    [ -z "${DRY:-}" ] || { echo "$url"; exit 0; }
+    exec open "$url"
+fi
+
+if [ "$mode" = diff ]; then
+    base=$(git symbolic-ref -q --short refs/remotes/origin/HEAD || true)
+    for b in origin/main origin/master main master; do
+        [ -n "$base" ] && break
+        git rev-parse -q --verify "$b" >/dev/null && base=$b
+    done
+    if [ -z "$base" ]; then echo "no main branch in $repo (any key closes)"; read -rsn1; exit 1; fi
+    if git diff --quiet "$base...HEAD"; then echo "nothing committed on this branch beyond $base (any key closes)"; read -rsn1; exit 0; fi
+    git diff "$base...HEAD" | delta --features=glass --side-by-side --paging=always --pager 'less -Rc'
+    exit 0
+fi
+
+if [ "$mode" = pr ]; then
+    printf '$ gh pr create\n'; gh pr create
+    printf '\n(any key closes)'; read -rsn1; exit 0 # 0: else lazygit asks for a key too
+fi
 
 if [ "$mode" = push ]; then
     branch=$(git branch --show-current)

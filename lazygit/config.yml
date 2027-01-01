@@ -1,5 +1,6 @@
-# lazygit everywhere: Rex prefix+g, nvim <leader>gh, shell. Usage: = full-screen diff and back, | side by side / unified, drag the divider to resize.
+# lazygit everywhere: Rex prefix+g, nvim <leader>gh, shell. Usage: ; lists the shortcuts below, = full-screen diff and back, | side by side / unified, drag the divider to resize.
 quitOnTopLevelReturn: true
+promptToReturnFromSubprocess: false # back at once after nvim or the branch diff
 gui:
   sidePanelWidth: 0.2
   shrinkSidePanelsToContent: true # a panel is only as tall as its list
@@ -9,16 +10,53 @@ gui:
     - [commits, reflog]
     - [branches, remotes, tags]
     - [stash]
+  nerdFontsVersion: "3"
+  showNumstatInFilesView: true
+  showCommandLog: false # @ shows it
+  showRandomTip: false
+  theme: # same colours as the glass popups (rex/popup.fzfrc); no background, so the terminal's shows
+    activeBorderColor: ['#9ecbff', bold]
+    inactiveBorderColor: ['#565f89']
+    searchingActiveBorderColor: ['#ffffff', bold]
+    optionsTextColor: ['#b4bcde']
+    selectedLineBgColor: ['#33415f']
+    inactiveViewSelectedLineBgColor: ['#262f47']
+    unstagedChangesColor: ['#ff8fa3']
 git:
-  diffRenderers:
+  commitPrefix: # branch PAY-1234-fixLogin: messages start with "PAY-1234 "
+    - pattern: '^([A-Z][A-Z0-9]+-\d+).*'
+      replace: '$1 '
+  diffRenderers: # colours: [delta "glass"] in git/config
     - name: side by side
-      command: delta --dark --paging=never --side-by-side --line-numbers
+      command: delta --features=glass --paging=never --side-by-side
       colorArg: always
     - name: unified
       type: builtin
       lineNumbers: true
-# = presses lazygit's own keys: 0 (focus diff) +, and esc _ to go back. Needs Rex; elsewhere press those.
+os:
+  editPreset: nvim-remote # e: nvim; inside nvim's own lazygit, the nvim you are in
 customCommands:
+  - key: ';'
+    description: 'Shortcuts'
+    commandMenu:
+      - key: 'd'
+        description: 'Whole branch vs main'
+        command: '"$HOME/.dotfiles/rex/git.sh" diff'
+        output: terminal
+      - key: 'j'
+        description: 'Open Jira ticket'
+        command: '"$HOME/.dotfiles/rex/git.sh" jira'
+        output: none
+      - key: 'p'
+        description: 'Open pull request in browser'
+        command: 'gh pr view --web'
+        loadingText: 'Opening PR'
+        output: none
+      - key: 'c'
+        description: 'Create pull request (asks title, text, submit)'
+        command: '"$HOME/.dotfiles/rex/git.sh" pr'
+        output: terminal
+  # = presses lazygit's own keys: 0 (focus diff) +, and esc _ to go back. Needs Rex; elsewhere press those.
   - key: '='
     context: 'files, commits, commitFiles, stash'
     description: 'Full-screen diff'

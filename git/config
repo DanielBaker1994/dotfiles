@@ -33,5 +33,23 @@
 [delta]
 	navigate = true
 	line-numbers = true
+# lazygit (lazygit/config.yml, rex/git.sh diff): colours of the glass popups, no boxes
+[delta "glass"]
+	dark = true
+	line-numbers = true
+	minus-style = syntax "#3a2233"
+	minus-emph-style = syntax "#6b2f48"
+	plus-style = syntax "#1c3a3a"
+	plus-emph-style = syntax "#2b6159"
+	line-numbers-minus-style = "#ff8fa3"
+	line-numbers-plus-style = "#8fe3c0"
+	line-numbers-zero-style = "#565f89"
+	line-numbers-left-style = "#3b4261"
+	line-numbers-right-style = "#3b4261"
+	file-style = "#9ecbff" bold
+	file-decoration-style = "#3b4261" ul
+	hunk-header-style = line-number syntax
+	hunk-header-line-number-style = "#8f97bd"
+	hunk-header-decoration-style = none
 [merge]
 	conflictstyle = zdiff3
