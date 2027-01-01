@@ -544,9 +544,11 @@ newprompt() {
         --bind "focus:bg-transform-footer('$self' --header {2})" --bind "result:bg-transform-footer('$self' --header {2})" \
         --bind "tab:transform:if [ -z \"\$FZF_QUERY\" ]; then ${go/\%s/$next} elif [ \"\$FZF_QUERY\" = {4} ]; then echo down; else echo 'trigger(ctrl-y)'; fi" \
         --bind "btab:execute-silent:${go/\%s/$prev}" \
+        --bind "esc,ctrl-c,ctrl-g,ctrl-q:execute-silent(rex do close_popups)+abort" \
         --bind "ctrl-y:transform-query(printf %s {4})+reload('$self' --suggest {q})+first" \
         --bind "ctrl-t:execute-silent('$self' --wt-flip)+transform-footer('$self' --header {2})")
     rc=$?
+    rex do close_popups keep="${REX_BLOCK:-}" >/dev/null 2>&1 || true   # prefix+w / a, drawn behind this one
     if [ "$rc" -ge 2 ]; then   # 130 = esc/^c; anything else is an error: keep the popup up to read it
         say "prompt: fzf exit $rc"
         [ "$rc" = 130 ] || fail "new session prompt: fzf failed (exit $rc, $(fzf --version 2>&1))"

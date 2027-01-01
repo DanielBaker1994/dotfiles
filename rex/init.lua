@@ -279,18 +279,30 @@ end
 -- worktree_on_create as bash/worktree.sh sees it: "on …" | "off …" | "ask"
 local function wt_state() local _, s = sh({ DOT .. "/bash/worktree.sh", "--state" }); return s end
 
+-- give a pane its size before it is shown, so it draws once: the app only sizes panes it owns, i.e. those you have focused
+local function presize(sid, block_id, size)
+  if size then pcall(rex.call, "block.method", { session_id = sid, block_id = block_id, method = "resize", args = size }) end
+end
+
+-- new floating layer, put together while minimized (never seen half done); show it with show_layer
+local function hidden_layer(sid, wid, bounds, block)
+  local new = rex.call("session.new_layer", { session_id = sid, window_id = wid, bounds = { 0.5, 0.5, 0.001, 0.001 }, focus = false, layout = block })
+  rex.call("session.set_layer_state", { session_id = sid, layer_id = new.layer_id, state = "minimized" })
+  rex.call("session.resize_layer", { session_id = sid, layer_id = new.layer_id, bounds = bounds })
+  return new.layer_id, new.block_ids[1]
+end
+
+-- to the front, visible and focused, in one change
+local function show_layer(sid, layer_id) rex.call("session.set_layer_state", { session_id = sid, layer_id = layer_id, state = "normal", focus = true }) end
+
 -- Place a detached block into a new floating layer (Rex requires an anchor block to move beside)
 local function attach_floating(sid, wid, block_id, bounds, label)
-  local new = assert(rex.session.new_layer{
-    session_id = sid, window_id = wid, bounds = bounds, focus = false,
-    layout = rex.layout.block{ flavor = TERM_SHELL, label = "slot",
-      options = { command = { "/bin/sleep", "10" }, shell = "none", exit = { on_completion = true } } },
-  })
-  local slot = new.block_ids[1]
+  local layer, slot = hidden_layer(sid, wid, bounds, rex.layout.block{ flavor = TERM_SHELL, label = "slot",
+    options = { command = { "/bin/sleep", "10" }, shell = "none", exit = { on_completion = true } } })
   rex.call("session.move_block", { session_id = sid, block_id = block_id, anchor_block_id = slot, direction = "vertical" })
   rex.call("block.close", { session_id = sid, block_id = slot })
   rex.call("session.set_block_label", { session_id = sid, block_id = block_id, label = label })
-  rex.call("session.focus_block", { session_id = sid, block_id = block_id })
+  show_layer(sid, layer)
 end
 
 -- A program started without a shell shows up as "login"; a shell there means it died (a Rex restart brings warm panes back as plain shells)
@@ -316,19 +328,29 @@ local function argv_print(argv_fn)
   return string.format("%d", h)
 end
 
-local function warm_fzf_spawn(sid, kind, argv_fn)
-  fzf_seq = fzf_seq + 1
-  local tag = argv_print(argv_fn) .. "-" .. tostring(os.time()) .. "-" .. tostring(fzf_seq)
-  local sock = FZF_SOCK_DIR .. "/" .. kind .. "-" .. tag .. ".sock"
-  rex.call("session.new_block", {
-    session_id = sid, flavor = TERM_SHELL, label = kind .. "@" .. tag,
-    options = { command = argv_fn(sock), shell = "none", exit = { on_completion = true } },
-  })
+local popup_state = {} -- block id -> { sock, text = the rows it shows }, for refreshing an open popup
+
+local function fzf_post(sock, actions)
+  rex.exec.start({ "/usr/bin/curl", "-sS", "--unix-socket", sock, "-XPOST", "http://localhost", "-d", actions }, { detach = true, env = ENV.env })
 end
 
-local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
-  local sid, w = ctx.session_id, window_of(ctx)
-  if not w then return end
+local function new_sock(kind, argv_fn)
+  fzf_seq = fzf_seq + 1
+  local tag = argv_print(argv_fn) .. "-" .. tostring(os.time()) .. "-" .. tostring(fzf_seq)
+  return FZF_SOCK_DIR .. "/" .. kind .. "-" .. tag .. ".sock", tag
+end
+
+local function fzf_block(label, argv) return { flavor = TERM_SHELL, label = label, options = { command = argv, shell = "none", exit = { on_completion = true } } } end
+
+local function warm_fzf_spawn(sid, kind, argv_fn, size)
+  local sock, tag = new_sock(kind, argv_fn)
+  local b = fzf_block(kind .. "@" .. tag, argv_fn(sock))
+  b.session_id = sid
+  presize(sid, rex.call("session.new_block", b).block_id, size)
+end
+
+-- show a popup on top, from the warm pane when there is one
+local function warm_fzf_popup(sid, wid, kind, label, bounds, size, argv_fn, reload_action, text)
   local warm_id, warm_tag = nil, nil
   local pat, print = "^" .. kind .. "@(.+)$", argv_print(argv_fn) .. "-"
   for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
@@ -339,24 +361,32 @@ local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
     end
   end
   if warm_id then
-    attach_floating(sid, w.window_id, warm_id, bounds, label)
-    if reload_action then
-      local sock = FZF_SOCK_DIR .. "/" .. kind .. "-" .. warm_tag .. ".sock"
-      rex.exec.start({ "/usr/bin/curl", "-sS", "--unix-socket", sock, "-XPOST", "http://localhost", "-d", reload_action },
-        { detach = true, env = ENV.env })
-    end
-    warm_fzf_spawn(sid, kind, argv_fn)
+    local sock = FZF_SOCK_DIR .. "/" .. kind .. "-" .. warm_tag .. ".sock"
+    fzf_post(sock, reload_action)
+    presize(sid, warm_id, size)
+    attach_floating(sid, wid, warm_id, bounds, label)
+    popup_state[warm_id] = { sock = sock, text = text }
   else
-    assert(rex.session.new_layer{
-      session_id = sid, window_id = w.window_id, bounds = bounds, focus = true,
-      layout = rex.layout.block{ flavor = TERM_SHELL, label = label,
-        options = { command = argv_fn(""), shell = "none", exit = { on_completion = true } } },
-    })
-    warm_fzf_spawn(sid, kind, argv_fn)
+    local sock = new_sock(kind, argv_fn)
+    local layer, id = hidden_layer(sid, wid, bounds, rex.layout.block(fzf_block(label, argv_fn(sock))))
+    presize(sid, id, size)
+    show_layer(sid, layer)
+    popup_state[id] = { sock = sock, text = text }
   end
+  warm_fzf_spawn(sid, kind, argv_fn, size)
 end
 
--- prefix+w: pre-warmed fzf session picker, sized to its list (fit_bounds). Lua writes the pre-formatted TSV (<5ms),
+-- draw a popup behind the one in use, same place and size: tab then only brings it to the front
+local function popup_behind(sid, wid, kind, label, bounds, size, argv_fn, text)
+  local sock = new_sock(kind, argv_fn)
+  local layer, id = hidden_layer(sid, wid, bounds, rex.layout.block(fzf_block(label, argv_fn(sock))))
+  presize(sid, id, size)
+  rex.call("session.lower_layer", { session_id = sid, layer_id = layer })
+  rex.call("session.set_layer_state", { session_id = sid, layer_id = layer, state = "normal" })
+  popup_state[id] = { sock = sock, text = text }
+end
+
+-- prefix+w: pre-warmed fzf session picker. Lua writes the pre-formatted TSV (<5ms),
 -- then attaches a warm detached fzf pane and reloads it over Unix socket (~2ms, zero shell/fzf cold start).
 -- Order: live sessions you used today, then the other live ones (both as in Rex's sidebar, never by how recent), saved ones in sesh.toml order, then visited ~/src and ~/jira folders A-Z. No ssh hosts (prefix+s has those). ^d asks: close / dismiss / remove (rex/pick.sh ask_dismiss).
 local ROWS = HOME .. "/Library/Caches/dotfiles/pick-rows.tsv"
@@ -496,8 +526,9 @@ local function window_points()
   return w, h
 end
 
--- popup in the middle of the app window, just big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls.
+-- popup in the middle of the app window, big enough for COLS x ROWS of list; past 90% / 84% of the window it stops growing and fzf scrolls.
 -- Always a whole number of cells plus the pane padding: a part row or column would be a strip the glass image can't reach.
+-- Returns the bounds and the terminal size they give.
 local function fit_bounds(ctx, cols, rows)
   local win_cols, win_rows, col_pt, row_pt = window_size(ctx)
   local side = sidebar_width()
@@ -508,12 +539,12 @@ local function fit_bounds(ctx, cols, rows)
   local nr = math.min(rows + 8, math.floor((area_h * 0.84 - 2 * PANE_PAD) / row_pt)) -- margin, title + blank, prompt, list line, footer
   local wf, hf = (nc * col_pt + 2 * PANE_PAD + 0.3) / area_w, (nr * row_pt + 2 * PANE_PAD + 0.3) / area_h
   local left = (1 - wf) / 2 - side / 2 / area_w
-  return { math.max(left, 0), (1 - hf) / 2, wf, hf }
+  return { math.max(left, 0), (1 - hf) / 2, wf, hf }, { columns = nc, rows = nr }
 end
 
--- The one list popup behind prefix+w and prefix+a: same keys, look, place and size rule. A new list = a call to menu_popup.
+-- The one list popup behind prefix+w and prefix+a: same keys, look, place and size rule. A new list = an entry in POPUPS (list_popup).
 -- Rows are "KIND<tab>A<tab>B<tab>C<tab>SHOWN"; what ⏎ does per KIND is the `case` below. Empty query: list order; typing: best match first.
--- tab / shift+tab open the next / previous popup of TAB_ORDER in its place (its action, told the client and which popup to close); popups.lua closes it when it loses focus.
+-- tab / shift+tab bring the next / previous popup of TAB_ORDER to the front (its action, told the client and the popup you came from: open_popup); popups.lua closes all three when they lose focus.
 -- args: $1=fzf $2=menu_tsv $3=client $4=bash $5=pick_sh $6=rex_dir $7=header $8=1 when ^d dismisses $9=action for tab $10=for shift+tab $11=sock $12=title $13=1 when rows are two lines (they end in NUL), with a blank line between
 local MENU_SH = [[
 fzf="$1"; menu="$2"; client="$3"; bash="$4"; pick_sh="$5"; rex_dir="$6"; header="$7"; dismiss="$8"; next="$9"; prev="${10}"; sock="${11:-}"; title="${12}"; read0="${13}"
@@ -522,6 +553,8 @@ export client next prev
 # HUP ignored: this popup is closed while the switch is still running
 set -- --bind "btab:execute-silent((trap '' HUP; exec rex do \"\$prev\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)" \
   --bind "tab:execute-silent((trap '' HUP; exec rex do \"\$next\" client=\"\$client\" from=\"\$REX_BLOCK\") >/dev/null 2>&1 &)"
+# esc closes all three at once (abort only if that failed)
+set -- "$@" --bind "esc,ctrl-c,ctrl-g,ctrl-q:execute-silent(rex do close_popups)+abort"
 [ -z "$read0" ] || set -- "$@" --read0 --gap=1 --gap-line=' '
 # title on top (none when Rex's pane header names the popup), then the glass behind; again on resize, when a warm pane is shown
 prow=1
@@ -537,7 +570,11 @@ fi
 [ -f "$menu" ] || : >"$menu"
 pick=$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE="${pick_sh%/*}/popup.fzfrc" "$fzf" --ansi --tiebreak=index "$@" \
   --delimiter='	' --with-nth=5 --footer="$header" \
-  --bind 'ctrl-n:down,ctrl-p:up,change:first' < "$menu") || exit 0
+  --bind 'ctrl-n:down,ctrl-p:up,change:first' < "$menu")
+rc=$?
+# the popups behind go first, else this one's end would bring one of them up
+rex do close_popups keep="$REX_BLOCK" >/dev/null 2>&1
+[ "$rc" = 0 ] || exit 0
 # cut, not read: read merges two tabs, so an empty field would swallow the next one
 col() { printf '%s\n' "$pick" | head -1 | cut -f"$1"; }
 kind=$(col 1); a=$(col 2); b=$(col 3); c=$(col 4)
@@ -551,73 +588,126 @@ esac || { printf '\nCould not open that row (any key closes)'; "$bash" -c 'read 
 -- tab goes prefix+w -> prefix+a -> prefix+n -> prefix+w; shift+tab the other way
 local TAB_ORDER = { pick_session = { "pick_agent", "new_session" }, pick_agent = { "new_session", "pick_session" }, new_session = { "pick_session", "pick_agent" } }
 
--- opened with tab from another popup: that one goes away
-local function close_from(ctx, args)
-  if args and args.from then rex.call("block.close", { session_id = ctx.session_id, block_id = args.from }) end
-end
-
 -- one title per popup: Rex's pane header names it; fzf draws the title only when headers are hidden (read at config load)
 local _, pane_headers = sh({ "/usr/bin/defaults", "read", "com.superlogical.rex", "Workspace.paneHeaderVisibility" })
 local function fzf_title(t) return (pane_headers or ""):match("never") and t or "" end
 
--- menu_popup(ctx, args, {kind, title, lines, header, action = its own name, dismiss, read0 = two-line rows}): saves the rows, sizes the popup to them, shows it (warm pane when there is one)
-local function menu_popup(ctx, args, o)
-  local kind, lines, header, client = o.kind, o.lines, o.header, args and args.client or ctx.client_id or ""
-  local menu = HOME .. "/Library/Caches/dotfiles/" .. kind .. "-menu.tsv"
-  local out = io.open(menu .. ".tmp", "w")
-  if out then
-    local sep = o.read0 and "\0" or "\n"
-    out:write(#lines > 0 and table.concat(lines, sep) .. sep or "")
-    out:close()
-    os.rename(menu .. ".tmp", menu)
+-- the popups open in this tab: window id, label -> { layer, block }
+local POPUP_LABEL = { ["Open Session"] = true, ["Open Agent"] = true, ["New Session"] = true } -- same list in popups.lua
+local function open_popups(ctx)
+  local w, found = window_of(ctx), {}
+  for _, layer in ipairs(w and w.layers or {}) do
+    for _, b in ipairs(layer.kind == "floating" and layer.blocks or {}) do
+      if POPUP_LABEL[b.label or ""] then found[b.label] = { layer = layer.layer_id, block = b.block_id } end
+    end
   end
+  return w and w.window_id, found
+end
+
+-- close_popups [keep=BLOCK]: the ones behind first, the one in front last, so none of them flashes up
+action{
+  name = "close_popups",
+  title = "Close Session / Agent Popups",
+  run = function(ctx, args)
+    local _, found = open_popups(ctx)
+    local front = args and args.keep or ctx.block_id
+    for _, p in pairs(found) do
+      if p.block ~= front then pcall(rex.call, "block.close", { session_id = ctx.session_id, block_id = p.block }) end
+    end
+    if not (args and args.keep) then
+      for _, p in pairs(found) do
+        if p.block == front then pcall(rex.call, "block.close", { session_id = ctx.session_id, block_id = p.block }) end
+      end
+    end
+  end,
+}
+
+-- size of each popup's list, "COLS ROWS" per file; the popups all get the largest, so tab never changes the size
+local function size_file(kind) return HOME .. "/Library/Caches/dotfiles/" .. (kind == "newprompt" and "new-size.txt" or "popup-size-" .. kind .. ".txt") end
+local function largest_size()
+  local cols, rows = 72, 6
+  for _, kind in ipairs({ "sessions", "agents", "newprompt" }) do
+    local f = io.open(size_file(kind))
+    local c, r = (f and f:read("*l") or ""):match("^(%d+) (%d+)$")
+    if f then f:close() end
+    cols, rows = math.max(cols, tonumber(c) or 0), math.max(rows, tonumber(r) or 0)
+  end
+  return cols, rows
+end
+
+-- a list popup for prefix+w / prefix+a: {kind, title, lines, header, action, dismiss, read0 = two-line rows} -> what open_popup shows; saves its rows and size
+local function list_popup(client, o)
+  local kind, lines, header = o.kind, o.lines, o.header
+  local menu, sep = HOME .. "/Library/Caches/dotfiles/" .. kind .. "-menu.tsv", o.read0 and "\0" or "\n"
+  local text = #lines > 0 and table.concat(lines, sep) .. sep or ""
+  local out = io.open(menu .. ".tmp", "w")
+  if out then out:write(text); out:close(); os.rename(menu .. ".tmp", menu) end
   local cols, rows = shown_width(header), 0
   for _, l in ipairs(lines) do
     for part in l:match("[^\t]*$"):gmatch("[^\n]+") do cols, rows = math.max(cols, shown_width(part)), rows + 1 end
   end
   if o.read0 then rows = rows + math.max(#lines - 1, 0) end -- the blank lines
-  warm_fzf_popup(ctx, kind, o.title:match("%u.*$"), fit_bounds(ctx, cols, rows),
-    function(sock)
+  out = io.open(size_file(kind), "w")
+  if out then out:write(cols, " ", rows, "\n"); out:close() end
+  return { kind = kind, label = o.title:match("%u.*$"), text = text, reload = "reload(cat '" .. menu .. "')",
+    argv = function(sock)
       return { BASH, "-c", MENU_SH, "sh", FZF, menu, client, BASH, PICK, REX_DIR, header,
         o.dismiss and "1" or "", TAB_ORDER[o.action][1], TAB_ORDER[o.action][2], sock, fzf_title(o.title), o.read0 and "1" or "" }
-    end,
-    "reload(cat '" .. menu .. "')")
-  close_from(ctx, args)
+    end }
 end
 
-action{
-  name = "pick_session",
-  title = "Pick Session (sesh + live)",
-  run = function(ctx, args)
-    local lines = session_rows(ctx.session_id)
-    rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
-    menu_popup(ctx, args, { kind = "sessions", title = "Open Session", lines = lines, header = "⏎ open · ⇥ agents · ^d close/remove", action = "pick_session", dismiss = true })
-  end,
+-- action name -> its popup, built fresh: prefix+w, prefix+a (rows: rex/agents.lua), prefix+n (`pick.sh --newprompt`)
+local POPUPS = {
+  pick_session = { label = "Open Session", build = function(ctx, client)
+    return list_popup(client, { kind = "sessions", title = "Open Session", lines = session_rows(ctx.session_id), header = "⏎ open · ⇥ agents · ^d close/remove", action = "pick_session", dismiss = true })
+  end },
+  pick_agent = { label = "Open Agent", build = function(_, client)
+    local lines = {}
+    for l in dofile(DOT .. "/rex/agents.lua"):gmatch("[^\30]+") do lines[#lines + 1] = l end
+    return list_popup(client, { kind = "agents", title = "󰚩  Open Agent", lines = lines, header = "⏎ jump · ⇥ new session", action = "pick_agent", read0 = true })
+  end },
+  new_session = { label = "New Session", build = function(_, client)
+    return { kind = "newprompt", label = "New Session", reload = "reload('" .. PICK .. "' --suggest {q})+transform-footer('" .. PICK .. "' --header)",
+      argv = function(sock) return { PICK, "--newprompt", client, sock, TAB_ORDER.new_session[1], TAB_ORDER.new_session[2], fzf_title("New Session") } end }
+  end },
 }
 
--- prefix+n: popup running `pick.sh --newprompt` (fzf as a readline line editor with suggestions; empty ⏎ = ~/jira/<date>;
--- then worktrees y/n + repos); pick.sh makes ~/jira/NAME and opens it itself. Kept warm as a detached block after first use.
-action{
-  name = "new_session",
-  title = "New Named Session",
-  run = function(ctx, args)
-    local client = args and args.client or ctx.client_id or ""
-    -- size of the empty-box list, worked out by pick.sh (80 ms, so in the background for next time); typing doesn't resize it
-    local function saved_size()
-      local f = io.open(HOME .. "/Library/Caches/dotfiles/new-size.txt")
-      local cols, rows = (f and f:read("*l") or ""):match("^(%d+) (%d+)$")
-      if f then f:close() end
-      return tonumber(cols), tonumber(rows)
+-- Show popup NAME. The first one opens on top, then the other two are drawn behind it at the same size;
+-- from then on tab (args.from = the popup you were in) is one layer change, and the rows refresh afterwards if they changed.
+local function open_popup(ctx, args, name)
+  local sid, client = ctx.session_id, args and args.client or ctx.client_id or ""
+  local wid, found = open_popups(ctx)
+  if not wid then return end
+  local p = found[POPUPS[name].label]
+  if p and not only_a_shell(sid, p.block) then
+    show_layer(sid, p.layer)
+    local from, st = popup_state[args and args.from or ""], popup_state[p.block]
+    if from and args.from ~= p.block then fzf_post(from.sock, "clear-query+first") end -- empty again when you come back
+    local new = st and POPUPS[name].build(ctx, client)
+    if new and new.text ~= st.text then st.text = new.text; fzf_post(st.sock, new.reload) end
+    return
+  end
+  if p then rex.call("block.close", { session_id = sid, block_id = p.block }); found[POPUPS[name].label] = nil end
+  popup_state = next(found) and popup_state or {}
+  local o = POPUPS[name].build(ctx, client)
+  local bounds, size = fit_bounds(ctx, largest_size())
+  warm_fzf_popup(sid, wid, o.kind, o.label, bounds, size, o.argv, o.reload, o.text)
+  for other, def in pairs(POPUPS) do
+    if other ~= name and not found[def.label] then
+      local b = def.build(ctx, client)
+      popup_behind(sid, wid, b.kind, b.label, bounds, size, b.argv, b.text)
     end
-    local cols, rows = saved_size()
-    if cols then rex.exec.start({ BASH, PICK, "--new-size" }, { detach = true, env = ENV.env })
-    else sh({ BASH, PICK, "--new-size" }); cols, rows = saved_size() end
-    warm_fzf_popup(ctx, "newprompt", "New Session", fit_bounds(ctx, cols or 80, rows or 14),
-      function(sock) return { PICK, "--newprompt", client, sock, TAB_ORDER.new_session[1], TAB_ORDER.new_session[2], fzf_title("New Session") } end,
-      "reload('" .. PICK .. "' --suggest {q})+transform-footer('" .. PICK .. "' --header)")
-    close_from(ctx, args)
-  end,
-}
+  end
+  -- for next time: saved + visited folders, and the size of prefix+n's list
+  rex.exec.start({ BASH, PICK, "--refresh" }, { detach = true, env = ENV.env })
+  rex.exec.start({ BASH, PICK, "--new-size" }, { detach = true, env = ENV.env })
+end
+
+action{ name = "pick_session", title = "Pick Session (sesh + live)", run = function(ctx, args) open_popup(ctx, args, "pick_session") end }
+-- prefix+n: fzf as a readline line editor with suggestions; empty ⏎ = ~/jira/<date>; then worktrees y/n + repos; pick.sh makes ~/jira/NAME and opens it itself
+action{ name = "new_session", title = "New Named Session", run = function(ctx, args) open_popup(ctx, args, "new_session") end }
+-- prefix+a: agents (panes reporting a program status, e.g. Claude) across sessions; enter jumps there
+action{ name = "pick_agent", title = "Pick Agent Pane", run = function(ctx, args) open_popup(ctx, args, "pick_agent") end }
 
 action{
   name = "toggle_new_session_worktrees",
@@ -1044,13 +1134,6 @@ rex.bind("ctrl+b>y", "copy_output")
 rex.bind("ctrl+b>shift+f", "grab_scrollback")
 rex.bind("ctrl+b>e", "edit_scrollback")
 
--- prefix+a: agents (panes reporting a program status, e.g. Claude) across sessions; enter jumps there. Rows: rex/agents.lua
-action{ name = "pick_agent", title = "Pick Agent Pane",
-  run = function(ctx, args)
-    local lines = {}
-    for l in dofile(DOT .. "/rex/agents.lua"):gmatch("[^\30]+") do lines[#lines + 1] = l end
-    menu_popup(ctx, args, { kind = "agents", title = "󰚩  Open Agent", lines = lines, header = "⏎ jump · ⇥ new session", action = "pick_agent", read0 = true })
-  end }
 rex.bind("ctrl+b>a", "pick_agent")
 
 -- prefix+space / backspace: cycle the tab's panes through columns -> rows -> main-left, then rotate the order
