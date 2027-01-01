@@ -1,8 +1,10 @@
-# lazygit everywhere: Rex prefix+g, nvim <leader>gh, shell. Usage: ; lists the shortcuts below, = full-screen diff and back, | side by side / unified, drag the divider to resize.
+# lazygit everywhere: Rex prefix+g, nvim <leader>gh, shell. Usage: ? lists every key (these first), ; branch / Jira / PR, = full-screen diff and back, | side by side / unified, drag the divider under the lists to resize.
 quitOnTopLevelReturn: true
 promptToReturnFromSubprocess: false # back at once after nvim or the branch diff
 gui:
-  sidePanelWidth: 0.2
+  portraitMode: always # lists on top, the diff below at full width
+  sidePanelWidth: 0.4 # share of the height the lists get
+  enlargedSideViewLocation: top # same in the in-between size (_ shrinks, + grows)
   shrinkSidePanelsToContent: true # a panel is only as tall as its list
   sidePanels: # top to bottom; names in one list are tabs: ] and [ switch. Branches and stash are tabs, so they take no space
     - [status]
@@ -25,43 +27,56 @@ git:
     - pattern: '^([A-Z][A-Z0-9]+-\d+).*'
       replace: '$1 '
   diffRenderers: # colours: [delta "glass"] in git/config
-    - name: side by side
-      command: delta --features=glass --paging=never --side-by-side
+    - name: side by side (new files unified)
+      command: '"$HOME/.dotfiles/lazygit/delta.sh"'
       colorArg: always
     - name: unified
-      type: builtin
-      lineNumbers: true
+      command: delta --features=glass --paging=never
+      colorArg: always
 os:
   editPreset: nvim-remote # e: nvim; inside nvim's own lazygit, the nvim you are in
+# Shown first in the ? list, in this order. Entries without a key are reminders (the key is in the text) and run with enter.
+# "presses" = rex send-key types lazygit's own keys, so those need Rex; elsewhere press the keys yourself.
 customCommands:
-  - key: ';'
-    description: 'Shortcuts'
-    commandMenu:
-      - key: 'd'
-        description: 'Whole branch vs main'
-        command: '"$HOME/.dotfiles/rex/git.sh" diff'
-        output: terminal
-      - key: 'j'
-        description: 'Open Jira ticket'
-        command: '"$HOME/.dotfiles/rex/git.sh" jira'
-        output: none
-      - key: 'p'
-        description: 'Open pull request in browser'
-        command: 'gh pr view --web'
-        loadingText: 'Opening PR'
-        output: none
-      - key: 'c'
-        description: 'Create pull request (asks title, text, submit)'
-        command: '"$HOME/.dotfiles/rex/git.sh" pr'
-        output: terminal
-  # = presses lazygit's own keys: 0 (focus diff) +, and esc _ to go back. Needs Rex; elsewhere press those.
   - key: '='
     context: 'files, commits, commitFiles, stash'
-    description: 'Full-screen diff'
-    command: 'rex send-key -b "$REX_BLOCK" 0 shift+='
+    description: 'Full-screen diff (again: back)'
+    command: 'rex send-key -b "$REX_BLOCK" 0 shift+='   # focus the diff, bigger
     output: none
   - key: '='
     context: 'normal, normalSecondary'
     description: 'Back from full-screen diff'
     command: 'rex send-key -b "$REX_BLOCK" escape shift+-'
     output: none
+  - context: 'files, commits, commitFiles, stash, normal, normalSecondary'
+    description: '|    Side by side / single view'
+    command: 'rex send-key -b "$REX_BLOCK" "shift+[Backslash]"'
+    output: none
+  - context: 'files, commits, commitFiles, stash, normal, normalSecondary'
+    description: '_ +  Smaller / bigger'
+    command: 'rex send-key -b "$REX_BLOCK" shift+-'
+    output: none
+  - context: 'files, commits, commitFiles, stash, normal, normalSecondary'
+    description: '; d  Whole branch vs main'
+    command: '"$HOME/.dotfiles/rex/git.sh" diff'
+    output: terminal
+  - context: 'files, commits, commitFiles, stash, normal, normalSecondary'
+    description: '; j  Open Jira ticket'
+    command: '"$HOME/.dotfiles/rex/git.sh" jira'
+    output: none
+  - context: 'files, commits, commitFiles, stash, normal, normalSecondary'
+    description: '; p  Open pull request in browser'
+    command: 'gh pr view --web'
+    loadingText: 'Opening PR'
+    output: none
+  - context: 'files, commits, commitFiles, stash, normal, normalSecondary'
+    description: '; c  Create pull request'
+    command: '"$HOME/.dotfiles/rex/git.sh" pr'
+    output: terminal
+  - key: ';'
+    description: 'Shortcuts'
+    commandMenu:
+      - { key: 'd', description: 'Whole branch vs main', command: '"$HOME/.dotfiles/rex/git.sh" diff', output: terminal }
+      - { key: 'j', description: 'Open Jira ticket', command: '"$HOME/.dotfiles/rex/git.sh" jira', output: none }
+      - { key: 'p', description: 'Open pull request in browser', command: 'gh pr view --web', loadingText: 'Opening PR', output: none }
+      - { key: 'c', description: 'Create pull request (asks title, text, submit)', command: '"$HOME/.dotfiles/rex/git.sh" pr', output: terminal }

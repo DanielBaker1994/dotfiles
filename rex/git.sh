@@ -79,7 +79,7 @@ if [ "$mode" = diff ]; then
     done
     if [ -z "$base" ]; then echo "no main branch in $repo (any key closes)"; read -rsn1; exit 1; fi
     if git diff --quiet "$base...HEAD"; then echo "nothing committed on this branch beyond $base (any key closes)"; read -rsn1; exit 0; fi
-    git diff "$base...HEAD" | delta --features=glass --side-by-side --paging=always --pager 'less -Rc'
+    git diff "$base...HEAD" | WIDTH=$(tput cols) "$HOME/.dotfiles/lazygit/delta.sh" | less -Rc
     exit 0
 fi
 
