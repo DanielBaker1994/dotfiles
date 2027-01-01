@@ -238,7 +238,7 @@ rex.bind("ctrl+b>shift+a", "last_agent")
 rex.bind("ctrl+b>z", "pane.zoom")
 rex.bind("ctrl+b>shift+1", "pane.move_to_new_tab") -- ! break pane
 rex.bind("ctrl+b>x", "pane.close")
-rex.bind("ctrl+b>u", "client.undo_close")          -- undo last closed pane/tab/session
+rex.bind("ctrl+b>u", "session.undo_close")         -- undo last closed pane/tab/session
 
 -- ============================================================ sessions: picker, new, rename
 -- Actions only ask / pick, then hand slow work to a detached command and return;
@@ -1197,7 +1197,7 @@ for _, name in ipairs({ "tabs", "popups", "sweep" }) do
 end
 
 -- ============================================================ resume after a restart
--- Claude Code, Codex, OpenCode… come back on their own (built-in rules; `rex config check` lists them).
+-- Claude Code, Codex, OpenCode… come back on their own (built-in rules; `rex config check` lists them, but it also stops tabs.lua + popups.lua: reload after it).
 -- nvim: a bare `nvim` comes back too, and nvim/lua/user/session.lua restores that worktree's session.
 -- `nvim file` is not resumed (detect rules match the command line word for word).
 rex.set("resume.trust.nvim", { command = { "nvim" }, detect = true })
