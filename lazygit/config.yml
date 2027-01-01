@@ -1,1 +1,24 @@
+# lazygit everywhere: Rex prefix+g, nvim <leader>gh, shell. Usage: = full-screen diff and back, | side by side / unified, drag the divider to resize.
 quitOnTopLevelReturn: true
+gui:
+  sidePanelWidth: 0.2
+git:
+  diffRenderers:
+    - name: side by side
+      command: delta --dark --paging=never --side-by-side --line-numbers
+      colorArg: always
+    - name: unified
+      type: builtin
+      lineNumbers: true
+# = presses lazygit's own keys: 0 (focus diff) +, and esc _ to go back. Needs Rex; elsewhere press those.
+customCommands:
+  - key: '='
+    context: 'files, commits, commitFiles, stash'
+    description: 'Full-screen diff'
+    command: 'rex send-key -b "$REX_BLOCK" 0 shift+='
+    output: none
+  - key: '='
+    context: 'normal, normalSecondary'
+    description: 'Back from full-screen diff'
+    command: 'rex send-key -b "$REX_BLOCK" escape shift+-'
+    output: none

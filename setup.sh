@@ -48,7 +48,7 @@ DEPS=(
     "atuin|atuin|zsh Ctrl-R history search (per-directory, exit code, duration)"
     "direnv|direnv|per-ticket env: ~/jira/<TICKET>/.envrc (worktree.sh writes it)"
     "eza|eza|ll / lt aliases (git status column, tree)"
-    "delta|git-delta|git diff pager (git/config)"
+    "delta|git-delta|git diff pager (git/config), lazygit side-by-side diff (lazygit/config.yml)"
     "/opt/homebrew/share/zsh-you-should-use/you-should-use.plugin.zsh|zsh-you-should-use|zsh reminds you of an alias you skipped"
     "$HOME/.local/share/fzf-git/fzf-git.sh|url:https://raw.githubusercontent.com/junegunn/fzf-git.sh/main/fzf-git.sh|zsh Ctrl-G Ctrl-H/S/T commit, stash, tag pickers"
     "python3|python|mdgen (markdown)"

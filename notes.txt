@@ -82,7 +82,7 @@ No pane? The reason is in `~/.cache/claude-subagent-panes/<session id>/why.txt`.
 | `/` | this tab's scratch terminal: a lighter pane across the bottom, the others shrink (again hides it, 20% high until you resize it, then the last height, in every tab; uses warm shell pool on first open; detaches on hide so it keeps running); palette is `cmd+shift+p` ("! Git Push": `push -u` the pane's repo, asks before `--force-with-lease`) |
 | `space` `backspace` | cycle layout columns → rows → main-left (then rotate) |
 | `[` `]` `b` `T` | copy mode, paste, tabs on top ↔ tab sidebar on the left (saved as `rex_tabs` in `~/external/dotfiles.toml`; drag the sidebar edge to resize; `cmd+/` hides it), title row |
-| `g` | LazyGit for the pane's repo, full-window (`g` again or `q` hides to a detached pane so re-opening is instant; `Q` quits; `rex/lazygit-rex.yml`, `rex/git.sh`; nvim `<leader>lg` / `<leader>gh`) |
+| `g` | LazyGit for the pane's repo, full-window (`g` again or `q` hides to a detached pane so re-opening is instant; `Q` quits; `=` full-screen diff and back, `space` stages the hunk there, `|` side by side / unified, `P` push, drag the divider to resize; `lazygit/config.yml`, `rex/lazygit-rex.yml`, `rex/git.sh`; nvim `<leader>lg` / `<leader>gh`) |
 | `cmd+shift+j` / `cmd+shift+o` | scrollback to a file (path typed) / screen to a file (opened) |
 
 Config: `rex/init.lua` (linked to `~/.config/rex/init.lua`; reload: `rex api call server.config_reload '{}'`).
