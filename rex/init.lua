@@ -293,18 +293,26 @@ local function attach_floating(sid, wid, block_id, bounds, label)
   rex.call("session.focus_block", { session_id = sid, block_id = block_id })
 end
 
+-- A program started without a shell shows up as "login"; a shell there means it died (a Rex restart brings warm panes back as plain shells)
+local function only_a_shell(sid, block_id)
+  local r = rex.call("block.method", { session_id = sid, block_id = block_id, method = "process", args = {} })
+  local p = r and (r.result or r)
+  local name = p and p.foreground and (p.foreground.name or ""):lower() or ""
+  return name == "zsh" or name == "bash"
+end
+
 -- Warm detached fzf popup helper (at most 1 per kind per session, lazy on first use; refreshes live over Unix socket on attach)
 local FZF_SOCK_DIR = HOME .. "/Library/Caches/dotfiles/fzf"
 local fzf_seq = 0
 
--- checksum of a popup's command + the sizes of pick.sh and popup.fzfrc: a warm pane from an older config or script, or another client, is closed, not shown
+-- checksum of a popup's command + pick.sh's size + popup.fzfrc's text: a warm pane from an older config or script, or another client, is closed, not shown
 local function argv_print(argv_fn)
-  local h, size = 7, 0
-  for _, path in ipairs({ PICK, REX_DIR .. "/popup.fzfrc" }) do
-    local f = io.open(path)
-    if f then size = size * 100003 + f:seek("end"); f:close() end
-  end
-  for c in (table.concat(argv_fn(""), "\n") .. size):gmatch(".") do h = (h * 31 + c:byte()) % 1000000007 end
+  local h, size, look = 7, 0, ""
+  local f = io.open(PICK)
+  if f then size = f:seek("end"); f:close() end
+  f = io.open(DOT .. "/rex/popup.fzfrc")
+  if f then look = f:read("*a"); f:close() end
+  for c in (table.concat(argv_fn(""), "\n") .. size .. look):gmatch(".") do h = (h * 31 + c:byte()) % 1000000007 end
   return string.format("%d", h)
 end
 
@@ -326,7 +334,7 @@ local function warm_fzf_popup(ctx, kind, label, bounds, argv_fn, reload_action)
   for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
     local tag = b.placement == "detached" and (b.label or ""):match(pat)
     if tag then
-      if not warm_id and tag:sub(1, #print) == print then warm_id, warm_tag = b.block_id, tag
+      if not warm_id and tag:sub(1, #print) == print and not only_a_shell(sid, b.block_id) then warm_id, warm_tag = b.block_id, tag
       else rex.call("block.close", { session_id = sid, block_id = b.block_id }) end
     end
   end
@@ -703,8 +711,7 @@ end
 local function hide_lazygit(sid, block_id, wid, force_detach)
   local proc = block_process(sid, block_id)
   local fg = proc and proc.foreground
-  local fg_name = fg and ((fg.name or fg.argv0 or ""):lower()) or ""
-  if not force_detach and fg_name ~= "" and not fg_name:find("lazygit", 1, true) then
+  if not force_detach and only_a_shell(sid, block_id) then
     rex.call("block.close", { session_id = sid, block_id = block_id })
     if wid and lg_came_from[wid] then
       rex.call("session.focus_block", { session_id = sid, block_id = lg_came_from[wid] })
@@ -756,7 +763,9 @@ local function git_popup(mode)
       local warm_id, warm_repo = nil, nil
       for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
         local rpath = b.placement == "detached" and (b.label or ""):match("^lazygit@(.+)$")
-        if rpath then
+        if rpath and only_a_shell(sid, b.block_id) then
+          rex.call("block.close", { session_id = sid, block_id = b.block_id })
+        elseif rpath then
           if repo and rpath == repo then
             warm_id, warm_repo = b.block_id, rpath
             break
@@ -814,7 +823,8 @@ action{ name = "git_push", title = "! Git Push", category = "Dotfiles",
 local COPY = DOT .. "/rex/copy-path.py"
 
 -- ============================================================ warm 1-slot shell pool (instant splits + first scratch)
--- Keeps at most 1 idle detached shell ("shell@warm", ~4 MB RSS) per session once used; replenished in the background.
+-- Keeps at most 1 idle detached shell ("shell@warm", ~4 MB RSS) per session once used; replenished after each use, in that pane's folder.
+local SCRATCH_BG = "#292e42" -- theme background is #1a1b26
 local function pane_cwd(block_id)
   local r = rex.block.call(TERM, "process", { block_id = block_id })
   return r and ((r.foreground and r.foreground.cwd) or (r.child and r.child.cwd))
@@ -822,14 +832,19 @@ end
 
 local function sh_quote(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
 
-local function warm_shell(sid)
+-- cwd: the folder the next split will most likely want, so it needs no cd
+local function new_warm_shell(sid, cwd)
+  rex.call("session.new_block", {
+    session_id = sid, flavor = TERM_SHELL, label = "shell@warm",
+    options = { cwd = cwd, env = { REX_SCRATCH_BG = SCRATCH_BG }, exit = { on_completion = true } },
+  })
+end
+
+local function warm_shell(sid, cwd)
   for _, b in ipairs((rex.call("session.list_blocks", { session_id = sid }) or {}).blocks or {}) do
     if b.placement == "detached" and b.label == "shell@warm" then return end
   end
-  rex.call("session.new_block", {
-    session_id = sid, flavor = TERM_SHELL, label = "shell@warm",
-    options = { exit = { on_completion = true } },
-  })
+  new_warm_shell(sid, cwd)
 end
 
 local function take_warm_shell(sid)
@@ -840,19 +855,18 @@ local function take_warm_shell(sid)
       else rex.call("block.close", { session_id = sid, block_id = b.block_id }) end
     end
   end
-  if id then
-    rex.call("session.new_block", {
-      session_id = sid, flavor = TERM_SHELL, label = "shell@warm",
-      options = { exit = { on_completion = true } },
-    })
-  end
   return id
 end
 
-local function cd_warm_shell(block_id, cwd)
-  if cwd and cwd ~= "" then
-    rex.block.call(TERM, "write", { block_id = block_id, data = " cd -- " .. sh_quote(cwd) .. " && clear\r" })
+-- Same folder: one key redraws the prompt in place (zsh/.zshrc binds it; 5098 also tints the scratch pane). Other folder: cd.
+local function ready_warm_shell(block_id, cwd, scratch)
+  local data
+  if cwd and pane_cwd(block_id) == cwd then
+    data = scratch and "\27[5098~" or "\27[5099~"
+  else
+    data = " cd -- " .. sh_quote(cwd or HOME) .. (scratch and "; printf '\\033]11;" .. SCRATCH_BG .. "\\007'" or "") .. "; clear\r"
   end
+  rex.block.call(TERM, "write", { block_id = block_id, data = data })
 end
 
 local function fast_split(pane_dir, move_dir)
@@ -866,11 +880,11 @@ local function fast_split(pane_dir, move_dir)
       })
       rex.call("session.set_block_label", { session_id = sid, block_id = id, label = "shell" })
       rex.call("session.focus_block", { session_id = sid, block_id = id })
-      cd_warm_shell(id, cwd)
+      ready_warm_shell(id, cwd)
     else
       rex.client.queue("pane.split", { direction = pane_dir })
-      warm_shell(sid)
     end
+    warm_shell(sid, cwd)
   end
 end
 
@@ -899,7 +913,6 @@ end
 
 -- prefix+/: this tab's scratch terminal: a real pane across the bottom (the others shrink), lighter background, the pane's folder.
 -- Again hides it, whichever pane has focus: the pane is detached, so it keeps running with nothing on screen, labelled with its tab until it is brought back.
-local SCRATCH_BG = "#292e42" -- theme background is #1a1b26
 local came_from = {} -- window_id -> the pane to focus again on hide
 local SCRATCH_HEIGHT = HOME .. "/Library/Caches/dotfiles/scratch-height.txt" -- share of the tab's height when last hidden, one for every tab
 
@@ -970,11 +983,11 @@ action{ name = "scratch", title = "Toggle Scratch Terminal", run = function(ctx)
   local cwd = pane_cwd(ctx.block_id)
   local id = take_warm_shell(sid)
   if not id then
-    id = call("session.new_block", { flavor = TERM_SHELL, label = "scratch", options = { exit = { on_completion = true } } }).block_id
-    warm_shell(sid)
+    id = call("session.new_block", { flavor = TERM_SHELL, label = "scratch", options = { cwd = cwd, env = { REX_SCRATCH_BG = SCRATCH_BG }, exit = { on_completion = true } } }).block_id
   end
   dock_bottom(sid, w, id, height)
-  rex.block.call(TERM, "write", { block_id = id, data = " cd -- " .. sh_quote(cwd or HOME) .. "; printf '\\033]11;" .. SCRATCH_BG .. "\\007'; clear\r" })
+  ready_warm_shell(id, cwd, true)
+  warm_shell(sid, cwd)
 end }
 rex.bind("ctrl+b>/", "scratch")
 

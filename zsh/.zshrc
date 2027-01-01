@@ -52,47 +52,7 @@ ssh() {
     return "$rc"
 }
 
-# Preload at most 1 detached `claude` block per Rex session for DIR; `claude` (no args) pulls it to the foreground.
-_claude_warm() {
-    [[ -n "${REX_BLOCK:-}" ]] || return 0
-    local dir="${1:-$PWD}" key label blocks b
-    key=$(printf '%s' "$dir" | cksum | awk '{print $1}')
-    label="claude@warm:$key"
-    blocks=$(rex api call -s "$REX_BLOCK" session.list_blocks '{}' 2>/dev/null) || return 0
-    if jq -e --arg l "$label" '.blocks[]? | select(.placement=="detached" and .label==$l)' <<<"$blocks" >/dev/null 2>&1; then
-        return 0
-    fi
-    for b in $(jq -r '.blocks[]? | select(.placement=="detached" and (.label // "" | startswith("claude@warm:"))) | .block_id' <<<"$blocks"); do
-        rex api call -s "$REX_BLOCK" block.close "$(jq -nc --arg id "$b" '{block_id:$id}')" >/dev/null 2>&1
-    done
-    rex api call -s "$REX_BLOCK" session.new_block "$(jq -nc --arg l "$label" --arg d "$dir" \
-        '{flavor:"com.superlogical.terminal.shell",label:$l,options:{cwd:$d,command:["/bin/zsh","-lc","claude; exec zsh -l"],shell:"none",exit:{on_completion:true}}}')" >/dev/null 2>&1
-}
-
-claude() {
-    if (( $# > 0 )) || [[ -z "${REX_BLOCK:-}" ]]; then
-        command claude "$@"
-        return
-    fi
-    local key label warm
-    key=$(printf '%s' "$PWD" | cksum | awk '{print $1}')
-    label="claude@warm:$key"
-    warm=$(rex api call -s "$REX_BLOCK" session.list_blocks '{}' 2>/dev/null |
-        jq -r --arg l "$label" '[.blocks[]? | select(.placement=="detached" and .label==$l)][0].block_id // empty')
-    if [[ -n "$warm" ]]; then
-        rex api call -s "$REX_BLOCK" session.move_block "$(jq -nc --arg b "$warm" --arg a "$REX_BLOCK" \
-            '{block_id:$b,anchor_block_id:$a,direction:"horizontal",side:"after"}')" >/dev/null 2>&1 &&
-        rex api call -s "$REX_BLOCK" session.set_block_label "$(jq -nc --arg b "$warm" '{block_id:$b,label:"claude"}')" >/dev/null 2>&1 &&
-        rex api call -s "$REX_BLOCK" session.focus_block "$(jq -nc --arg b "$warm" '{block_id:$b}')" >/dev/null 2>&1 && {
-            (_claude_warm "$PWD" >/dev/null 2>&1 &)
-            exit 0
-        }
-    fi
-    command claude
-    local rc=$?
-    (_claude_warm "$PWD" >/dev/null 2>&1 &)
-    return "$rc"
-}
+unfunction claude _claude_warm 2>/dev/null # retired 2026-12-31: drops them from shells that re-source this file
 
 # fzf a file with right-hand preview: enter opens in nvim, ctrl-y copies its absolute path
 unalias f 2>/dev/null
@@ -372,11 +332,11 @@ bindkey -M vicmd '^[s' _zle_toggle_sudo
 [[ -d /opt/homebrew/share/zsh-completions ]] && fpath=($fpath /opt/homebrew/share/zsh-completions)
 
 autoload -Uz compinit
-# Rebuild ~/.zcompdump at most once a day (pure Zsh glob qualifier, no `find` fork; ~3 ms).
+# Full scan at most once a day; touch, because compinit leaves the date alone when nothing changed.
 if [[ -f "$HOME/.zcompdump" && -z ~/.zcompdump(#qN.mh+24) ]]; then
     compinit -C
 else
-    compinit
+    compinit && touch ~/.zcompdump
 fi
 
 setopt COMPLETE_IN_WORD ALWAYS_TO_END
@@ -435,6 +395,14 @@ source_init starship init zsh
 
 # fzf-git: Ctrl-G Ctrl-H commits, Ctrl-G Ctrl-S stashes, Ctrl-G Ctrl-T tags, Ctrl-G Ctrl-B branches, Ctrl-G Ctrl-F files, Ctrl-G Ctrl-R remotes
 [[ -r $HOME/.local/share/fzf-git/fzf-git.sh ]] && source "$HOME/.local/share/fzf-git/fzf-git.sh"
+
+# Rex sends these keys to a pre-started shell when it is shown (rex/init.lua, ready_warm_shell): redraw the prompt; 5098 also tints the scratch pane
+_rex_shown() { zle .reset-prompt; }
+_rex_shown_scratch() { [[ -n ${REX_SCRATCH_BG-} ]] && printf '\e]11;%s\a' "$REX_SCRATCH_BG"; zle .reset-prompt; }
+zle -N _rex_shown
+zle -N _rex_shown_scratch
+bindkey -M viins '^[[5099~' _rex_shown
+bindkey -M viins '^[[5098~' _rex_shown_scratch
 
 # Transient prompt: once you press Enter, the finished prompt collapses to a bare `❯` (scrollback stays short; the live prompt is untouched)
 _transient_line_finish() {
@@ -542,14 +510,14 @@ if [[ -n ${ZPROF-} ]]; then
     zprof
 fi
 
-# seshreload: reload Rex init.lua, rebuild prefix+w rows, close stale warm popups (usage: seshreload)
+# seshreload: reload Rex init.lua, rebuild prefix+w rows, close warm popups and spare shells, never scratch terminals (usage: seshreload)
 seshreload() {
     rex api call server.config_reload '{}' && ~/.dotfiles/rex/pick.sh --refresh >/dev/null 2>&1
     rex do /dev/stdin <<'LUA'
 for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
   rex.call("session.attach", { session_id = s.session_id })
   for _, b in ipairs((rex.call("session.list_blocks", { session_id = s.session_id }) or {}).blocks or {}) do
-    if b.placement == "detached" and (b.label or ""):match("^%a+@") then rex.call("block.close", { session_id = s.session_id, block_id = b.block_id }) end
+    if b.placement == "detached" and (b.label or ""):match("^%a+@") and not b.label:match("^scratch@") then rex.call("block.close", { session_id = s.session_id, block_id = b.block_id }) end
   end
 end
 LUA
