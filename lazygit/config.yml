@@ -50,6 +50,10 @@ customCommands:
     description: 'Q    Quit lazygit completely'
     command: 'rex send-key -b "$REX_BLOCK" shift+q'
     output: none
+  - context: 'status, files, worktrees, submodules, localBranches, remotes, remoteBranches, tags, commits, reflogCommits, subCommits, commitFiles, stash, normal, normalSecondary'
+    description: 'ctrl+s  History of one file / folder only (highlight it first)'
+    command: 'rex send-key -b "$REX_BLOCK" ctrl+s'
+    output: none
   - key: '='
     context: 'files, commits, commitFiles, stash'
     description: 'Full-screen diff (again: back)'
